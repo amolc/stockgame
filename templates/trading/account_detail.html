@@ -112,7 +112,7 @@
                         <th class="px-4 py-3">Symbol</th>
                         <th class="px-3 py-3">Live Price</th>
                         <th class="px-3 py-3">Interval</th>
-                        <th class="px-3 py-3">Fast / Slow EMA</th>
+                        <th class="px-3 py-3">Fast / Slow / VSlow EMA</th>
                         <th class="px-3 py-3">Qty</th>
                         <th class="px-3 py-3">Demo / Live</th>
                         <th class="px-3 py-3">Cash</th>
@@ -140,6 +140,8 @@
                                 <input type="number" min="2" max="200" id="bot-fast-{{ bot.id }}" value="{{ bot.fast_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="Fast EMA">
                                 <span class="text-gray-500">/</span>
                                 <input type="number" min="3" max="400" id="bot-slow-{{ bot.id }}" value="{{ bot.slow_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="Slow EMA">
+                                <span class="text-gray-500">/</span>
+                                <input type="number" min="2" max="500" id="bot-vslow-{{ bot.id }}" value="{{ bot.vslow_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="VSlow EMA (Trend)">
                             </div>
                         </td>
                         <td class="px-3 py-2.5">
@@ -316,7 +318,7 @@
                         </select>
                     </div>
                 </div>
-                <div class="grid grid-cols-3 gap-3">
+                <div class="grid grid-cols-4 gap-3">
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Fast EMA</label>
                         <input type="number" id="new-bot-fast" value="20" min="2" max="200" class="form-input font-mono">
@@ -324,6 +326,10 @@
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Slow EMA</label>
                         <input type="number" id="new-bot-slow" value="50" min="3" max="400" class="form-input font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">VSlow EMA</label>
+                        <input type="number" id="new-bot-vslow" value="50" min="2" max="500" class="form-input font-mono">
                     </div>
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Qty</label>
@@ -614,6 +620,7 @@
                 interval: document.getElementById(`bot-interval-${botId}`).value,
                 fast_ema_period: document.getElementById(`bot-fast-${botId}`).value,
                 slow_ema_period: document.getElementById(`bot-slow-${botId}`).value,
+                vslow_ema_period: document.getElementById(`bot-vslow-${botId}`).value,
                 order_qty: qtyVal === '' ? null : qtyVal,
                 mode: mode,
                 mirror_to_demo: false
@@ -699,6 +706,7 @@
                 interval: document.getElementById('new-bot-interval').value,
                 fast_ema_period: document.getElementById('new-bot-fast').value,
                 slow_ema_period: document.getElementById('new-bot-slow').value,
+                vslow_ema_period: document.getElementById('new-bot-vslow').value,
                 order_qty: document.getElementById('new-bot-qty').value,
             };
             const res = await fetch('/api/bot/create/', {

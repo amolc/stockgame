@@ -195,12 +195,20 @@ class ExecutionService:
             if mirror_qty <= 0:
                 mirror_error = f"Demo mirror skipped: rounded quantity is 0 for {bot_config.symbol}."
             else:
-                try:
-                    res = binance.place_market_order(bot_config.symbol, order_side, mirror_qty)
-                    demo_order_id = res.get("orderId")
-                except Exception as exc:
-                    logger.exception("Failed to mirror %s %s open to demo", bot_config.symbol, side)
-                    mirror_error = f"Demo mirror failed: {exc}"
+                filter_res = binance.validate_futures_order(bot_config.symbol, mirror_qty, price)
+                if isinstance(filter_res, tuple) and len(filter_res) == 2:
+                    ok_filter, filter_err = filter_res
+                else:
+                    ok_filter, filter_err = True, ""
+                if not ok_filter:
+                    mirror_error = f"Demo mirror skipped: {filter_err}"
+                else:
+                    try:
+                        res = binance.place_market_order(bot_config.symbol, order_side, mirror_qty)
+                        demo_order_id = res.get("orderId")
+                    except Exception as exc:
+                        logger.exception("Failed to mirror %s %s open to demo", bot_config.symbol, side)
+                        mirror_error = f"Demo mirror failed: {exc}"
 
         if binance_order_id:
             mode_tag = f"Binance #{binance_order_id}"
@@ -410,7 +418,17 @@ class ExecutionService:
         executed = False
         messages = [sync_message] if sync_message else []
 
-        if signal_type in ("BUY", "SELL"):
+        if signal_type in ("BUYCLOSE", "SELLCLOSE"):
+            expected_side = "LONG" if signal_type == "BUYCLOSE" else "SHORT"
+            if open_trade is not None and open_trade.side == expected_side:
+                closed, close_msg = cls._close_position(
+                    bot_config, open_trade, binance, candle_time, price, mirror=mirror
+                )
+                messages.append(close_msg)
+                executed = closed
+            else:
+                messages.append(f"{signal_type} ignored: No open {expected_side} position.")
+        elif signal_type in ("BUY", "SELL"):
             target_side = "LONG" if signal_type == "BUY" else "SHORT"
 
             if open_trade is not None and open_trade.side == target_side:

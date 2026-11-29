@@ -1,8 +1,11 @@
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import re
 import ssl
+import sys
 import threading
 import time
 from typing import Any, Callable, Optional
@@ -34,6 +37,47 @@ _BAN_UNTIL_RE = re.compile(r"banned until (\d+)")
 
 def _ws_enabled() -> bool:
     return os.getenv("BINANCE_USE_WEBSOCKET", "true").lower() in ("true", "1", "yes")
+
+
+def _redis_enabled() -> bool:
+    env_val = os.getenv("BINANCE_USE_REDIS")
+    if env_val is not None:
+        return env_val.lower() in ("true", "1", "yes")
+    return "test" not in sys.argv
+
+
+_REDIS_CLIENT = None
+_REDIS_INIT_ATTEMPTED = False
+
+
+def _get_redis():
+    global _REDIS_CLIENT, _REDIS_INIT_ATTEMPTED
+    if not _redis_enabled():
+        return None
+    if _REDIS_INIT_ATTEMPTED:
+        return _REDIS_CLIENT
+    _REDIS_INIT_ATTEMPTED = True
+    try:
+        import redis
+        url = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0")
+        client = redis.Redis.from_url(url, decode_responses=True, socket_connect_timeout=1.5, socket_timeout=1.5)
+        client.ping()
+        _REDIS_CLIENT = client
+    except Exception as exc:
+        logger.debug("Redis cache unavailable, using in-memory cache only: %s", exc)
+        _REDIS_CLIENT = None
+    return _REDIS_CLIENT
+
+
+def _env_str(env_key: tuple[bool, bool, str]) -> str:
+    demo, testnet, market = env_key
+    return f"{int(bool(demo))}:{int(bool(testnet))}:{market}"
+
+
+def _acct_str(acct_key: tuple[str, bool, bool, str]) -> str:
+    api_key, demo, testnet, market = acct_key
+    key_hash = hashlib.sha256((api_key or "").encode("utf-8")).hexdigest()[:16]
+    return f"{key_hash}:{int(bool(demo))}:{int(bool(testnet))}:{market}"
 
 
 def _extract_error_cooldown(exc: Exception, default_ttl: float = 30.0) -> float:
@@ -89,6 +133,16 @@ class BinanceWebSocketManager:
 
         # Error cooldowns: any_key -> (expires_monotonic, error_message)
         self._error_cooldowns: dict[Any, tuple[float, str]] = {}
+
+        # Candle-close callbacks: invoked with (env_key, symbol, interval)
+        self._candle_close_callbacks: list[Callable[[tuple[bool, bool, str], str, str], None]] = []
+
+    def register_candle_close_callback(
+        self, cb: Callable[[tuple[bool, bool, str], str, str], None]
+    ) -> None:
+        with self._lock:
+            if cb not in self._candle_close_callbacks:
+                self._candle_close_callbacks.append(cb)
 
     # ------------------------------------------------------------------
     # Event loop lifecycle
@@ -182,15 +236,35 @@ class BinanceWebSocketManager:
     # Cache accessors
     # ------------------------------------------------------------------
     def get_cached_price(self, env_key: tuple[bool, bool, str], symbol: str, max_age: float = 120.0) -> Optional[float]:
+        sym = symbol.upper()
         with self._lock:
-            entry = self._prices.get((env_key, symbol.upper()))
+            entry = self._prices.get((env_key, sym))
             if entry and (time.monotonic() - entry[0]) < max_age:
                 return entry[1]
-            return None
+        r = _get_redis()
+        if r is not None:
+            try:
+                raw = r.get(f"stockgame:price:{_env_str(env_key)}:{sym}")
+                if raw is not None:
+                    val = float(raw)
+                    with self._lock:
+                        self._prices[(env_key, sym)] = (time.monotonic(), val)
+                    return val
+            except Exception:
+                pass
+        return None
 
     def set_price(self, env_key: tuple[bool, bool, str], symbol: str, price: float) -> None:
+        sym = symbol.upper()
+        fprice = float(price)
         with self._lock:
-            self._prices[(env_key, symbol.upper())] = (time.monotonic(), float(price))
+            self._prices[(env_key, sym)] = (time.monotonic(), fprice)
+        r = _get_redis()
+        if r is not None:
+            try:
+                r.setex(f"stockgame:price:{_env_str(env_key)}:{sym}", 180, str(fprice))
+            except Exception:
+                pass
 
     def get_cached_klines(
         self,
@@ -198,9 +272,24 @@ class BinanceWebSocketManager:
         symbol: str,
         interval: str,
     ) -> Optional[pd.DataFrame]:
+        sym = symbol.upper()
         with self._lock:
-            df = self._klines.get((env_key, symbol.upper(), interval))
-            return df.copy() if df is not None else None
+            df = self._klines.get((env_key, sym, interval))
+            if df is not None:
+                return df.copy()
+        r = _get_redis()
+        if r is not None:
+            try:
+                raw = r.get(f"stockgame:klines:{_env_str(env_key)}:{sym}:{interval}")
+                if raw:
+                    df = pd.read_json(raw, orient="split")
+                    df.index = pd.to_datetime(df.index, utc=True)
+                    with self._lock:
+                        self._klines[(env_key, sym, interval)] = df
+                    return df.copy()
+            except Exception:
+                pass
+        return None
 
     def set_klines(
         self,
@@ -209,10 +298,54 @@ class BinanceWebSocketManager:
         interval: str,
         df: pd.DataFrame,
     ) -> None:
+        sym = symbol.upper()
         with self._lock:
-            self._klines[(env_key, symbol.upper(), interval)] = df.copy()
+            self._klines[(env_key, sym, interval)] = df.copy()
             if not df.empty:
-                self._prices[(env_key, symbol.upper())] = (time.monotonic(), float(df["close"].iloc[-1]))
+                self._prices[(env_key, sym)] = (time.monotonic(), float(df["close"].iloc[-1]))
+        r = _get_redis()
+        if r is not None and not df.empty:
+            try:
+                r.setex(
+                    f"stockgame:klines:{_env_str(env_key)}:{sym}:{interval}",
+                    600,
+                    df.to_json(orient="split", date_format="epoch"),
+                )
+            except Exception:
+                pass
+
+    def _get_snapshot(self, acct_key: tuple[str, bool, bool, str]) -> Optional[dict[str, Any]]:
+        with self._lock:
+            snap = self._account_snapshots.get(acct_key)
+            if snap is not None:
+                return snap
+        r = _get_redis()
+        if r is not None:
+            try:
+                raw = r.get(f"stockgame:acct:{_acct_str(acct_key)}")
+                if raw:
+                    snap = json.loads(raw)
+                    snap.setdefault("updated_at", time.monotonic())
+                    return snap
+            except Exception:
+                pass
+        return None
+
+    def _persist_snapshot_redis(self, acct_key: tuple[str, bool, bool, str], snap: dict[str, Any]) -> None:
+        r = _get_redis()
+        if r is None:
+            return
+        try:
+            payload = {
+                "usdt": snap.get("usdt"),
+                "positions": snap.get("positions") or {},
+                "position_details": snap.get("position_details") or [],
+                "spot": snap.get("spot") or {},
+                "ws_connected": acct_key in self._user_ws_connected,
+            }
+            r.setex(f"stockgame:acct:{_acct_str(acct_key)}", 180, json.dumps(payload))
+        except Exception:
+            pass
 
     def get_account_balance_for_symbol(
         self,
@@ -221,20 +354,20 @@ class BinanceWebSocketManager:
         is_futures: bool,
         rest_ttl: float = 60.0,
     ) -> Optional[dict]:
-        with self._lock:
-            snap = self._account_snapshots.get(acct_key)
-            if snap is None:
-                return None
-            age = time.monotonic() - snap["updated_at"]
-            if acct_key not in self._user_ws_connected and age > rest_ttl:
-                return None
-            sym = symbol.upper()
-            if is_futures:
-                asset_bal = snap["positions"].get(sym)
-            else:
-                base_asset = sym[:-4] if sym.endswith("USDT") else sym
-                asset_bal = snap["spot"].get(base_asset)
-            return {"usdt": snap["usdt"], "asset": asset_bal}
+        snap = self._get_snapshot(acct_key)
+        if snap is None:
+            return None
+        age = time.monotonic() - snap.get("updated_at", 0.0)
+        ws_ok = (acct_key in self._user_ws_connected) or bool(snap.get("ws_connected"))
+        if not ws_ok and age > rest_ttl:
+            return None
+        sym = symbol.upper()
+        if is_futures:
+            asset_bal = (snap.get("positions") or {}).get(sym)
+        else:
+            base_asset = sym[:-4] if sym.endswith("USDT") else sym
+            asset_bal = (snap.get("spot") or {}).get(base_asset)
+        return {"usdt": snap.get("usdt"), "asset": asset_bal}
 
     def set_account_snapshot(
         self,
@@ -244,34 +377,34 @@ class BinanceWebSocketManager:
         spot: Optional[dict[str, float]] = None,
         position_details: Optional[list[dict[str, Any]]] = None,
     ) -> None:
+        snap = {
+            "usdt": usdt,
+            "positions": dict(positions or {}),
+            "position_details": list(position_details or []),
+            "spot": dict(spot or {}),
+            "updated_at": time.monotonic(),
+        }
         with self._lock:
-            self._account_snapshots[acct_key] = {
-                "usdt": usdt,
-                "positions": dict(positions or {}),
-                "position_details": list(position_details or []),
-                "spot": dict(spot or {}),
-                "updated_at": time.monotonic(),
-            }
+            self._account_snapshots[acct_key] = snap
+        self._persist_snapshot_redis(acct_key, snap)
 
     def get_account_positions(self, acct_key: tuple[str, bool, bool, str]) -> list[dict[str, Any]]:
-        with self._lock:
-            snap = self._account_snapshots.get(acct_key)
-            if snap is None:
-                return []
-            _, demo, testnet, market = acct_key
-            env_key = (demo, testnet, market)
-            details = []
-            for p in snap.get("position_details") or []:
-                item = dict(p)
-                live_entry = self._prices.get((env_key, item["symbol"]))
-                if live_entry is not None:
-                    mark = live_entry[1]
-                    item["mark_price"] = mark
-                    if item.get("entry_price"):
-                        diff = (mark - item["entry_price"]) if item["side"] == "LONG" else (item["entry_price"] - mark)
-                        item["unrealized_pnl"] = diff * item["qty"]
-                details.append(item)
-            return details
+        snap = self._get_snapshot(acct_key)
+        if snap is None:
+            return []
+        _, demo, testnet, market = acct_key
+        env_key = (demo, testnet, market)
+        details = []
+        for p in snap.get("position_details") or []:
+            item = dict(p)
+            mark = self.get_cached_price(env_key, item["symbol"])
+            if mark is not None:
+                item["mark_price"] = mark
+                if item.get("entry_price"):
+                    diff = (mark - item["entry_price"]) if item["side"] == "LONG" else (item["entry_price"] - mark)
+                    item["unrealized_pnl"] = diff * item["qty"]
+            details.append(item)
+        return details
 
     def get_error_cooldown(self, key: Any) -> Optional[str]:
         with self._lock:
@@ -402,6 +535,8 @@ class BinanceWebSocketManager:
                 close_price,
                 float(k["v"]),
             ]
+            is_closed = bool(k.get("x", False))
+            updated_df = None
             with self._lock:
                 df = self._klines.get((env_key, sym.upper(), interval))
                 if df is not None:
@@ -409,7 +544,26 @@ class BinanceWebSocketManager:
                     if not df.index.is_monotonic_increasing:
                         df.sort_index(inplace=True)
                     if len(df) > 1500:
-                        self._klines[(env_key, sym.upper(), interval)] = df.iloc[-1500:]
+                        df = df.iloc[-1500:]
+                        self._klines[(env_key, sym.upper(), interval)] = df
+                    updated_df = df
+                callbacks = list(self._candle_close_callbacks) if is_closed else []
+            if updated_df is not None and is_closed:
+                r = _get_redis()
+                if r is not None:
+                    try:
+                        r.setex(
+                            f"stockgame:klines:{_env_str(env_key)}:{sym.upper()}:{interval}",
+                            600,
+                            updated_df.to_json(orient="split", date_format="epoch"),
+                        )
+                    except Exception:
+                        pass
+            for cb in callbacks:
+                try:
+                    cb(env_key, sym.upper(), interval)
+                except Exception as exc:
+                    logger.warning("Candle-close callback error (%s %s): %s", sym, interval, exc)
 
     async def _run_user_stream(
         self,
@@ -505,6 +659,7 @@ class BinanceWebSocketManager:
                         details_by_sym.pop(sym, None)
                 snap["position_details"] = list(details_by_sym.values())
                 snap["updated_at"] = time.monotonic()
+                snap_copy = dict(snap)
             elif not is_futures and event_type == "outboundAccountPosition":
                 for b in msg.get("B", []):
                     asset = (b.get("a") or "").upper()
@@ -514,6 +669,11 @@ class BinanceWebSocketManager:
                     elif asset:
                         snap["spot"][asset] = free_val
                 snap["updated_at"] = time.monotonic()
+                snap_copy = dict(snap)
+            else:
+                snap_copy = None
+        if snap_copy is not None:
+            self._persist_snapshot_redis(acct_key, snap_copy)
 
 
 # Process-wide singleton

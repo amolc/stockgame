@@ -325,6 +325,7 @@ def api_status_view(request):
             'lookback': bot.lookback,
             'fast_ema': bot.fast_ema_period,
             'slow_ema': bot.slow_ema_period,
+            'vslow_ema': bot.vslow_ema_period,
             'order_amount_usdt': float(bot.order_amount_usdt),
             'order_qty': float(bot.order_qty) if bot.order_qty is not None else None,
             'current_cash': float(bot.current_cash),
@@ -399,7 +400,9 @@ def api_status_view(request):
                 raw_df,
                 fast_period=primary_bot.fast_ema_period,
                 slow_period=primary_bot.slow_ema_period,
+                vslow_period=primary_bot.vslow_ema_period,
             ).tail(120)
+            rsi_sr = StrategyService.calculate_rsi_sr(raw_df, tail_n=len(df))
             fast_col = f"EMA_{primary_bot.fast_ema_period}"
             slow_col = f"EMA_{primary_bot.slow_ema_period}"
 
@@ -416,6 +419,7 @@ def api_status_view(request):
                 'interval': primary_bot.interval,
                 'fast_period': primary_bot.fast_ema_period,
                 'slow_period': primary_bot.slow_ema_period,
+                'vslow_period': primary_bot.vslow_ema_period,
                 'timestamps': [ts.isoformat() for ts in df.index],
                 'unix_times': [int(ts.timestamp()) for ts in df.index],
                 'open': [float(v) for v in df['open']],
@@ -424,6 +428,14 @@ def api_status_view(request):
                 'close': [float(v) for v in df['close']],
                 'fast_ema': [float(v) for v in df[fast_col]],
                 'slow_ema': [float(v) for v in df[slow_col]],
+                'vslow_ema': [float(v) for v in df['EMA_VSLOW']],
+                'fast_std': {
+                    'u05': [float(v) for v in df['EMA_STD_05_UP']],
+                    'l05': [float(v) for v in df['EMA_STD_05_DN']],
+                    'u10': [float(v) for v in df['EMA_STD_10_UP']],
+                    'l10': [float(v) for v in df['EMA_STD_10_DN']],
+                },
+                'rsi_sr': rsi_sr,
                 'trade_markers': [
                     {
                         'id': tr.id,
@@ -745,6 +757,7 @@ def create_bot_view(request):
     try:
         fast_ema = int(payload.get('fast_ema_period', 20))
         slow_ema = int(payload.get('slow_ema_period', 50))
+        vslow_ema = int(payload.get('vslow_ema_period', 50))
         order_amount = Decimal(str(payload.get('order_amount_usdt', '50.00')))
         raw_qty = payload.get('order_qty')
         order_qty = Decimal(str(raw_qty)) if raw_qty is not None and str(raw_qty).strip() != '' else None
@@ -753,6 +766,8 @@ def create_bot_view(request):
 
     if fast_ema < 2 or slow_ema <= fast_ema:
         return JsonResponse({'ok': False, 'error': 'Fast EMA must be >= 2 and strictly less than Slow EMA.'}, status=400)
+    if vslow_ema < 2:
+        return JsonResponse({'ok': False, 'error': 'VSlow EMA must be >= 2.'}, status=400)
     if order_amount < Decimal('10.00'):
         return JsonResponse({'ok': False, 'error': 'Order size must be at least $10.00 USDT.'}, status=400)
     if order_qty is not None and order_qty <= Decimal('0'):
@@ -765,6 +780,7 @@ def create_bot_view(request):
         interval=interval,
         fast_ema_period=fast_ema,
         slow_ema_period=slow_ema,
+        vslow_ema_period=vslow_ema,
         order_amount_usdt=order_amount,
         order_qty=order_qty,
         mode=mode,
@@ -804,6 +820,7 @@ def update_bot_view(request, bot_id: int):
     try:
         fast_ema = int(payload.get('fast_ema_period', bot.fast_ema_period))
         slow_ema = int(payload.get('slow_ema_period', bot.slow_ema_period))
+        vslow_ema = int(payload.get('vslow_ema_period', bot.vslow_ema_period))
         order_amount = Decimal(str(payload.get('order_amount_usdt', bot.order_amount_usdt)))
         raw_qty = payload.get('order_qty', bot.order_qty)
         if raw_qty is None or str(raw_qty).strip() == '':
@@ -815,6 +832,8 @@ def update_bot_view(request, bot_id: int):
 
     if fast_ema < 2 or slow_ema <= fast_ema:
         return JsonResponse({'ok': False, 'error': 'Fast EMA must be >= 2 and strictly less than Slow EMA.'}, status=400)
+    if vslow_ema < 2:
+        return JsonResponse({'ok': False, 'error': 'VSlow EMA must be >= 2.'}, status=400)
     if order_amount < Decimal('10.00'):
         return JsonResponse({'ok': False, 'error': 'Order size must be at least $10.00 USDT.'}, status=400)
     if order_qty is not None and order_qty <= Decimal('0'):
@@ -824,6 +843,7 @@ def update_bot_view(request, bot_id: int):
     bot.interval = interval
     bot.fast_ema_period = fast_ema
     bot.slow_ema_period = slow_ema
+    bot.vslow_ema_period = vslow_ema
     bot.order_amount_usdt = order_amount
     bot.order_qty = order_qty
     bot.mode = mode
@@ -839,6 +859,7 @@ def update_bot_view(request, bot_id: int):
             'interval': bot.interval,
             'fast_ema': bot.fast_ema_period,
             'slow_ema': bot.slow_ema_period,
+            'vslow_ema': bot.vslow_ema_period,
             'order_amount_usdt': float(bot.order_amount_usdt),
             'order_qty': float(bot.order_qty) if bot.order_qty is not None else None,
             'mode': bot.mode,

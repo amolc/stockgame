@@ -1,7 +1,8 @@
 import logging
 from typing import Optional
+from celery import shared_task
 from django.utils import timezone
-from trading.models import BotConfig
+from trading.models import BotConfig, Trade
 from trading.services.binance_service import BinanceService
 from trading.services.strategy_service import StrategyService
 from trading.services.execution_service import ExecutionService
@@ -41,11 +42,13 @@ def run_trading_cycle_for_bot(
         if kline_cache is not None:
             kline_cache[cache_key] = df
 
-    # Evaluate EMA Crossover
+    open_trade = Trade.objects.filter(bot_config=bot, status='OPEN').first()
     signal_data = StrategyService.evaluate_latest_signal(
         df,
         fast_period=bot.fast_ema_period,
         slow_period=bot.slow_ema_period,
+        vslow_period=bot.vslow_ema_period,
+        open_side=open_trade.side if open_trade else None,
     )
 
     # Process execution and save trade
@@ -118,3 +121,29 @@ def run_all_active_bots(account_id: Optional[int] = None):
             })
 
     return results
+
+
+@shared_task(bind=True, max_retries=2, default_retry_delay=5)
+def run_bot_cycle_task(self, bot_id: int) -> dict:
+    """Celery task executing a single trading cycle for one BotConfig."""
+    bot = BotConfig.objects.select_related('account').filter(id=bot_id).first()
+    if bot is None:
+        return {"bot_id": bot_id, "status": "skipped (not found)"}
+    try:
+        return run_trading_cycle_for_bot(bot)
+    except Exception as exc:
+        logger.warning("Celery bot cycle failed for Bot #%s (%s): %s", bot_id, bot.symbol, exc)
+        raise self.retry(exc=exc)
+
+
+@shared_task
+def reconcile_active_bots_task() -> dict:
+    """Periodic Celery Beat safety-net sweep that dispatches active bots in parallel."""
+    qs = BotConfig.objects.select_related('account').filter(is_active=True).order_by('account_id', 'id')
+    dispatched = 0
+    for bot in qs:
+        if bot.account_id and not bot.account.is_active:
+            continue
+        run_bot_cycle_task.delay(bot.id)
+        dispatched += 1
+    return {"dispatched": dispatched}

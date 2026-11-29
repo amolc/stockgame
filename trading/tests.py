@@ -767,3 +767,140 @@ class AccountsPageTests(TestCase):
         self.assertContains(resp, "Binance Demo")
         self.assertContains(resp, "Enable Futures")
 
+
+class OptimizedArchitectureTests(TestCase):
+    def setUp(self):
+        from trading.services.binance_ws import ws_manager
+        self.ws_manager = ws_manager
+        self.ws_manager.clear()
+
+    def tearDown(self):
+        self.ws_manager.clear()
+
+    @patch("trading.services.binance_service.Client")
+    def test_validate_futures_order_enforces_min_notional(self, mock_client_cls):
+        from trading.services.binance_service import BinanceService
+
+        mock_client = mock_client_cls.return_value
+        mock_client.futures_exchange_info.return_value = {
+            "symbols": [{
+                "symbol": "BTCUSDT",
+                "filters": [
+                    {"filterType": "LOT_SIZE", "minQty": "0.0001", "stepSize": "0.0001"},
+                    {"filterType": "MIN_NOTIONAL", "notional": "50"},
+                ],
+            }]
+        }
+        svc = BinanceService(api_key="", api_secret="", demo=True, testnet=False, market="futures", allow_env_credentials=False)
+        ok_low, msg_low = svc.validate_futures_order("BTCUSDT", Decimal("0.0008"), Decimal("60000"))
+        self.assertFalse(ok_low)
+        self.assertIn("MIN_NOTIONAL", msg_low)
+
+        ok_good, msg_good = svc.validate_futures_order("BTCUSDT", Decimal("0.001"), Decimal("60000"))
+        self.assertTrue(ok_good)
+        self.assertEqual(msg_good, "")
+
+    def test_candle_close_callback_fires_only_when_closed(self):
+        events = []
+        self.ws_manager.register_candle_close_callback(lambda env, sym, iv: events.append((env, sym, iv)))
+        env_key = (True, False, "futures")
+
+        self.ws_manager._handle_market_message(env_key, {
+            "data": {"e": "kline", "s": "BTCUSDT", "k": {"t": 1700000000000, "s": "BTCUSDT", "i": "15m", "o": "60000", "h": "60100", "l": "59900", "c": "60050", "v": "5", "x": False}}
+        })
+        self.assertEqual(events, [])
+
+        self.ws_manager._handle_market_message(env_key, {
+            "data": {"e": "kline", "s": "BTCUSDT", "k": {"t": 1700000000000, "s": "BTCUSDT", "i": "15m", "o": "60000", "h": "60100", "l": "59900", "c": "60080", "v": "7", "x": True}}
+        })
+        self.assertEqual(events, [(env_key, "BTCUSDT", "15m")])
+
+    @patch("trading.tasks.run_trading_cycle_for_bot")
+    def test_reconcile_active_bots_task_dispatches_active_only(self, mock_run_cycle):
+        from trading.tasks import reconcile_active_bots_task
+
+        mock_run_cycle.return_value = {"status": "ok"}
+        acct = TradingAccount.objects.create(name="celeryacct", is_active=True)
+        b_active = BotConfig.objects.create(account=acct, name="b1", symbol="BTCUSDT", is_active=True)
+        BotConfig.objects.create(account=acct, name="b2", symbol="ETHUSDT", is_active=False)
+
+        res = reconcile_active_bots_task()
+        self.assertEqual(res["dispatched"], 1)
+        mock_run_cycle.assert_called_once_with(b_active)
+
+    def test_calculate_rsi_sr_returns_zones_oscillator_and_reverse_rsi(self):
+        from trading.services.strategy_service import StrategyService
+        idx = pd.date_range("2026-11-28", periods=60, freq="15min", tz="UTC")
+        closes = [100.0 + (i * 0.5 if i < 30 else (60 - i) * 0.8) for i in range(60)]
+        df = pd.DataFrame({
+            "open": closes,
+            "high": [c + 1.0 for c in closes],
+            "low": [c - 1.0 for c in closes],
+            "close": closes,
+            "volume": [10.0] * 60,
+        }, index=idx)
+
+        res = StrategyService.calculate_rsi_sr(df, tail_n=30)
+        self.assertEqual(len(res["rsi"]), 30)
+        self.assertEqual(len(res["ob_cross"]), 30)
+        self.assertEqual(len(res["os_cross"]), 30)
+        self.assertIsNotNone(res["current_rsi"])
+        for key in ("70", "60", "50", "40", "30"):
+            self.assertIn(key, res["reverse_rsi"])
+
+    def test_calculate_emas_adds_fast_std_bands(self):
+        from trading.services.strategy_service import StrategyService
+        idx = pd.date_range("2026-11-28", periods=60, freq="15min", tz="UTC")
+        closes = [100.0 + (i % 5) * 2.0 for i in range(60)]
+        df = pd.DataFrame({
+            "open": closes, "high": closes, "low": closes, "close": closes, "volume": [10.0] * 60,
+        }, index=idx)
+        out = StrategyService.calculate_emas(df, fast_period=9, slow_period=21, vslow_period=50)
+        last = out.iloc[-1]
+        self.assertGreater(last["EMA_STD_10_UP"], last["EMA_STD_05_UP"])
+        self.assertGreater(last["EMA_STD_05_UP"], last["EMA_VSLOW"])
+        self.assertGreater(last["EMA_VSLOW"], last["EMA_STD_05_DN"])
+        self.assertGreater(last["EMA_STD_05_DN"], last["EMA_STD_10_DN"])
+
+    def test_pullback_strategy_buy_buyclose_sell_sellclose(self):
+        from trading.services.strategy_service import StrategyService
+        idx = pd.date_range("2026-11-28", periods=65, freq="5min", tz="UTC")
+        # Uptrend base above VSlow 50, then red pullback touching 21 EMA, then green bounce
+        closes = [100.0 + i * 0.4 for i in range(62)]
+        opens = [c - 0.2 for c in closes]
+        highs = [c + 0.3 for c in closes]
+        lows = [o - 0.2 for o in opens]
+
+        # Row -3 (prev closed): Red candle dipping below Slow 21 EMA
+        opens.append(125.0); closes.append(120.0); highs.append(125.2); lows.append(116.0)
+        # Row -2 (latest closed): Green reversal candle closing back above Slow 21 EMA and VSlow 50
+        opens.append(120.2); closes.append(126.0); highs.append(126.5); lows.append(119.5)
+        # Row -1 (forming)
+        opens.append(126.0); closes.append(126.2); highs.append(126.5); lows.append(125.8)
+
+        df_buy = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes, "volume": [10.0] * 65}, index=idx)
+        sig_buy = StrategyService.evaluate_latest_signal(df_buy, fast_period=9, slow_period=21, vslow_period=50, open_side=None)
+        self.assertEqual(sig_buy["signal"], "BUY")
+
+        # Now open LONG and test BUYCLOSE on first Red candle touching +0.5/+1.0 std-dev
+        df_close = df_buy.copy()
+        df_close.iloc[-2, df_close.columns.get_loc("open")] = 132.0
+        df_close.iloc[-2, df_close.columns.get_loc("close")] = 130.0
+        df_close.iloc[-2, df_close.columns.get_loc("high")] = 135.0
+        sig_close = StrategyService.evaluate_latest_signal(df_close, fast_period=9, slow_period=21, vslow_period=50, open_side="LONG")
+        self.assertEqual(sig_close["signal"], "BUYCLOSE")
+
+        # Test ExecutionService BUYCLOSE closes LONG without opening SHORT
+        bot = BotConfig.objects.create(name="stratbot", symbol="SOXLUSDT", mode="PAPER")
+        bot.refresh_from_db()
+        ExecutionService.process_signal(bot, {
+            "signal": "BUY", "timestamp": idx[-3], "price": 126.0, "fast_ema": 124.0, "slow_ema": 122.0,
+        })
+        self.assertEqual(Trade.objects.filter(bot_config=bot, status="OPEN").count(), 1)
+        res_close = ExecutionService.process_signal(bot, {
+            "signal": "BUYCLOSE", "timestamp": idx[-2], "price": 130.0, "fast_ema": 126.0, "slow_ema": 123.0,
+        })
+        self.assertTrue(res_close["executed"])
+        self.assertEqual(Trade.objects.filter(bot_config=bot, status="OPEN").count(), 0)
+        self.assertEqual(Trade.objects.filter(bot_config=bot, status="CLOSED").count(), 1)
+

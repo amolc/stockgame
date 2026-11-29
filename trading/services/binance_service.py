@@ -309,6 +309,35 @@ class BinanceService:
             pass
         return raw_qty.quantize(Decimal("0.00001"), rounding=ROUND_DOWN)
 
+    def validate_futures_order(self, symbol: str, quantity: Decimal, price: Decimal) -> tuple[bool, str]:
+        """Pre-flight check against cached Binance Futures LOT_SIZE and MIN_NOTIONAL filters."""
+        if not self.is_futures:
+            return True, ""
+        try:
+            info = self._get_cached_futures_exchange_info()
+            sym_info = next((s for s in info.get("symbols", []) if s.get("symbol") == symbol.upper()), None)
+            if sym_info is None:
+                return True, ""
+            min_qty = None
+            min_notional = None
+            for f in sym_info.get("filters", []):
+                ft = f.get("filterType")
+                if ft == "LOT_SIZE" and f.get("minQty") is not None:
+                    min_qty = Decimal(str(f["minQty"]))
+                elif ft == "MIN_NOTIONAL" and f.get("notional") is not None:
+                    min_notional = Decimal(str(f["notional"]))
+            if min_qty is not None and quantity < min_qty:
+                return False, f"Order qty {quantity} is below Binance minQty {min_qty} for {symbol}."
+            if min_notional is not None and price > 0:
+                notional = quantity * price
+                if notional < min_notional:
+                    return False, (
+                        f"Order notional ${notional:.2f} is below Binance MIN_NOTIONAL ${min_notional} for {symbol}."
+                    )
+        except Exception:
+            pass
+        return True, ""
+
     def set_leverage(self, symbol: str = "BTCUSDT") -> Optional[dict]:
         """Set configured futures leverage (no-op for spot or unauthenticated clients)."""
         if self.is_futures and self.is_authenticated:
