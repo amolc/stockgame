@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,58 +9,93 @@
     <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <style>
-        body { background-color: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-        .glass-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; }
-        .form-input { background: #0d1117; border: 1px solid #30363d; color: #f0f6fc; border-radius: 6px; padding: 6px 10px; font-size: 12px; width: 100%; }
-        .form-input:focus { outline: none; border-color: #10b981; }
+        body {
+            background-color: #0d1117;
+            color: #c9d1d9;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        .glass-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 10px;
+        }
+
+        .form-input {
+            background: #0d1117;
+            border: 1px solid #30363d;
+            color: #f0f6fc;
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 12px;
+            width: 100%;
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: #10b981;
+        }
     </style>
 </head>
+
 <body class="p-6 md:p-10">
     {% csrf_token %}
 
     <!-- Top Header -->
-    <header class="flex flex-col lg:flex-row justify-between items-start lg:items-center pb-6 border-b border-gray-800 gap-4">
+    <header
+        class="flex flex-col lg:flex-row justify-between items-start lg:items-center pb-6 border-b border-gray-800 gap-4">
         <div>
             <h1 class="text-2xl font-bold text-white flex items-center gap-2">
                 <i class="fa-solid fa-shield-halved text-emerald-400"></i> StockGame Super Admin Engine
             </h1>
             <p class="text-sm text-gray-400 mt-1">
-                Multi-Account Binance EMA Crossover Control • Stocks &amp; Crypto Futures • Signed in as <span class="text-cyan-400 font-semibold">{{ request.user.username }}</span>
+                Multi-Account Binance EMA Crossover Control • Stocks &amp; Crypto Futures • Signed in as <span
+                    class="text-cyan-400 font-semibold">{{ request.user.username }}</span>
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
-            <span id="auth-badge" class="px-3 py-1.5 text-xs rounded-lg bg-gray-800 text-gray-300 border border-gray-700">
+            <span id="auth-badge"
+                class="px-3 py-1.5 text-xs rounded-lg bg-gray-800 text-gray-300 border border-gray-700">
                 Checking Binance...
             </span>
-            <span id="ws-badge" class="px-3 py-1.5 text-xs rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
+            <span id="ws-badge"
+                class="px-3 py-1.5 text-xs rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 <span>Live Feed (&lt;1s)</span>
             </span>
-            <div class="flex items-center gap-1 text-xs text-gray-300 bg-gray-800/80 px-2.5 py-1.5 rounded-lg border border-gray-700">
+            <div
+                class="flex items-center gap-1 text-xs text-gray-300 bg-gray-800/80 px-2.5 py-1.5 rounded-lg border border-gray-700">
                 <label for="poll-interval-select" class="text-gray-400">Sync:</label>
-                <select id="poll-interval-select" class="bg-transparent text-white font-mono focus:outline-none cursor-pointer">
+                <select id="poll-interval-select"
+                    class="bg-transparent text-white font-mono focus:outline-none cursor-pointer">
                     <option value="1000" selected class="bg-gray-900 text-white">1s (Instant)</option>
                     <option value="2000" class="bg-gray-900 text-white">2s</option>
                     <option value="5000" class="bg-gray-900 text-white">5s</option>
                     <option value="15000" class="bg-gray-900 text-white">15s</option>
                 </select>
             </div>
-            <button onclick="triggerCycle()" id="trigger-btn" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center gap-2">
+            <button onclick="triggerCycle()" id="trigger-btn"
+                class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center gap-2">
                 <i class="fa-solid fa-play"></i> Trigger Cycle
             </button>
-            <a href="{% url 'trading:accounts' %}" class="px-3.5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center gap-1.5">
+            <a href="{% url 'trading:accounts' %}"
+                class="px-3.5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center gap-1.5">
                 <i class="fa-solid fa-users-gear"></i> Accounts ({{ accounts|length }})
             </a>
-            <a href="{% url 'trading:binance_setup' %}" class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-amber-300 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
+            <a href="{% url 'trading:binance_setup' %}"
+                class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-amber-300 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
                 <i class="fa-solid fa-book-open"></i> Binance Setup
             </a>
-            <a href="/admin/" class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
+            <a href="/admin/"
+                class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
                 <i class="fa-solid fa-gear"></i> Django Admin
             </a>
-            <a href="/api/status/" target="_blank" class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
+            <a href="/api/status/" target="_blank"
+                class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
                 <i class="fa-solid fa-code"></i> JSON API
             </a>
-            <a href="{% url 'trading:logout' %}" class="px-3 py-2 bg-gray-800 hover:bg-rose-900/40 text-gray-300 hover:text-rose-300 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
+            <a href="{% url 'trading:logout' %}"
+                class="px-3 py-2 bg-gray-800 hover:bg-rose-900/40 text-gray-300 hover:text-rose-300 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
                 <i class="fa-solid fa-right-from-bracket"></i> Logout
             </a>
         </div>
@@ -69,18 +105,22 @@
     <div class="flex flex-wrap items-center justify-between gap-3 mt-5">
         <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs uppercase tracking-wider text-gray-400 font-semibold mr-1">Account View:</span>
-            <a href="/?account=all" class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors {% if not selected_account_id %}bg-emerald-600/20 text-emerald-300 border-emerald-500/40{% else %}bg-gray-800/70 text-gray-300 border-gray-700 hover:bg-gray-800{% endif %}">
+            <a href="/?account=all"
+                class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors {% if not selected_account_id %}bg-emerald-600/20 text-emerald-300 border-emerald-500/40{% else %}bg-gray-800/70 text-gray-300 border-gray-700 hover:bg-gray-800{% endif %}">
                 All Accounts ({{ accounts|length }})
             </a>
             {% for acct in accounts %}
-            <a href="/?account={{ acct.id }}" class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors flex items-center gap-1.5 {% if selected_account_id == acct.id %}bg-cyan-600/20 text-cyan-300 border-cyan-500/40{% else %}bg-gray-800/70 text-gray-300 border-gray-700 hover:bg-gray-800{% endif %}">
-                <span class="w-2 h-2 rounded-full {% if acct.is_active %}bg-emerald-400{% else %}bg-gray-500{% endif %}"></span>
+            <a href="/?account={{ acct.id }}"
+                class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors flex items-center gap-1.5 {% if selected_account_id == acct.id %}bg-cyan-600/20 text-cyan-300 border-cyan-500/40{% else %}bg-gray-800/70 text-gray-300 border-gray-700 hover:bg-gray-800{% endif %}">
+                <span
+                    class="w-2 h-2 rounded-full {% if acct.is_active %}bg-emerald-400{% else %}bg-gray-500{% endif %}"></span>
                 <span>{{ acct.name }}</span>
                 <span class="text-[10px] opacity-75">({{ acct.environment }})</span>
             </a>
             {% endfor %}
         </div>
-        <button onclick="openBotModal()" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-xs font-semibold rounded-lg border border-gray-700 flex items-center gap-1.5">
+        <button onclick="openBotModal()"
+            class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-xs font-semibold rounded-lg border border-gray-700 flex items-center gap-1.5">
             <i class="fa-solid fa-plus"></i> Add Symbol Bot
         </button>
     </div>
@@ -88,79 +128,302 @@
     <!-- Status Banner -->
     <div id="status-banner" class="hidden mt-4 p-3 rounded-lg border text-xs font-mono"></div>
 
-    <!-- KPI Summary Row -->
-    <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mt-6">
-        <div class="glass-card p-4">
-            <div class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Live Price</div>
-            <div id="kpi-live-price" class="text-2xl font-black text-white mt-2">--</div>
-            <div id="kpi-live-symbol" class="text-xs text-cyan-400 mt-1">BTCUSDT</div>
-        </div>
-        <div class="glass-card p-4">
-            <div class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Wallet / Demo USDT</div>
-            <div id="kpi-wallet-cash" class="text-2xl font-black text-emerald-400 mt-2">--</div>
-            <div id="kpi-asset-bal" class="text-xs text-gray-400 mt-1">Paper Cash: --</div>
-        </div>
-        <div class="glass-card p-4">
-            <div class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Open Position</div>
-            <div id="kpi-open-pos" class="text-xl font-black text-white mt-2">FLAT</div>
-            <div id="kpi-unrealized" class="text-xs text-gray-400 mt-1">Unrealized: $0.00</div>
-        </div>
-        <div class="glass-card p-4">
-            <div class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Trades & Win Rate</div>
-            <div id="kpi-win-rate" class="text-2xl font-black text-white mt-2">{{ win_rate }}%</div>
-            <div id="kpi-total-trades" class="text-xs text-emerald-400 mt-1">{{ winning_trades }}/{{ total_trades }} Closed Wins</div>
-        </div>
-        <div class="glass-card p-4">
-            <div class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Net Realized PnL</div>
-            <div id="kpi-total-pnl" class="text-2xl font-black {% if total_pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %} mt-2">
-                ${{ total_pnl|floatformat:2 }}
+    <!-- 4-Group Strategy & Backtest Configuration -->
+    <div class="glass-card p-4 mt-6">
+        <form onsubmit="runBacktest(event)" class="flex flex-wrap items-end gap-4">
+            <!-- Group 1: Strategy -->
+            <div class="flex flex-col gap-1 pr-3 border-r border-gray-800">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">1. Strategy</span>
+                <div>
+                    <label class="block text-[11px] text-gray-400 mb-1">Model</label>
+                    <select id="bt-strategy" onchange="updateStrategyCards()" class="form-input !w-40">
+                        <option value="ema" selected>EMA Pullback</option>
+                        <option value="vwap">VWAP Spread (Long)</option>
+                        <option value="vwap_both">VWAP Spread (L+S)</option>
+                        <option value="stddev">StdDev Regression</option>
+                    </select>
+                </div>
             </div>
-            <div id="kpi-active-bots" class="text-xs text-gray-400 mt-1">{{ active_bots_count }} / {{ total_bots_count }} Active Bot(s)</div>
+
+            <!-- Group 2: Instrument & Time -->
+            <div class="flex flex-col gap-1 pr-3 border-r border-gray-800">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">2. Instrument &amp;
+                    Time</span>
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Symbol</label>
+                        <input type="text" id="bt-symbol"
+                            value="{% if selected_bot %}{{ selected_bot.symbol }}{% else %}BTCUSDT{% endif %}"
+                            class="form-input font-mono uppercase !w-28">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Interval</label>
+                        <select id="bt-interval" class="form-input !w-20">
+                            {% for val, label in interval_choices %}
+                            {% if selected_bot and selected_bot.interval == val %}
+                            <option value="{{ val }}" selected>{{ val }}</option>
+                            {% elif not selected_bot and val == '5m' %}
+                            <option value="{{ val }}" selected>{{ val }}</option>
+                            {% else %}
+                            <option value="{{ val }}">{{ val }}</option>
+                            {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Group 3: Qty & Fees -->
+            <div class="flex flex-col gap-1 pr-3 border-r border-gray-800">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-amber-400">3. Qty &amp; Fees</span>
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Qty</label>
+                        <input type="number" id="bt-qty" min="0.0001" step="any"
+                            value="{% if selected_bot and selected_bot.order_qty %}{{ selected_bot.order_qty }}{% else %}1{% endif %}"
+                            class="form-input font-mono !w-24">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Fee (%)</label>
+                        <input type="number" id="bt-fee" min="0" step="0.01" value="0.05"
+                            class="form-input font-mono !w-20">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Group 4: Strategy Parameters -->
+            <div class="flex flex-col gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-purple-400">4. Parameters</span>
+                <div id="params-ema" class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Fast EMA</label>
+                        <input type="number" id="bt-fast" min="2" max="200"
+                            value="{% if selected_bot %}{{ selected_bot.fast_ema_period }}{% else %}9{% endif %}"
+                            class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Slow EMA</label>
+                        <input type="number" id="bt-slow" min="3" max="400"
+                            value="{% if selected_bot %}{{ selected_bot.slow_ema_period }}{% else %}21{% endif %}"
+                            class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">VSlow EMA</label>
+                        <input type="number" id="bt-vslow" min="2" max="500"
+                            value="{% if selected_bot %}{{ selected_bot.vslow_ema_period }}{% else %}50{% endif %}"
+                            class="form-input font-mono !w-20">
+                    </div>
+                </div>
+                <div id="params-vwap" class="hidden flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">VWAP Win</label>
+                        <input type="number" id="bt-vwap-win" min="2" max="200" value="21"
+                            class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Dev Factor</label>
+                        <input type="number" id="bt-vwap-dev" min="0.05" step="0.05" value="0.30"
+                            class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">TP (%)</label>
+                        <input type="number" id="bt-vwap-tp" min="0.1" step="0.1" value="1.0"
+                            class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">SL (%)</label>
+                        <input type="number" id="bt-vwap-sl" min="0.1" step="0.1" value="0.3"
+                            class="form-input font-mono !w-20">
+                    </div>
+                </div>
+                <div id="params-stddev" class="hidden flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Mode</label>
+                        <select id="bt-stddev-mode" class="form-input !w-24">
+                            <option value="rolling" selected>Rolling</option>
+                            <option value="static">Static</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Chunk Size</label>
+                        <input type="number" id="bt-stddev-chunk" min="20" max="5000" value="500"
+                            class="form-input font-mono !w-24">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Dev Factor</label>
+                        <input type="number" id="bt-stddev-dev" min="0.1" step="0.05" value="0.70"
+                            class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Min Deg</label>
+                        <input type="number" id="bt-stddev-deg" min="0" step="1" value="20"
+                            class="form-input font-mono !w-20">
+                    </div>
+                    <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer pb-1.5 pl-1">
+                        <input type="checkbox" id="bt-stddev-useslope" checked class="accent-cyan-500">
+                        <span>Use Slope</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="flex items-end gap-2 ml-auto">
+                <button type="submit" id="bt-run-btn"
+                    class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5">
+                    <i class="fa-solid fa-flask"></i> Backtest
+                </button>
+                <button type="button" id="bt-live-btn" onclick="exitBacktestMode()"
+                    class="hidden px-3 py-2 bg-gray-800 hover:bg-gray-700 text-emerald-300 text-xs font-semibold rounded-lg border border-gray-700">
+                    <i class="fa-solid fa-rotate"></i> Back to Live
+                </button>
+            </div>
+        </form>
+        <div id="backtest-summary-bar"
+            class="hidden flex flex-wrap items-center gap-5 mt-3 pt-3 border-t border-gray-800 text-xs font-mono"></div>
+    </div>
+
+    <!-- 4 Active Strategy Condition Cards (below config, updates with Strategy selector) -->
+    <div id="strategy-condition-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
+        <div class="glass-card p-4 border-emerald-500/30 bg-emerald-950/15">
+            <div class="text-xs font-bold text-emerald-400 mb-1.5">1. BUY (Open LONG)</div>
+            <ul id="card-buy-list" class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                <li>• Close &gt; VSlow EMA (uptrend)</li>
+                <li>• Prev Red → Latest Green</li>
+                <li>• Touches Slow EMA &amp; closes above</li>
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-teal-500/30 bg-teal-950/15">
+            <div class="text-xs font-bold text-teal-300 mb-1.5">2. BUYCLOSE (Close LONG)</div>
+            <ul id="card-buyclose-list" class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                <li>• Trailing SL: Latest candle is Red</li>
+                <li>• Close &lt; 2nd-last Green candle close</li>
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-rose-500/30 bg-rose-950/15">
+            <div class="text-xs font-bold text-rose-400 mb-1.5">3. SELL (Open SHORT)</div>
+            <ul id="card-sell-list" class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                <li>• Close &lt; VSlow EMA (downtrend)</li>
+                <li>• Prev Green → Latest Red</li>
+                <li>• Touches Slow EMA &amp; closes below</li>
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-amber-500/30 bg-amber-950/15">
+            <div class="text-xs font-bold text-amber-300 mb-1.5">4. SELLCLOSE (Close SHORT)</div>
+            <ul id="card-sellclose-list" class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                <li>• Trailing SL: Latest candle is Green</li>
+                <li>• Close &gt; 2nd-last Red candle close</li>
+            </ul>
         </div>
     </div>
 
-    <!-- Live Candlestick & EMA Chart -->
-    <div class="glass-card p-5 mt-6">
+    <!-- Strategy Summaries (Readable Comparison of All 3 Strategies) -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4">
+        <div class="glass-card p-4 border-cyan-500/20">
+            <div class="flex items-center justify-between mb-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-2">
+                    <i class="fa-solid fa-wave-square"></i> Strategy 1: EMA Pullback &amp; Trailing SL
+                </h3>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-mono">Live &amp;
+                    Backtest</span>
+            </div>
+            <p class="text-xs text-gray-300 leading-relaxed">
+                Trades trend-aligned pullbacks using <span class="text-white font-mono">Fast (9)</span>, <span
+                    class="text-white font-mono">Slow (21)</span>, and <span class="text-white font-mono">VSlow
+                    (50)</span> EMAs. Enters LONG above VSlow on a Red→Green reversal touching Slow EMA (and SHORT below
+                VSlow on a Green→Red reversal). Exits via candle-color trailing stop-loss: closes LONG on a Red candle
+                below the 2nd-last Green close, and closes SHORT on a Green candle above the 2nd-last Red close.
+            </p>
+        </div>
+        <div class="glass-card p-4 border-purple-500/20">
+            <div class="flex items-center justify-between mb-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-purple-300 flex items-center gap-2">
+                    <i class="fa-solid fa-chart-area"></i> Strategy 2: VWAP Spread (Coco)
+                </h3>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 font-mono">Backtest</span>
+            </div>
+            <p class="text-xs text-gray-300 leading-relaxed">
+                Computes a <span class="text-white font-mono">21-bar VWAP</span> (<span
+                    class="text-white font-mono">(O+H+L+C)/4</span>), Gaussian-smoothed spread (<span
+                    class="text-white font-mono">σ=4</span>), local extrema (<span
+                    class="text-white font-mono">cmin/cmax</span>), and a linear regression channel (<span
+                    class="text-white font-mono">±0.3σ</span>). Buys dips when <span class="text-white font-mono">cmin
+                    &lt; 0</span> and <span class="text-white font-mono">Close &lt; Lower</span> (and optionally shorts
+                peaks when <span class="text-white font-mono">cmax &gt; 0</span> and <span
+                    class="text-white font-mono">Close &gt; Upper</span>), exiting at <span
+                    class="text-white font-mono">+1.0%</span> Take Profit or <span
+                    class="text-white font-mono">-0.3%</span> Stop Loss.
+            </p>
+        </div>
+        <div class="glass-card p-4 border-amber-500/20">
+            <div class="flex items-center justify-between mb-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">
+                    <i class="fa-solid fa-ruler-combined"></i> Strategy 3: StdDev Regression
+                </h3>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono">Backtest</span>
+            </div>
+            <p class="text-xs text-gray-300 leading-relaxed">
+                Fits rolling or static (<span class="text-white font-mono">500-bar</span>) linear regression channels
+                with <span class="text-white font-mono">±1σ / ±2σ / ±3σ</span> bands (<span
+                    class="text-white font-mono">deviationfactor=0.7</span>) and VWAP. Enters LONG crossing above <span
+                    class="text-white font-mono">Middle</span> &amp; <span class="text-white font-mono">VWAP</span> (or
+                green bounce at <span class="text-white font-mono">-1σ</span>) when <span
+                    class="text-white font-mono">slope=positive</span>, and SHORT crossing below <span
+                    class="text-white font-mono">Middle</span> &amp; <span class="text-white font-mono">VWAP</span> (or
+                red rejection at <span class="text-white font-mono">+1σ</span>) when <span
+                    class="text-white font-mono">slope=negative</span>. Exits on bigger reversal candle after <span
+                    class="text-white font-mono">±1σ</span> or SL at <span class="text-white font-mono">∓1σ</span>.
+            </p>
+        </div>
+    </div>
+
+    <!-- Live Candlestick & EMA Chart (hidden on / until Backtest is clicked or ?bot_id= is selected) -->
+    <div id="chart-section" class="glass-card p-5 mt-6 {% if not selected_bot_id %}hidden{% endif %}">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
             <div class="flex flex-wrap items-center gap-3">
                 <h2 class="text-base font-bold text-white flex items-center gap-2">
                     <i class="fa-solid fa-chart-candlestick text-cyan-400"></i>
                     <span id="chart-title">TradingView Market Chart & EMA Signals</span>
                 </h2>
-                <select id="chart-bot-select" onchange="selectChartBot(this.value)" class="bg-[#0d1117] border border-gray-700 text-xs text-cyan-300 rounded-md px-2.5 py-1 font-mono">
-                    {% for bot in bots %}
-                    <option value="{{ bot.id }}" {% if selected_bot_id == bot.id %}selected{% endif %}>{% if bot.account %}{{ bot.account.name }} — {% endif %}{{ bot.symbol }} ({{ bot.interval }})</option>
-                    {% endfor %}
-                </select>
                 {% if selected_bot %}
-                <a href="{% url 'trading:account_detail' selected_bot.account_id %}" class="px-2.5 py-1 text-xs rounded bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700">
+                <a href="{% url 'trading:account_detail' selected_bot.account_id %}"
+                    class="px-2.5 py-1 text-xs rounded bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700">
                     <i class="fa-solid fa-arrow-left mr-1"></i>{{ selected_bot.account.name }} Bots
                 </a>
                 {% endif %}
             </div>
             <div class="flex flex-wrap items-center gap-3">
                 <div class="inline-flex rounded-lg border border-gray-700 overflow-hidden text-xs">
-                    <button type="button" id="chart-mode-ema" onclick="setChartViewMode('ema')" class="px-2.5 py-1 bg-cyan-600/25 text-cyan-300 font-semibold">Bot EMA</button>
-                    <button type="button" id="chart-mode-tv" onclick="setChartViewMode('tv')" class="px-2.5 py-1 bg-gray-800 text-gray-300 hover:bg-gray-700">TradingView</button>
+                    <button type="button" id="chart-mode-ema" onclick="setChartViewMode('ema')"
+                        class="px-2.5 py-1 bg-cyan-600/25 text-cyan-300 font-semibold">Bot EMA</button>
+                    <button type="button" id="chart-mode-tv" onclick="setChartViewMode('tv')"
+                        class="px-2.5 py-1 bg-gray-800 text-gray-300 hover:bg-gray-700">TradingView</button>
                 </div>
-                <label id="ema-toggle-wrap" class="inline-flex items-center gap-1.5 text-xs text-amber-300 cursor-pointer">
-                    <input type="checkbox" id="toggle-ema" checked onchange="onToggleEma()" class="accent-amber-500 cursor-pointer">
+                <label id="ema-toggle-wrap"
+                    class="inline-flex items-center gap-1.5 text-xs text-amber-300 cursor-pointer">
+                    <input type="checkbox" id="toggle-ema" checked onchange="onToggleEma()"
+                        class="accent-amber-500 cursor-pointer">
                     <span>EMA</span>
                 </label>
-                <label id="rsi-sr-toggle-wrap" class="inline-flex items-center gap-1.5 text-xs text-teal-300 cursor-pointer">
-                    <input type="checkbox" id="toggle-rsi-sr" checked onchange="onToggleRsiSr()" class="accent-teal-500 cursor-pointer">
+                <label id="rsi-sr-toggle-wrap"
+                    class="inline-flex items-center gap-1.5 text-xs text-teal-300 cursor-pointer">
+                    <input type="checkbox" id="toggle-rsi-sr" checked onchange="onToggleRsiSr()"
+                        class="accent-teal-500 cursor-pointer">
                     <span>RSI S&amp;R</span>
                 </label>
-                <label id="ema-std-toggle-wrap" class="inline-flex items-center gap-1.5 text-xs text-cyan-300 cursor-pointer">
-                    <input type="checkbox" id="toggle-ema-std" checked onchange="onToggleEmaStd()" class="accent-cyan-500 cursor-pointer">
+                <label id="ema-std-toggle-wrap"
+                    class="inline-flex items-center gap-1.5 text-xs text-cyan-300 cursor-pointer">
+                    <input type="checkbox" id="toggle-ema-std" checked onchange="onToggleEmaStd()"
+                        class="accent-cyan-500 cursor-pointer">
                     <span>EMA Std</span>
                 </label>
-                <span id="chart-legend" class="text-xs font-mono text-gray-300 hidden sm:inline whitespace-nowrap"></span>
-                <span id="last-updated-label" class="text-xs text-gray-400 font-mono whitespace-nowrap">Loading chart...</span>
+                <span id="chart-legend"
+                    class="text-xs font-mono text-gray-300 hidden sm:inline whitespace-nowrap"></span>
+                <span id="last-updated-label" class="text-xs text-gray-400 font-mono whitespace-nowrap">Loading
+                    chart...</span>
             </div>
         </div>
         <!-- Selected Bot EMA & Execution Summary Bar -->
-        <div id="selected-bot-bar" class="flex flex-wrap items-center justify-between gap-3 px-3 py-2 mb-3 rounded-lg bg-[#0d1117] border border-gray-800 text-xs font-mono">
+        <div id="selected-bot-bar"
+            class="flex flex-wrap items-center justify-between gap-3 px-3 py-2 mb-3 rounded-lg bg-[#0d1117] border border-gray-800 text-xs font-mono">
             <div class="flex flex-wrap items-center gap-4">
                 <span>Bot: <strong id="sb-symbol" class="text-white">{% if selected_bot %}{{ selected_bot.symbol }}{% else %}--{% endif %}</strong></span>
                 <span>Interval: <strong id="sb-interval" class="text-cyan-300">{% if selected_bot %}{{ selected_bot.interval }}{% else %}--{% endif %}</strong></span>
@@ -173,17 +436,21 @@
         </div>
         <div id="ema-chart" class="w-full h-[430px] rounded-lg overflow-hidden border border-gray-800"></div>
         <div id="rsi-chart" class="w-full h-[180px] mt-2 rounded-lg overflow-hidden border border-gray-800"></div>
-        <div id="reverse-rsi-bar" class="hidden flex flex-wrap items-center gap-3 px-3 py-1.5 mt-2 rounded-lg bg-[#0d1117] border border-gray-800 text-[11px] font-mono text-gray-300"></div>
-        <div id="tv-widget-container" class="hidden w-full h-[520px] rounded-lg overflow-hidden border border-gray-800"></div>
+        <div id="reverse-rsi-bar"
+            class="hidden flex flex-wrap items-center gap-3 px-3 py-1.5 mt-2 rounded-lg bg-[#0d1117] border border-gray-800 text-[11px] font-mono text-gray-300">
+        </div>
+        <div id="tv-widget-container" class="hidden w-full h-[520px] rounded-lg overflow-hidden border border-gray-800">
+        </div>
     </div>
 
-    <!-- Two-Column Section: Executed Trades & Live Signal Stream -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8">
-        <!-- Executed Trades -->
+    <!-- Backtest Trade Log & Signal Stream (shown only for Backtest results) -->
+    <div id="trades-signals-section" class="grid grid-cols-1 gap-6 mt-8 hidden">
+        <!-- Backtest Trade Log -->
         <div class="glass-card p-5">
             <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
-                <span><i class="fa-solid fa-receipt text-amber-400 mr-2"></i> Recent Executed Trades</span>
-                <span id="trades-count-label" class="text-xs text-gray-400">{{ total_trades_count }} total</span>
+                <span><i class="fa-solid fa-receipt text-amber-400 mr-2"></i> Backtest Trade Log <span
+                        id="bt-trades-instrument" class="text-xs font-mono text-cyan-300 ml-2"></span></span>
+                <span id="trades-count-label" class="text-xs text-gray-400">0 total</span>
             </h2>
             <div class="overflow-x-auto max-h-[380px] overflow-y-auto">
                 <table class="w-full text-xs text-left">
@@ -192,52 +459,31 @@
                             <th class="py-2 pr-2">ID</th>
                             <th class="py-2 pr-2">Acct / Pair</th>
                             <th class="py-2 pr-2">Entry</th>
+                            <th class="py-2 pr-2">Entry Time</th>
                             <th class="py-2 pr-2">Qty</th>
                             <th class="py-2 pr-2">Exit</th>
+                            <th class="py-2 pr-2">Exit Time</th>
                             <th class="py-2 pr-2">PnL</th>
                             <th class="py-2 pr-2">Status</th>
                             <th class="py-2">Notes</th>
                         </tr>
                     </thead>
                     <tbody id="trades-tbody" class="divide-y divide-gray-800 font-mono">
-                        {% for t in trades %}
                         <tr>
-                            <td class="py-2.5 pr-2 text-gray-400">#{{ t.id }}</td>
-                            <td class="py-2.5 pr-2 text-cyan-400">
-                                {% if t.bot_config.account %}<span class="text-[10px] text-indigo-300">[{{ t.bot_config.account.name }}]</span> {% endif %}{{ t.symbol }}
-                            </td>
-                            <td class="py-2.5 pr-2 text-white">${{ t.entry_price|floatformat:2 }}</td>
-                            <td class="py-2.5 pr-2 text-gray-300">{{ t.quantity|floatformat:5 }}</td>
-                            <td class="py-2.5 pr-2 text-gray-300">{% if t.exit_price is not None %}${{ t.exit_price|floatformat:2 }}{% else %}-{% endif %}</td>
-                            <td class="py-2.5 pr-2 font-bold {% if t.pnl is not None and t.pnl >= 0 %}text-emerald-400{% elif t.pnl is not None %}text-rose-400{% else %}text-gray-400{% endif %}">
-                                {% if t.pnl is not None %}${{ t.pnl|floatformat:2 }}{% else %}-{% endif %}
-                            </td>
-                            <td class="py-2.5 pr-2">
-                                {% if t.status == 'OPEN' %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>
-                                {% elif t.is_win %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>
-                                {% else %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>
-                                {% endif %}
-                            </td>
-                            <td class="py-2.5 text-[11px] text-gray-400 truncate max-w-[180px]" title="{{ t.notes }}">{{ t.notes }}</td>
+                            <td colspan="10" class="py-4 text-center text-gray-500">Run a backtest to view the trade log
+                                for the selected instrument.</td>
                         </tr>
-                        {% empty %}
-                        <tr>
-                            <td colspan="8" class="py-4 text-center text-gray-500">No executed trades recorded yet.</td>
-                        </tr>
-                        {% endfor %}
                     </tbody>
                 </table>
             </div>
         </div>
 
-        <!-- Live Signal Stream Log -->
+        <!-- Backtest Signal Stream -->
         <div class="glass-card p-5">
             <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
-                <span><i class="fa-solid fa-satellite-dish text-cyan-400 mr-2"></i> Signal Evaluation Stream</span>
-                <span id="signals-count-label" class="text-xs text-gray-400">{{ total_signals_count }} total</span>
+                <span><i class="fa-solid fa-satellite-dish text-cyan-400 mr-2"></i> Backtest Signal Stream <span
+                        id="bt-signals-instrument" class="text-xs font-mono text-cyan-300 ml-2"></span></span>
+                <span id="signals-count-label" class="text-xs text-gray-400">0 total</span>
             </h2>
             <div class="overflow-x-auto max-h-[380px] overflow-y-auto">
                 <table class="w-full text-xs text-left">
@@ -251,29 +497,10 @@
                         </tr>
                     </thead>
                     <tbody id="signals-tbody" class="divide-y divide-gray-800 font-mono">
-                        {% for s in signals %}
                         <tr>
-                            <td class="py-2 pr-2 text-gray-400">{{ s.timestamp|date:"m-d H:i" }}</td>
-                            <td class="py-2 pr-2 text-white">
-                                {% if s.bot_config.account %}<span class="text-[10px] text-indigo-300">[{{ s.bot_config.account.name }}]</span> {% endif %}{{ s.symbol }}
-                            </td>
-                            <td class="py-2 pr-2 text-gray-300">${{ s.price|floatformat:2 }}</td>
-                            <td class="py-2 pr-2">
-                                {% if s.signal_type == 'BUY' %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>
-                                {% elif s.signal_type == 'SELL' %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>
-                                {% else %}
-                                <span class="text-gray-500">HOLD</span>
-                                {% endif %}
-                            </td>
-                            <td class="py-2 text-[11px] text-gray-400 truncate max-w-[200px]" title="{{ s.message }}">{{ s.message }}</td>
+                            <td colspan="5" class="py-4 text-center text-gray-500">Run a backtest to view generated
+                                signals for the selected instrument.</td>
                         </tr>
-                        {% empty %}
-                        <tr>
-                            <td colspan="5" class="py-4 text-center text-gray-500">No signals evaluated yet.</td>
-                        </tr>
-                        {% endfor %}
                     </tbody>
                 </table>
             </div>
@@ -285,14 +512,16 @@
         <div class="glass-card p-6 w-full max-w-lg shadow-2xl">
             <div class="flex justify-between items-center pb-3 border-b border-gray-800">
                 <h3 id="account-modal-title" class="text-base font-bold text-white">Add Trading Account</h3>
-                <button onclick="closeAccountModal()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+                <button onclick="closeAccountModal()" class="text-gray-400 hover:text-white"><i
+                        class="fa-solid fa-xmark"></i></button>
             </div>
             <form onsubmit="submitAccountForm(event)" class="space-y-3 mt-4">
                 <input type="hidden" id="acct-form-id" value="">
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Account Name</label>
-                        <input type="text" id="acct-form-name" required class="form-input" placeholder="e.g. nitin or amol">
+                        <input type="text" id="acct-form-name" required class="form-input"
+                            placeholder="e.g. nitin or amol">
                     </div>
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Environment</label>
@@ -314,7 +543,8 @@
                     </div>
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Futures Leverage</label>
-                        <input type="number" id="acct-form-leverage" min="1" max="125" value="5" class="form-input font-mono">
+                        <input type="number" id="acct-form-leverage" min="1" max="125" value="5"
+                            class="form-input font-mono">
                     </div>
                 </div>
                 <div>
@@ -322,16 +552,22 @@
                     <input type="text" id="acct-form-apikey" class="form-input font-mono" placeholder="Paste API Key">
                 </div>
                 <div>
-                    <label class="block text-[11px] text-gray-400 mb-1">Binance API Secret <span id="acct-secret-hint" class="text-gray-500"></span></label>
-                    <input type="password" id="acct-form-secret" class="form-input font-mono" autocomplete="new-password" placeholder="Paste API Secret">
+                    <label class="block text-[11px] text-gray-400 mb-1">Binance API Secret <span id="acct-secret-hint"
+                            class="text-gray-500"></span></label>
+                    <input type="password" id="acct-form-secret" class="form-input font-mono"
+                        autocomplete="new-password" placeholder="Paste API Secret">
                 </div>
                 <div id="acct-seed-row" class="flex items-center gap-2 pt-1">
                     <input type="checkbox" id="acct-form-seed" checked class="accent-emerald-500">
-                    <label for="acct-form-seed" class="text-xs text-gray-300">Auto-create all 6 symbols (BTC, SOXL, QQQ, ETH, NVDA, TSLA)</label>
+                    <label for="acct-form-seed" class="text-xs text-gray-300">Auto-create all 6 symbols (BTC, SOXL, QQQ,
+                        ETH, NVDA, TSLA)</label>
                 </div>
                 <div class="flex justify-end gap-2 pt-3 border-t border-gray-800">
-                    <button type="button" onclick="closeAccountModal()" class="px-4 py-2 text-xs rounded-lg bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
-                    <button type="submit" class="px-4 py-2 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Save Account</button>
+                    <button type="button" onclick="closeAccountModal()"
+                        class="px-4 py-2 text-xs rounded-lg bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
+                    <button type="submit"
+                        class="px-4 py-2 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Save
+                        Account</button>
                 </div>
             </form>
         </div>
@@ -342,27 +578,37 @@
         <div class="glass-card p-6 w-full max-w-md shadow-2xl">
             <div class="flex justify-between items-center pb-3 border-b border-gray-800">
                 <h3 class="text-base font-bold text-white">Add Symbol Bot</h3>
-                <button onclick="closeBotModal()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+                <button onclick="closeBotModal()" class="text-gray-400 hover:text-white"><i
+                        class="fa-solid fa-xmark"></i></button>
             </div>
             <form onsubmit="submitBotForm(event)" class="space-y-3 mt-4">
                 <div>
                     <label class="block text-[11px] text-gray-400 mb-1">Account</label>
                     <select id="new-bot-account" required class="form-input">
                         {% for acct in accounts %}
-                        <option value="{{ acct.id }}" {% if selected_account_id == acct.id %}selected{% endif %}>{{ acct.name }} ({{ acct.environment }})</option>
+                        {% if selected_account_id == acct.id %}
+                        <option value="{{ acct.id }}" selected>{{ acct.name }} ({{ acct.environment }})</option>
+                        {% else %}
+                        <option value="{{ acct.id }}">{{ acct.name }} ({{ acct.environment }})</option>
+                        {% endif %}
                         {% endfor %}
                     </select>
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Symbol</label>
-                        <input type="text" id="new-bot-symbol" required class="form-input font-mono uppercase" placeholder="SOXLUSDT">
+                        <input type="text" id="new-bot-symbol" required class="form-input font-mono uppercase"
+                            placeholder="SOXLUSDT">
                     </div>
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Interval</label>
                         <select id="new-bot-interval" class="form-input">
                             {% for val, label in interval_choices %}
-                            <option value="{{ val }}" {% if val == '15m' %}selected{% endif %}>{{ label }}</option>
+                            {% if val == '15m' %}
+                            <option value="{{ val }}" selected>{{ label }}</option>
+                            {% else %}
+                            <option value="{{ val }}">{{ label }}</option>
+                            {% endif %}
                             {% endfor %}
                         </select>
                     </div>
@@ -382,17 +628,20 @@
                     </div>
                 </div>
                 <div class="flex justify-end gap-2 pt-3 border-t border-gray-800">
-                    <button type="button" onclick="closeBotModal()" class="px-4 py-2 text-xs rounded-lg bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
-                    <button type="submit" class="px-4 py-2 text-xs rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold">Create Bot</button>
+                    <button type="button" onclick="closeBotModal()"
+                        class="px-4 py-2 text-xs rounded-lg bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
+                    <button type="submit"
+                        class="px-4 py-2 text-xs rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold">Create
+                        Bot</button>
                 </div>
             </form>
         </div>
     </div>
 
     <script>
-        const selectedAccountId = {% if selected_account_id %}{{ selected_account_id }}{% else %}null{% endif %};
-        const botScoped = {% if selected_bot_id %}true{% else %}false{% endif %};
-        let selectedChartBotId = {% if selected_bot_id %}{{ selected_bot_id }}{% else %}null{% endif %};
+        const selectedAccountId = {% if selected_account_id %}{ { selected_account_id } } {% else %} null{% endif %};
+        const botScoped = {% if selected_bot_id %}true{% else %} false{% endif %};
+        let selectedChartBotId = {% if selected_bot_id %}{ { selected_bot_id } } {% else %} null{% endif %};
         let accountsCache = [];
 
         function getCookie(name) {
@@ -430,7 +679,7 @@
             if (val === null || val === undefined || isNaN(val)) return '--';
             const absVal = Math.abs(val);
             const decimals = absVal >= 100 ? 2 : (absVal >= 1 ? 3 : 4);
-            return `$${Number(val).toLocaleString(undefined, {minimumFractionDigits: decimals, maximumFractionDigits: decimals})}`;
+            return `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
         }
 
         function showBanner(msg, type = 'info') {
@@ -457,6 +706,7 @@
         let stdL10Series = null;
         let srSegmentSeries = [];
         let rsiOscSeries = null;
+        let vwapSpreadSeries = null;
         let currentChartKey = '';
         let lastCandle = null;
 
@@ -583,6 +833,11 @@
                         tickMarkFormatter: localTickMarkFormatter,
                     },
                 });
+                vwapSpreadSeries = rsiChart.addHistogramSeries({
+                    color: 'rgba(168, 85, 247, 0.35)',
+                    priceLineVisible: false,
+                    lastValueVisible: false,
+                });
                 rsiOscSeries = rsiChart.addLineSeries({
                     color: '#a855f7',
                     lineWidth: 2,
@@ -653,20 +908,30 @@
 
         function renderChart(chart) {
             if (!chart || !chart.timestamps || chart.timestamps.length === 0) return;
-            document.getElementById('chart-title').textContent =
-                `${chart.account_name} • ${chart.symbol} (${chart.interval}) • EMA ${chart.fast_period}/${chart.slow_period}`;
+            const isVwap = chart.strategy === 'vwap';
+            if (isVwap) {
+                document.getElementById('chart-title').textContent =
+                    `${chart.account_name} • ${chart.symbol} (${chart.interval}) • VWAP(${chart.fast_period}) + Regression (±0.3σ)`;
+            } else if (chart.strategy === 'stddev') {
+                document.getElementById('chart-title').textContent =
+                    `${chart.account_name} • ${chart.symbol} (${chart.interval}) • StdDev Regression (±${chart.deviation_factor || 0.7}σ / ±2σ)`;
+            } else {
+                document.getElementById('chart-title').textContent =
+                    `${chart.account_name} • ${chart.symbol} (${chart.interval}) • EMA ${chart.fast_period}/${chart.slow_period}`;
+            }
 
             if (!tvChart) {
                 initTradingViewChart();
             }
 
-            const symKey = `${chart.bot_id}_${chart.symbol}_${chart.interval}`;
+            const symKey = `${chart.bot_id}_${chart.symbol}_${chart.interval}_${chart.strategy || 'ema'}`;
             const symbolChanged = (symKey !== currentChartKey);
             currentChartKey = symKey;
 
-            fastEmaSeries.applyOptions({ title: `EMA ${chart.fast_period}` });
-            slowEmaSeries.applyOptions({ title: `EMA ${chart.slow_period}` });
-            vslowEmaSeries.applyOptions({ title: `VSlow ${chart.vslow_period || 50}` });
+            const isStdDev = chart.strategy === 'stddev';
+            fastEmaSeries.applyOptions({ title: isVwap ? `VWAP ${chart.fast_period}` : (isStdDev ? 'Reg Middle' : `EMA ${chart.fast_period}`) });
+            slowEmaSeries.applyOptions({ title: isVwap ? 'Reg Middle' : (isStdDev ? 'Upper (+1σ)' : `EMA ${chart.slow_period}`) });
+            vslowEmaSeries.applyOptions({ title: isVwap ? 'Reg Lower' : (isStdDev ? 'Lower (-1σ)' : `VSlow ${chart.vslow_period || 50}`) });
 
             const candleData = [];
             const fastData = [];
@@ -712,7 +977,23 @@
             const mapBand = (arr) => candleData
                 .map((c, idx) => (arr && arr[idx] !== null && arr[idx] !== undefined && !isNaN(arr[idx]) ? { time: c.time, value: arr[idx] } : null))
                 .filter(Boolean);
-            if (showEmaStd && fstd.u05 && fstd.u05.length === candleData.length) {
+            if (isVwap && chart.vwap_upper && chart.vwap_upper.length === candleData.length) {
+                stdU05Series.applyOptions({ title: 'Reg Upper' });
+                stdU05Series.setData(showEma ? mapBand(chart.vwap_upper) : []);
+                stdL05Series.setData([]);
+                stdU10Series.setData([]);
+                stdL10Series.setData([]);
+            } else if (isStdDev && chart.stddev_bands && chart.stddev_bands.uppertwo) {
+                stdU05Series.applyOptions({ title: 'Upper2 (+2σ)', color: '#10b981' });
+                stdL05Series.applyOptions({ title: 'Lower2 (-2σ)', color: '#ef4444' });
+                stdU10Series.applyOptions({ title: 'Upper3 (+3σ)', color: 'rgba(16, 185, 129, 0.55)' });
+                stdL10Series.applyOptions({ title: 'Lower3 (-3σ)', color: 'rgba(239, 68, 68, 0.55)' });
+                stdU05Series.setData(showEma ? mapBand(chart.stddev_bands.uppertwo) : []);
+                stdL05Series.setData(showEma ? mapBand(chart.stddev_bands.lowertwo) : []);
+                stdU10Series.setData(showEma ? mapBand(chart.stddev_bands.upperthree) : []);
+                stdL10Series.setData(showEma ? mapBand(chart.stddev_bands.lowerthree) : []);
+            } else if (showEmaStd && fstd.u05 && fstd.u05.length === candleData.length) {
+                stdU05Series.applyOptions({ title: '' });
                 stdU05Series.setData(mapBand(fstd.u05));
                 stdL05Series.setData(mapBand(fstd.l05));
                 stdU10Series.setData(mapBand(fstd.u10));
@@ -724,18 +1005,92 @@
                 stdL10Series.setData([]);
             }
 
-            // Render 50-candle horizontal RSI S&R segments + separate RSI(14) chart + Reverse RSI targets
+            // Render 50-candle horizontal RSI S&R segments + separate RSI(14) chart (or VWAP/StdDev subplot)
             const showRsiSr = document.getElementById('toggle-rsi-sr')?.checked ?? true;
             const rsr = chart.rsi_sr || {};
             const rrsiBar = document.getElementById('reverse-rsi-bar');
             const rsiEl = document.getElementById('rsi-chart');
 
             for (const s of srSegmentSeries) {
-                try { tvChart.removeSeries(s); } catch (_) {}
+                try { tvChart.removeSeries(s); } catch (_) { }
             }
             srSegmentSeries = [];
 
-            if (showRsiSr && rsr.rsi && rsr.rsi.length === candleData.length) {
+            if (isStdDev && chart.stddev_diff && chart.stddev_diff.length === candleData.length) {
+                if (rsiEl && chartViewMode === 'ema') rsiEl.classList.remove('hidden');
+                if (vwapSpreadSeries) {
+                    vwapSpreadSeries.setData(candleData.map((c, idx) => ({
+                        time: c.time,
+                        value: chart.stddev_diff[idx] ?? 0,
+                        color: (chart.stddev_diff[idx] ?? 0) >= 0 ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)',
+                    })));
+                }
+                if (rsiOscSeries) {
+                    rsiOscSeries.applyOptions({ title: 'Close - Middle', color: '#38bdf8' });
+                    rsiOscSeries.setMarkers([]);
+                    rsiOscSeries.setData(candleData.map((c, idx) => ({ time: c.time, value: chart.stddev_diff[idx] ?? 0 })));
+                }
+                if (rrsiBar && chart.stddev_bands) {
+                    const b = chart.stddev_bands;
+                    if (showEma && b.vwap && b.vwap.length === candleData.length) {
+                        const vwapLine = tvChart.addLineSeries({
+                            color: '#facc15',
+                            lineWidth: 2,
+                            title: 'VWAP (21)',
+                            priceLineVisible: false,
+                        });
+                        vwapLine.setData(mapBand(b.vwap));
+                        srSegmentSeries.push(vwapLine);
+                    }
+                    const lastIdx = candleData.length - 1;
+                    rrsiBar.classList.remove('hidden');
+                    rrsiBar.innerHTML = `<span class="text-yellow-400 font-semibold">VWAP(21): ${b.vwap ? fmtPrice(b.vwap[lastIdx]) : '--'}</span>`
+                        + `<span class="text-cyan-400 font-semibold">Middle: ${fmtPrice(b.middle[lastIdx])}</span>`
+                        + `<span class="text-emerald-400">+1σ: ${fmtPrice(b.upper[lastIdx])} | +2σ: ${fmtPrice(b.uppertwo[lastIdx])} | +3σ: ${fmtPrice(b.upperthree[lastIdx])}</span>`
+                        + `<span class="text-rose-400">-1σ: ${fmtPrice(b.lower[lastIdx])} | -2σ: ${fmtPrice(b.lowertwo[lastIdx])} | -3σ: ${fmtPrice(b.lowerthree[lastIdx])}</span>`
+                        + `<span class="text-amber-300">Slope: ${b.slope} (${b.degree ?? 0}°)</span>`;
+                }
+            } else if (isVwap && chart.vwap_smooth_spread && chart.vwap_smooth_spread.length === candleData.length) {
+                if (rsiEl && chartViewMode === 'ema') rsiEl.classList.remove('hidden');
+                const mapOsc = (arr) => candleData
+                    .map((c, idx) => (arr && arr[idx] !== null && arr[idx] !== undefined ? { time: c.time, value: arr[idx] } : null))
+                    .filter(Boolean);
+                if (vwapSpreadSeries) {
+                    vwapSpreadSeries.setData(candleData.map((c, idx) => ({
+                        time: c.time,
+                        value: chart.vwap_spread[idx] ?? 0,
+                        color: (chart.vwap_spread[idx] ?? 0) >= 0 ? 'rgba(16, 185, 129, 0.35)' : 'rgba(244, 63, 94, 0.35)',
+                    })));
+                }
+                if (rsiOscSeries) {
+                    rsiOscSeries.applyOptions({ title: 'Smooth Spread', color: '#f97316' });
+                    rsiOscSeries.setData(mapOsc(chart.vwap_smooth_spread));
+                    const spreadMarkers = [];
+                    for (let idx = 0; idx < candleData.length; idx++) {
+                        if (chart.vwap_cmin && chart.vwap_cmin[idx] !== null && chart.vwap_cmin[idx] !== undefined) {
+                            spreadMarkers.push({ time: candleData[idx].time, position: 'belowBar', color: '#10b981', shape: 'arrowUp', text: 'cmin' });
+                        }
+                        if (chart.vwap_cmax && chart.vwap_cmax[idx] !== null && chart.vwap_cmax[idx] !== undefined) {
+                            spreadMarkers.push({ time: candleData[idx].time, position: 'aboveBar', color: '#f43f5e', shape: 'arrowDown', text: 'cmax' });
+                        }
+                    }
+                    rsiOscSeries.setMarkers(spreadMarkers);
+                }
+                if (rrsiBar) {
+                    const lastIdx = candleData.length - 1;
+                    rrsiBar.classList.remove('hidden');
+                    rrsiBar.innerHTML = `<span class="text-cyan-400 font-semibold">VWAP(${chart.fast_period}): ${fmtPrice(chart.fast_ema[lastIdx])}</span>`
+                        + `<span class="text-amber-300">Upper(+0.3σ): ${fmtPrice(chart.vwap_upper[lastIdx])}</span>`
+                        + `<span class="text-gray-300">Middle: ${fmtPrice(chart.slow_ema[lastIdx])}</span>`
+                        + `<span class="text-pink-400">Lower(-0.3σ): ${fmtPrice(chart.vslow_ema[lastIdx])}</span>`
+                        + `<span class="text-orange-400">Spread: ${(chart.vwap_smooth_spread[lastIdx] ?? 0).toFixed(2)}</span>`;
+                }
+            } else if (showRsiSr && rsr.rsi && rsr.rsi.length === candleData.length) {
+                if (vwapSpreadSeries) vwapSpreadSeries.setData([]);
+                if (rsiOscSeries) {
+                    rsiOscSeries.applyOptions({ title: 'RSI (14)', color: '#a855f7' });
+                    rsiOscSeries.setMarkers([]);
+                }
                 if (rsiEl && chartViewMode === 'ema') rsiEl.classList.remove('hidden');
 
                 const segStyles = {
@@ -780,12 +1135,50 @@
                         + `<span class="text-rose-400">30→${fmtPrice(rv['30'])}</span>`;
                 }
             } else {
-                if (rsiOscSeries) rsiOscSeries.setData([]);
+                if (vwapSpreadSeries) vwapSpreadSeries.setData([]);
+                if (rsiOscSeries) {
+                    rsiOscSeries.setMarkers([]);
+                    rsiOscSeries.setData([]);
+                }
                 if (rsiEl) rsiEl.classList.add('hidden');
                 if (rrsiBar) rrsiBar.classList.add('hidden');
             }
 
-            candleSeries.setMarkers([]);
+            if (isBacktestMode && chart.trade_markers && candleData.length > 0) {
+                const minT = candleData[0].time;
+                const maxT = candleData[candleData.length - 1].time;
+                const btMarkers = [];
+                for (const m of chart.trade_markers) {
+                    if (m.entry_time) {
+                        const es = Math.floor(Date.parse(m.entry_time) / 1000);
+                        if (es >= minT && es <= maxT) {
+                            btMarkers.push({
+                                time: es,
+                                position: m.side === 'SHORT' ? 'aboveBar' : 'belowBar',
+                                color: m.side === 'SHORT' ? '#f43f5e' : '#10b981',
+                                shape: m.side === 'SHORT' ? 'arrowDown' : 'arrowUp',
+                                text: `${m.side === 'SHORT' ? 'SELL' : 'BUY'} #${m.id}`,
+                            });
+                        }
+                    }
+                    if (m.exit_time && m.exit_price !== null) {
+                        const xs = Math.floor(Date.parse(m.exit_time) / 1000);
+                        if (xs >= minT && xs <= maxT) {
+                            btMarkers.push({
+                                time: xs,
+                                position: m.side === 'SHORT' ? 'belowBar' : 'aboveBar',
+                                color: '#f59e0b',
+                                shape: m.side === 'SHORT' ? 'arrowUp' : 'arrowDown',
+                                text: `${m.side === 'SHORT' ? 'SELLCLOSE' : 'BUYCLOSE'} #${m.id}`,
+                            });
+                        }
+                    }
+                }
+                btMarkers.sort((a, b) => a.time - b.time);
+                candleSeries.setMarkers(btMarkers);
+            } else {
+                candleSeries.setMarkers([]);
+            }
             lastChartPayload = chart;
 
             if (chartViewMode === 'tv') {
@@ -799,8 +1192,135 @@
         }
 
         let chartViewMode = 'ema';
+        let isBacktestMode = false;
         let lastChartPayload = null;
         let lastTvWidgetKey = '';
+
+        function updateStrategyCards() {
+            const strat = document.getElementById('bt-strategy')?.value || 'ema';
+            document.getElementById('params-ema')?.classList.toggle('hidden', strat !== 'ema');
+            document.getElementById('params-vwap')?.classList.toggle('hidden', strat !== 'vwap' && strat !== 'vwap_both');
+            document.getElementById('params-stddev')?.classList.toggle('hidden', strat !== 'stddev');
+
+            const buyEl = document.getElementById('card-buy-list');
+            const buyCloseEl = document.getElementById('card-buyclose-list');
+            const sellEl = document.getElementById('card-sell-list');
+            const sellCloseEl = document.getElementById('card-sellclose-list');
+            if (!buyEl || !buyCloseEl || !sellEl || !sellCloseEl) return;
+
+            if (strat === 'ema') {
+                buyEl.innerHTML = '<li>• Close &gt; VSlow EMA (uptrend)</li><li>• Prev Red → Latest Green</li><li>• Touches Slow EMA &amp; closes above</li>';
+                buyCloseEl.innerHTML = '<li>• Trailing SL: Latest candle is Red</li><li>• Close &lt; 2nd-last Green candle close</li>';
+                sellEl.innerHTML = '<li>• Close &lt; VSlow EMA (downtrend)</li><li>• Prev Green → Latest Red</li><li>• Touches Slow EMA &amp; closes below</li>';
+                sellCloseEl.innerHTML = '<li>• Trailing SL: Latest candle is Green</li><li>• Close &gt; 2nd-last Red candle close</li>';
+            } else if (strat === 'stddev') {
+                buyEl.innerHTML = '<li>• Slope ≥ +20° &amp; Close &gt; VWAP</li><li>• Crosses Middle OR Green bounce at -1σ</li>';
+                buyCloseEl.innerHTML = '<li>• Mid entry: Red&gt;Green after +1σ | SL -1σ</li><li>• -1σ entry: TP +1σ | SL Lower2 (-2σ)</li>';
+                sellEl.innerHTML = '<li>• Slope ≤ -20° &amp; Close &lt; VWAP</li><li>• Crosses Middle OR Red reject at +1σ</li>';
+                sellCloseEl.innerHTML = '<li>• Mid entry: Green&gt;Red after -1σ | SL +1σ</li><li>• +1σ entry: TP -1σ | SL Upper2 (+2σ)</li>';
+            } else {
+                buyEl.innerHTML = '<li>• cmin &lt; 0 on Gaussian spread (σ=4)</li><li>• Close &lt; Lower regression band (-0.3σ)</li>';
+                buyCloseEl.innerHTML = '<li>• Take Profit: Close &gt; Entry + 1.0%</li><li>• OR Stop Loss: Close &lt; Entry - 0.3%</li>';
+                if (strat === 'vwap_both') {
+                    sellEl.innerHTML = '<li>• cmax &gt; 0 on Gaussian spread (σ=4)</li><li>• Close &gt; Upper regression band (+0.3σ)</li>';
+                    sellCloseEl.innerHTML = '<li>• Take Profit: Close &lt; Entry - 1.0%</li><li>• OR Stop Loss: Close &gt; Entry + 0.3%</li>';
+                } else {
+                    sellEl.innerHTML = '<li class="text-gray-500">• Disabled (Long-only mode)</li>';
+                    sellCloseEl.innerHTML = '<li class="text-gray-500">• Disabled (Long-only mode)</li>';
+                }
+            }
+        }
+
+        async function runBacktest(event) {
+            event.preventDefault();
+            const btn = document.getElementById('bt-run-btn');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Running...';
+            try {
+                const payload = {
+                    strategy: document.getElementById('bt-strategy').value,
+                    symbol: document.getElementById('bt-symbol').value,
+                    interval: document.getElementById('bt-interval').value,
+                    fast_ema_period: document.getElementById('bt-fast').value,
+                    slow_ema_period: document.getElementById('bt-slow').value,
+                    vslow_ema_period: document.getElementById('bt-vslow').value,
+                    vwap_window: document.getElementById('bt-vwap-win').value,
+                    deviation_factor: document.getElementById('bt-strategy').value === 'stddev'
+                        ? document.getElementById('bt-stddev-dev').value
+                        : document.getElementById('bt-vwap-dev').value,
+                    tp_pct: document.getElementById('bt-vwap-tp').value,
+                    sl_pct: document.getElementById('bt-vwap-sl').value,
+                    chunk_size: document.getElementById('bt-stddev-chunk').value,
+                    min_degree: document.getElementById('bt-stddev-deg').value,
+                    use_slope: document.getElementById('bt-stddev-useslope').checked,
+                    rolling: document.getElementById('bt-stddev-mode').value === 'rolling',
+                    qty: document.getElementById('bt-qty').value,
+                    fee_pct: document.getElementById('bt-fee').value,
+                };
+                const res = await fetch('/api/backtest/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!data.ok) {
+                    showBanner(data.error || 'Backtest failed.', 'error');
+                    return;
+                }
+                isBacktestMode = true;
+                document.getElementById('chart-section').classList.remove('hidden');
+                document.getElementById('trades-signals-section').classList.remove('hidden');
+                document.getElementById('bt-live-btn').classList.remove('hidden');
+                document.getElementById('bt-trades-instrument').textContent = `${payload.symbol} (${payload.interval})`;
+                document.getElementById('bt-signals-instrument').textContent = `${payload.symbol} (${payload.interval})`;
+                const s = data.summary || {};
+                const bar = document.getElementById('backtest-summary-bar');
+                bar.classList.remove('hidden');
+                const pnlCls = (s.net_pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400';
+                bar.innerHTML = `
+                    <span class="text-cyan-300 font-bold">BACKTEST RESULTS</span>
+                    <span>Candles: <strong class="text-white">${s.candles_tested}</strong></span>
+                    <span>Closed Trades: <strong class="text-white">${s.total_trades}</strong> (${s.wins}W / ${s.losses}L)</span>
+                    <span>Win Rate: <strong class="text-white">${s.win_rate}%</strong></span>
+                    <span>Net PnL: <strong class="${pnlCls}">${s.net_pnl >= 0 ? '+' : ''}$${s.net_pnl.toFixed(2)}</strong></span>
+                    <span>Max DD: <strong class="text-amber-300">$${s.max_drawdown.toFixed(2)}</strong></span>
+                    <span>Signals: <strong class="text-white">${s.signals_generated}</strong></span>
+                    <a href="#trades-signals-section" class="px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 text-amber-300 border border-gray-700">View Trade Log ↓</a>
+                `;
+                renderTables({
+                    total_trades: (data.recent_trades || []).length,
+                    total_signals: (data.recent_signals || []).length,
+                    recent_trades: data.recent_trades || [],
+                    recent_signals: data.recent_signals || [],
+                });
+                try {
+                    renderChart(data.chart);
+                    const emaEl = document.getElementById('ema-chart');
+                    const rsiEl = document.getElementById('rsi-chart');
+                    if (tvChart && emaEl && emaEl.clientWidth > 0) tvChart.applyOptions({ width: emaEl.clientWidth });
+                    if (rsiChart && rsiEl && rsiEl.clientWidth > 0) rsiChart.applyOptions({ width: rsiEl.clientWidth });
+                } catch (chartErr) {
+                    console.error('Backtest chart render error:', chartErr);
+                }
+                showBanner(`Backtest complete for ${payload.symbol} (${payload.interval}, EMA ${payload.fast_ema_period}/${payload.slow_ema_period}/${payload.vslow_ema_period}): ${s.total_trades} closed trades, Net PnL $${s.net_pnl.toFixed(2)}.`, 'success');
+            } catch (err) {
+                showBanner(`Backtest error: ${err}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-flask"></i> Backtest';
+            }
+        }
+
+        function exitBacktestMode() {
+            isBacktestMode = false;
+            document.getElementById('bt-live-btn').classList.add('hidden');
+            document.getElementById('backtest-summary-bar').classList.add('hidden');
+            document.getElementById('trades-signals-section').classList.add('hidden');
+            if (!botScoped) {
+                document.getElementById('chart-section').classList.add('hidden');
+            }
+            refreshStatus(botScoped);
+        }
 
         function onToggleEma() {
             if (lastChartPayload) renderChart(lastChartPayload);
@@ -901,24 +1421,28 @@
 
             const tradesBody = document.getElementById('trades-tbody');
             if (!data.recent_trades || data.recent_trades.length === 0) {
-                tradesBody.innerHTML = '<tr><td colspan="8" class="py-4 text-center text-gray-500">No executed trades recorded yet.</td></tr>';
+                tradesBody.innerHTML = '<tr><td colspan="10" class="py-4 text-center text-gray-500">No executed trades recorded yet.</td></tr>';
             } else {
                 tradesBody.innerHTML = data.recent_trades.map(t => {
                     const exitStr = t.exit_price !== null ? fmtPrice(t.exit_price) : '-';
+                    const entryTimeStr = t.entry_time ? formatIST(t.entry_time) : '-';
+                    const exitTimeStr = t.exit_time ? formatIST(t.exit_time) : '-';
                     const pnlStr = t.pnl !== null ? `${t.pnl >= 0 ? '+' : ''}$${t.pnl.toFixed(2)}` : '-';
                     const pnlCls = t.pnl === null ? 'text-gray-400' : (t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
                     let badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>';
                     if (t.status === 'OPEN') badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>';
                     else if (t.is_win) badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>';
                     return `<tr>
-                        <td class="py-2.5 pr-2 text-gray-400">#${t.id}</td>
-                        <td class="py-2.5 pr-2 text-cyan-400"><span class="text-[10px] text-indigo-300">[${escapeHtml(t.account_name)}]</span> ${escapeHtml(t.symbol)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
-                        <td class="py-2.5 pr-2 text-white">${fmtPrice(t.entry_price)}</td>
-                        <td class="py-2.5 pr-2 text-gray-300">${t.quantity.toFixed(5)}</td>
-                        <td class="py-2.5 pr-2 text-gray-300">${exitStr}</td>
-                        <td class="py-2.5 pr-2 font-bold ${pnlCls}">${pnlStr}</td>
-                        <td class="py-2.5 pr-2">${badge}</td>
-                        <td class="py-2.5 text-[11px] text-gray-400 truncate max-w-[180px]" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</td>
+                        <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">#${t.id}</td>
+                        <td class="py-2.5 pr-3 text-cyan-400 whitespace-nowrap"><span class="text-[10px] text-indigo-300">[${escapeHtml(t.account_name)}]</span> ${escapeHtml(t.symbol)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
+                        <td class="py-2.5 pr-3 text-white whitespace-nowrap">${fmtPrice(t.entry_price)}</td>
+                        <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(entryTimeStr)}</td>
+                        <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${t.quantity.toFixed(5)}</td>
+                        <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${exitStr}</td>
+                        <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(exitTimeStr)}</td>
+                        <td class="py-2.5 pr-3 font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
+                        <td class="py-2.5 pr-3 whitespace-nowrap">${badge}</td>
+                        <td class="py-2.5 pr-4 text-[11px] text-gray-300 whitespace-nowrap">${escapeHtml(t.notes)}</td>
                     </tr>`;
                 }).join('');
             }
@@ -930,13 +1454,15 @@
                 sigBody.innerHTML = data.recent_signals.map(s => {
                     let sigBadge = '<span class="text-gray-500">HOLD</span>';
                     if (s.signal === 'BUY') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>';
+                    else if (s.signal === 'BUYCLOSE') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-teal-500/20 text-teal-300 font-bold">BUYCLOSE</span>';
                     else if (s.signal === 'SELL') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>';
+                    else if (s.signal === 'SELLCLOSE') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold">SELLCLOSE</span>';
                     return `<tr>
-                        <td class="py-2 pr-2 text-gray-400">${escapeHtml(formatIST(s.timestamp))}</td>
-                        <td class="py-2 pr-2 text-white"><span class="text-[10px] text-indigo-300">[${escapeHtml(s.account_name)}]</span> ${escapeHtml(s.symbol)}</td>
-                        <td class="py-2 pr-2 text-gray-300">${fmtPrice(s.price)}</td>
-                        <td class="py-2 pr-2">${sigBadge}</td>
-                        <td class="py-2 text-[11px] text-gray-400 truncate max-w-[200px]" title="${escapeHtml(s.message)}">${escapeHtml(s.message)}</td>
+                        <td class="py-2 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(formatIST(s.timestamp))}</td>
+                        <td class="py-2 pr-3 text-white whitespace-nowrap"><span class="text-[10px] text-indigo-300">[${escapeHtml(s.account_name)}]</span> ${escapeHtml(s.symbol)}</td>
+                        <td class="py-2 pr-3 text-gray-300 whitespace-nowrap">${fmtPrice(s.price)}</td>
+                        <td class="py-2 pr-3 whitespace-nowrap">${sigBadge}</td>
+                        <td class="py-2 pr-4 text-[11px] text-gray-300 whitespace-nowrap">${escapeHtml(s.message)}</td>
                     </tr>`;
                 }).join('');
             }
@@ -957,7 +1483,7 @@
                 return;
             }
             if (binanceWs) {
-                try { binanceWs.close(); } catch(e) {}
+                try { binanceWs.close(); } catch (e) { }
             }
             currentWsKey = wsKey;
             const wsPair = sym.toLowerCase();
@@ -1045,7 +1571,7 @@
                         if (s) connectBinanceWs(s, m, ivPart || '15m');
                     }, 3000);
                 };
-            } catch(e) {
+            } catch (e) {
                 console.warn('WebSocket init error:', e);
             }
         }
@@ -1060,6 +1586,7 @@
         }
 
         async function refreshStatus(fetchChart = true) {
+            if (isBacktestMode) return;
             try {
                 const params = new URLSearchParams();
                 params.set('chart', fetchChart ? '1' : '0');
@@ -1069,14 +1596,14 @@
 
                 const res = await fetch(`/api/status/?${params.toString()}`);
                 const data = await res.json();
-                if (!data.ok) return;
+                if (!data.ok || isBacktestMode) return;
 
                 accountsCache = data.accounts || [];
                 for (const acct of accountsCache) {
                     const usdtEl = document.getElementById(`acct-usdt-${acct.id}`);
                     if (usdtEl) {
                         usdtEl.textContent = acct.usdt_balance !== null && acct.usdt_balance !== undefined
-                            ? `$${acct.usdt_balance.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
+                            ? `$${acct.usdt_balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                             : '--';
                     }
                 }
@@ -1091,12 +1618,17 @@
                 }
 
                 const kpis = data.kpis;
-                document.getElementById('kpi-win-rate').textContent = `${kpis.win_rate}%`;
-                document.getElementById('kpi-total-trades').textContent = `${kpis.winning_trades}/${kpis.total_trades} Closed Wins`;
+                const wrEl = document.getElementById('kpi-win-rate');
+                if (wrEl) wrEl.textContent = `${kpis.win_rate}%`;
+                const ttEl = document.getElementById('kpi-total-trades');
+                if (ttEl) ttEl.textContent = `${kpis.winning_trades}/${kpis.total_trades} Closed Wins`;
                 const pnlEl = document.getElementById('kpi-total-pnl');
-                pnlEl.textContent = `$${kpis.total_pnl.toFixed(2)}`;
-                pnlEl.className = `text-2xl font-black mt-2 ${kpis.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
-                document.getElementById('kpi-active-bots').textContent = `${kpis.active_bots} / ${kpis.total_bots} Active Bot(s)`;
+                if (pnlEl) {
+                    pnlEl.textContent = `$${kpis.total_pnl.toFixed(2)}`;
+                    pnlEl.className = `text-2xl font-black mt-2 ${kpis.total_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+                }
+                const abEl = document.getElementById('kpi-active-bots');
+                if (abEl) abEl.textContent = `${kpis.active_bots} / ${kpis.total_bots} Active Bot(s)`;
                 const botsHeaderCountEl = document.getElementById('bots-header-count');
                 if (botsHeaderCountEl) {
                     botsHeaderCountEl.textContent = `${kpis.active_bots} Active / ${kpis.total_bots} Total`;
@@ -1133,27 +1665,34 @@
                         priceEl.textContent = fmtPrice(primary.live_price);
                         priceEl.dataset.rawPrice = primary.live_price;
                     }
-                    document.getElementById('kpi-live-symbol').textContent = `${primary.account_name} • ${primary.symbol} (${primary.mode})`;
+                    const lsEl = document.getElementById('kpi-live-symbol');
+                    if (lsEl) lsEl.textContent = `${primary.account_name} • ${primary.symbol} (${primary.mode})`;
 
                     const usdtVal = primary.real_usdt_balance !== null ? primary.real_usdt_balance : primary.current_cash;
-                    document.getElementById('kpi-wallet-cash').textContent = `$${usdtVal.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                    const wcEl = document.getElementById('kpi-wallet-cash');
+                    if (wcEl) wcEl.textContent = `$${usdtVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                     const assetSym = primary.symbol.replace('USDT', '');
                     const assetStr = primary.real_asset_balance !== null ? `${primary.real_asset_balance.toFixed(5)} ${assetSym}` : `Paper: $${primary.current_cash.toFixed(2)}`;
-                    document.getElementById('kpi-asset-bal').textContent = assetStr;
+                    const abalEl = document.getElementById('kpi-asset-bal');
+                    if (abalEl) abalEl.textContent = assetStr;
 
+                    const opEl = document.getElementById('kpi-open-pos');
+                    const unEl = document.getElementById('kpi-unrealized');
                     if (primary.has_open_position && primary.open_position) {
                         activePositionCache = primary.open_position;
                         const op = primary.open_position;
-                        document.getElementById('kpi-open-pos').textContent = `${op.side || 'LONG'} ${op.quantity.toFixed(5)} ${assetSym}`;
-                        const unEl = document.getElementById('kpi-unrealized');
-                        unEl.textContent = `Unrealized: ${op.unrealized_pnl >= 0 ? '+' : ''}$${op.unrealized_pnl.toFixed(2)} (${op.unrealized_pnl_pct >= 0 ? '+' : ''}${op.unrealized_pnl_pct.toFixed(2)}%)`;
-                        unEl.className = `text-xs mt-1 ${op.unrealized_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+                        if (opEl) opEl.textContent = `${op.side || 'LONG'} ${op.quantity.toFixed(5)} ${assetSym}`;
+                        if (unEl) {
+                            unEl.textContent = `Unrealized: ${op.unrealized_pnl >= 0 ? '+' : ''}$${op.unrealized_pnl.toFixed(2)} (${op.unrealized_pnl_pct >= 0 ? '+' : ''}${op.unrealized_pnl_pct.toFixed(2)}%)`;
+                            unEl.className = `text-xs mt-1 ${op.unrealized_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+                        }
                     } else {
                         activePositionCache = null;
-                        document.getElementById('kpi-open-pos').textContent = 'FLAT';
-                        const unEl = document.getElementById('kpi-unrealized');
-                        unEl.textContent = `Next Order: $${primary.order_amount_usdt.toFixed(2)}`;
-                        unEl.className = 'text-xs text-gray-400 mt-1';
+                        if (opEl) opEl.textContent = 'FLAT';
+                        if (unEl) {
+                            unEl.textContent = `Next Order: $${primary.order_amount_usdt.toFixed(2)}`;
+                            unEl.className = 'text-xs text-gray-400 mt-1';
+                        }
                     }
 
                     for (const b of data.bots) {
@@ -1168,8 +1707,7 @@
                     }
                 }
 
-                renderTables(data);
-                if (data.chart) renderChart(data.chart);
+                if (data.chart && !isBacktestMode) renderChart(data.chart);
                 document.getElementById('last-updated-label').textContent = `Updated: ${new Date().toLocaleTimeString()}`;
                 if (data.market_error) {
                     showBanner(`Binance warning: ${data.market_error}`, 'error');
@@ -1435,7 +1973,7 @@
             const intervalMs = parseInt(document.getElementById('poll-interval-select').value) || 1000;
             pollTimer = setInterval(async () => {
                 pollCycleCounter++;
-                const shouldFetchChart = (pollCycleCounter % 5 === 0);
+                const shouldFetchChart = botScoped && (pollCycleCounter % 5 === 0);
                 await refreshStatus(shouldFetchChart);
             }, intervalMs);
         }
@@ -1443,11 +1981,12 @@
         document.getElementById('poll-interval-select').addEventListener('change', () => {
             pollCycleCounter = 0;
             schedulePolling();
-            refreshStatus(true);
+            refreshStatus(botScoped);
         });
 
-        refreshStatus(true);
+        refreshStatus(botScoped);
         schedulePolling();
     </script>
 </body>
+
 </html>

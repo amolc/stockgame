@@ -61,6 +61,45 @@
     <!-- Status Banner -->
     <div id="status-banner" class="hidden mt-4 p-3 rounded-lg border text-xs font-mono"></div>
 
+    <!-- Active Strategy Rules (BUY / BUYCLOSE / SELL / SELLCLOSE) -->
+    <div class="mt-6 glass-card p-4">
+        <div class="text-xs font-bold uppercase tracking-wider text-gray-400 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-compass text-cyan-400"></i> Active Strategy Conditions (Evaluated on Closed Candle)
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div class="p-3 rounded-lg bg-emerald-950/25 border border-emerald-500/30">
+                <div class="font-bold text-emerald-400 mb-1">BUY (Open LONG)</div>
+                <ul class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                    <li>• Close &gt; VSlow EMA (uptrend)</li>
+                    <li>• Prev Red → Latest Green</li>
+                    <li>• Touches Slow EMA &amp; closes above</li>
+                </ul>
+            </div>
+            <div class="p-3 rounded-lg bg-teal-950/25 border border-teal-500/30">
+                <div class="font-bold text-teal-300 mb-1">BUYCLOSE (Close LONG)</div>
+                <ul class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                    <li>• Trailing SL: Latest candle is Red</li>
+                    <li>• Close &lt; 2nd-last Green candle close</li>
+                </ul>
+            </div>
+            <div class="p-3 rounded-lg bg-rose-950/25 border border-rose-500/30">
+                <div class="font-bold text-rose-400 mb-1">SELL (Open SHORT)</div>
+                <ul class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                    <li>• Close &lt; VSlow EMA (downtrend)</li>
+                    <li>• Prev Green → Latest Red</li>
+                    <li>• Touches Slow EMA &amp; closes below</li>
+                </ul>
+            </div>
+            <div class="p-3 rounded-lg bg-amber-950/25 border border-amber-500/30">
+                <div class="font-bold text-amber-300 mb-1">SELLCLOSE (Close SHORT)</div>
+                <ul class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                    <li>• Trailing SL: Latest candle is Green</li>
+                    <li>• Close &gt; 2nd-last Red candle close</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
     <!-- Account Balance & Positions (3 Tabs: Paper / Demo / Live) -->
     <div class="mt-6 glass-card p-5">
         <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-gray-800">
@@ -112,7 +151,8 @@
                         <th class="px-4 py-3">Symbol</th>
                         <th class="px-3 py-3">Live Price</th>
                         <th class="px-3 py-3">Interval</th>
-                        <th class="px-3 py-3">Fast / Slow / VSlow EMA</th>
+                        <th class="px-3 py-3">Strategy</th>
+                        <th class="px-3 py-3">Parameters</th>
                         <th class="px-3 py-3">Qty</th>
                         <th class="px-3 py-3">Demo / Live</th>
                         <th class="px-3 py-3">Cash</th>
@@ -128,20 +168,59 @@
                             <input type="text" id="bot-symbol-{{ bot.id }}" value="{{ bot.symbol }}" class="form-input font-mono uppercase !w-28 !py-1">
                         </td>
                         <td class="px-3 py-2.5 font-mono text-cyan-300 whitespace-nowrap" id="bot-price-{{ bot.id }}">--</td>
-                        <td class="px-3 py-2.5 min-w-[90px]">
+                        <td class="px-3 py-2.5 min-w-[84px]">
                             <select id="bot-interval-{{ bot.id }}" class="form-input !py-1">
                                 {% for val, label in interval_choices %}
-                                <option value="{{ val }}" {% if bot.interval == val %}selected{% endif %}>{{ val }}</option>
+                                {% if bot.interval == val %}
+                                <option value="{{ val }}" selected>{{ val }}</option>
+                                {% else %}
+                                <option value="{{ val }}">{{ val }}</option>
+                                {% endif %}
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td class="px-3 py-2.5 min-w-[140px]">
+                            <select id="bot-strategy-{{ bot.id }}" onchange="onBotStrategyChange({{ bot.id }})" class="form-input !py-1">
+                                {% for val, label in strategy_choices %}
+                                {% if bot.strategy_type == val %}
+                                <option value="{{ val }}" selected>{{ label }}</option>
+                                {% else %}
+                                <option value="{{ val }}">{{ label }}</option>
+                                {% endif %}
                                 {% endfor %}
                             </select>
                         </td>
                         <td class="px-3 py-2.5 whitespace-nowrap">
-                            <div class="flex items-center gap-1">
+                            <div id="bot-params-ema-{{ bot.id }}" class="flex items-center gap-1 {% if bot.strategy_type != 'ema' %}hidden{% endif %}">
                                 <input type="number" min="2" max="200" id="bot-fast-{{ bot.id }}" value="{{ bot.fast_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="Fast EMA">
                                 <span class="text-gray-500">/</span>
                                 <input type="number" min="3" max="400" id="bot-slow-{{ bot.id }}" value="{{ bot.slow_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="Slow EMA">
                                 <span class="text-gray-500">/</span>
                                 <input type="number" min="2" max="500" id="bot-vslow-{{ bot.id }}" value="{{ bot.vslow_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="VSlow EMA (Trend)">
+                            </div>
+                            <div id="bot-params-vwap-{{ bot.id }}" class="flex items-center gap-1 {% if bot.strategy_type != 'vwap' and bot.strategy_type != 'vwap_both' %}hidden{% endif %}">
+                                <input type="number" min="2" max="200" id="bot-vwap-win-{{ bot.id }}" value="{{ bot.strategy_params.vwap_window|default:21 }}" class="form-input font-mono !w-14 !py-1 text-center" title="VWAP Window">
+                                <input type="number" min="0.05" step="0.05" id="bot-vwap-dev-{{ bot.id }}" value="{{ bot.strategy_params.deviation_factor|default:0.3 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Dev Factor">
+                                <input type="number" min="0.1" step="0.1" id="bot-vwap-tp-{{ bot.id }}" value="{{ bot.strategy_params.tp_pct|default:1.0 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Take Profit (%)">
+                                <input type="number" min="0.1" step="0.1" id="bot-vwap-sl-{{ bot.id }}" value="{{ bot.strategy_params.sl_pct|default:0.3 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Stop Loss (%)">
+                            </div>
+                            <div id="bot-params-stddev-{{ bot.id }}" class="flex items-center gap-1 {% if bot.strategy_type != 'stddev' %}hidden{% endif %}">
+                                <select id="bot-stddev-mode-{{ bot.id }}" class="form-input !w-20 !py-1" title="Rolling / Static">
+                                    {% if bot.strategy_params.rolling == False %}
+                                    <option value="rolling">Rolling</option>
+                                    <option value="static" selected>Static</option>
+                                    {% else %}
+                                    <option value="rolling" selected>Rolling</option>
+                                    <option value="static">Static</option>
+                                    {% endif %}
+                                </select>
+                                <input type="number" min="20" max="5000" id="bot-stddev-chunk-{{ bot.id }}" value="{{ bot.strategy_params.chunk_size|default:500 }}" class="form-input font-mono !w-16 !py-1 text-center" title="Chunk Size">
+                                <input type="number" min="0.1" step="0.05" id="bot-stddev-dev-{{ bot.id }}" value="{{ bot.strategy_params.deviation_factor|default:0.7 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Dev Factor">
+                                <input type="number" min="0" step="1" id="bot-stddev-deg-{{ bot.id }}" value="{{ bot.strategy_params.min_degree|default:20 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Min Degree">
+                                <label class="inline-flex items-center gap-1 text-[10px] text-gray-300 cursor-pointer pl-1" title="Use Slope Filter">
+                                    <input type="checkbox" id="bot-stddev-slope-{{ bot.id }}" {% if bot.strategy_params.use_slope != False %}checked{% endif %} class="accent-cyan-500">
+                                    <span>Slope</span>
+                                </label>
                             </div>
                         </td>
                         <td class="px-3 py-2.5">
@@ -205,20 +284,20 @@
                 <table class="w-full text-xs text-left">
                     <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
                         <tr>
-                            <th class="py-2 pr-2">Time (IST)</th>
-                            <th class="py-2 pr-2">Symbol</th>
-                            <th class="py-2 pr-2">Price</th>
-                            <th class="py-2 pr-2">Signal</th>
+                            <th class="py-2 pr-4 w-1 whitespace-nowrap">Time (IST)</th>
+                            <th class="py-2 pr-4 w-1 whitespace-nowrap">Symbol</th>
+                            <th class="py-2 pr-4 w-1 whitespace-nowrap">Price</th>
+                            <th class="py-2 pr-4 w-1 whitespace-nowrap">Signal</th>
                             <th class="py-2">Message</th>
                         </tr>
                     </thead>
                     <tbody id="signals-tbody" class="divide-y divide-gray-800 font-mono">
                         {% for s in signals %}
                         <tr>
-                            <td class="py-2 pr-2 text-gray-400">{{ s.timestamp|date:"m-d H:i" }}</td>
-                            <td class="py-2 pr-2 text-white">{{ s.symbol }}</td>
-                            <td class="py-2 pr-2 text-gray-300">${{ s.price|floatformat:2 }}</td>
-                            <td class="py-2 pr-2">
+                            <td class="py-2 pr-4 text-gray-400 w-1 whitespace-nowrap">{{ s.timestamp|date:"m-d H:i" }}</td>
+                            <td class="py-2 pr-4 text-white w-1 whitespace-nowrap">{{ s.symbol }}</td>
+                            <td class="py-2 pr-4 text-gray-300 w-1 whitespace-nowrap">${{ s.price|floatformat:2 }}</td>
+                            <td class="py-2 pr-4 w-1 whitespace-nowrap">
                                 {% if s.signal_type == 'BUY' %}
                                 <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>
                                 {% elif s.signal_type == 'SELL' %}
@@ -436,11 +515,11 @@
                         if (s.signal === 'BUY') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>';
                         else if (s.signal === 'SELL') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>';
                         return `<tr>
-                            <td class="py-2 pr-2 text-gray-400">${escapeHtml(formatIST(s.timestamp))}</td>
-                            <td class="py-2 pr-2 text-white">${escapeHtml(s.symbol)}</td>
-                            <td class="py-2 pr-2 text-gray-300">${fmtPrice(s.price)}</td>
-                            <td class="py-2 pr-2">${sigBadge}</td>
-                            <td class="py-2 text-[11px] text-gray-400 truncate max-w-[200px]" title="${escapeHtml(s.message)}">${escapeHtml(s.message)}</td>
+                            <td class="py-2 pr-4 text-gray-400 w-1 whitespace-nowrap">${escapeHtml(formatIST(s.timestamp))}</td>
+                            <td class="py-2 pr-4 text-white w-1 whitespace-nowrap">${escapeHtml(s.symbol)}</td>
+                            <td class="py-2 pr-4 text-gray-300 w-1 whitespace-nowrap">${fmtPrice(s.price)}</td>
+                            <td class="py-2 pr-4 w-1 whitespace-nowrap">${sigBadge}</td>
+                            <td class="py-2 text-[11px] text-gray-400" title="${escapeHtml(s.message)}">${escapeHtml(s.message)}</td>
                         </tr>`;
                     }).join('');
                 }
@@ -608,6 +687,13 @@
             saveBotConfig(botId);
         }
 
+        function onBotStrategyChange(botId) {
+            const strat = document.getElementById(`bot-strategy-${botId}`)?.value || 'ema';
+            document.getElementById(`bot-params-ema-${botId}`)?.classList.toggle('hidden', strat !== 'ema');
+            document.getElementById(`bot-params-vwap-${botId}`)?.classList.toggle('hidden', strat !== 'vwap' && strat !== 'vwap_both');
+            document.getElementById(`bot-params-stddev-${botId}`)?.classList.toggle('hidden', strat !== 'stddev');
+        }
+
         async function saveBotConfig(botId) {
             const btn = document.getElementById(`bot-save-btn-${botId}`);
             btn.disabled = true;
@@ -615,9 +701,29 @@
             const isDemo = document.getElementById(`bot-exec-demo-${botId}`).checked;
             const mode = isLive ? 'LIVE' : (isDemo ? 'DEMO' : 'PAPER');
             const qtyVal = document.getElementById(`bot-qty-${botId}`).value.trim();
+            const strat = document.getElementById(`bot-strategy-${botId}`)?.value || 'ema';
+            let strategyParams = {};
+            if (strat === 'vwap' || strat === 'vwap_both') {
+                strategyParams = {
+                    vwap_window: parseInt(document.getElementById(`bot-vwap-win-${botId}`).value) || 21,
+                    deviation_factor: parseFloat(document.getElementById(`bot-vwap-dev-${botId}`).value) || 0.3,
+                    tp_pct: parseFloat(document.getElementById(`bot-vwap-tp-${botId}`).value) || 1.0,
+                    sl_pct: parseFloat(document.getElementById(`bot-vwap-sl-${botId}`).value) || 0.3,
+                };
+            } else if (strat === 'stddev') {
+                strategyParams = {
+                    rolling: document.getElementById(`bot-stddev-mode-${botId}`).value === 'rolling',
+                    chunk_size: parseInt(document.getElementById(`bot-stddev-chunk-${botId}`).value) || 500,
+                    deviation_factor: parseFloat(document.getElementById(`bot-stddev-dev-${botId}`).value) || 0.7,
+                    min_degree: parseFloat(document.getElementById(`bot-stddev-deg-${botId}`).value) || 20,
+                    use_slope: document.getElementById(`bot-stddev-slope-${botId}`).checked,
+                };
+            }
             const payload = {
                 symbol: document.getElementById(`bot-symbol-${botId}`).value,
                 interval: document.getElementById(`bot-interval-${botId}`).value,
+                strategy_type: strat,
+                strategy_params: strategyParams,
                 fast_ema_period: document.getElementById(`bot-fast-${botId}`).value,
                 slow_ema_period: document.getElementById(`bot-slow-${botId}`).value,
                 vslow_ema_period: document.getElementById(`bot-vslow-${botId}`).value,
@@ -636,7 +742,15 @@
                     showBanner(data.error || 'Failed to update bot config.', 'error');
                 } else {
                     const qtyLabel = data.bot.order_qty !== null ? `Qty ${data.bot.order_qty}` : `$${data.bot.order_amount_usdt.toFixed(2)}`;
-                    showBanner(`Saved ${data.bot.symbol} (${data.bot.interval}, EMA ${data.bot.fast_ema}/${data.bot.slow_ema}, ${qtyLabel}, ${data.bot.mode}).`, 'success');
+                    const st = data.bot.strategy_type || 'ema';
+                    const sp = data.bot.strategy_params || {};
+                    let stratLabel = `EMA ${data.bot.fast_ema}/${data.bot.slow_ema}/${data.bot.vslow_ema}`;
+                    if (st === 'vwap' || st === 'vwap_both') {
+                        stratLabel = `${st === 'vwap_both' ? 'VWAP L+S' : 'VWAP'} (win=${sp.vwap_window ?? 21}, dev=${sp.deviation_factor ?? 0.3}, TP=${sp.tp_pct ?? 1.0}%, SL=${sp.sl_pct ?? 0.3}%)`;
+                    } else if (st === 'stddev') {
+                        stratLabel = `StdDev (${sp.rolling === false ? 'Static' : 'Rolling'}, chunk=${sp.chunk_size ?? 500}, dev=${sp.deviation_factor ?? 0.7}, deg=${sp.min_degree ?? 20}°, slope=${sp.use_slope === false ? 'off' : 'on'})`;
+                    }
+                    showBanner(`Saved ${data.bot.symbol} (${data.bot.interval}, ${stratLabel}, ${qtyLabel}, ${data.bot.mode}).`, 'success');
                     await refreshAccountBots();
                 }
             } catch (err) {

@@ -43,13 +43,40 @@ def run_trading_cycle_for_bot(
             kline_cache[cache_key] = df
 
     open_trade = Trade.objects.filter(bot_config=bot, status='OPEN').first()
-    signal_data = StrategyService.evaluate_latest_signal(
-        df,
-        fast_period=bot.fast_ema_period,
-        slow_period=bot.slow_ema_period,
-        vslow_period=bot.vslow_ema_period,
-        open_side=open_trade.side if open_trade else None,
-    )
+    strat = getattr(bot, 'strategy_type', 'ema') or 'ema'
+    params = getattr(bot, 'strategy_params', None) or {}
+    if strat in ('vwap', 'vwap_both'):
+        from trading.services.vwap_strategy_service import VwapStrategyService
+        signal_data = VwapStrategyService.evaluate_latest_signal(
+            df,
+            vwap_window=int(params.get('vwap_window', 21)),
+            deviation_factor=float(params.get('deviation_factor', 0.3)),
+            takeprofit_pct=float(params.get('tp_pct', 1.0)) / 100.0,
+            stoploss_pct=float(params.get('sl_pct', 0.3)) / 100.0,
+            allow_short=(strat == 'vwap_both'),
+            open_side=open_trade.side if open_trade else None,
+            open_entry_price=float(open_trade.entry_price) if open_trade else None,
+        )
+    elif strat == 'stddev':
+        from trading.services.std_dev_strategy_service import StdDevStrategyService
+        signal_data = StdDevStrategyService.evaluate_latest_signal(
+            df,
+            deviation_factor=float(params.get('deviation_factor', 0.7)),
+            chunk_size=int(params.get('chunk_size', 500)),
+            rolling=bool(params.get('rolling', True)),
+            min_degree=float(params.get('min_degree', 20.0)),
+            use_slope=bool(params.get('use_slope', True)),
+            open_side=open_trade.side if open_trade else None,
+            open_notes=open_trade.notes if open_trade else "",
+        )
+    else:
+        signal_data = StrategyService.evaluate_latest_signal(
+            df,
+            fast_period=bot.fast_ema_period,
+            slow_period=bot.slow_ema_period,
+            vslow_period=bot.vslow_ema_period,
+            open_side=open_trade.side if open_trade else None,
+        )
 
     # Process execution and save trade
     exec_result = ExecutionService.process_signal(bot, signal_data, binance=binance)

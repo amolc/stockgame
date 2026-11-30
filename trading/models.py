@@ -133,11 +133,18 @@ class BotConfig(models.Model):
 
     INTERVAL_CHOICES = (
         ('1m', '1 Minute'),
+        ('3m', '3 Minutes'),
         ('5m', '5 Minutes'),
         ('15m', '15 Minutes'),
         ('1h', '1 Hour'),
         ('4h', '4 Hours'),
         ('1d', '1 Day'),
+    )
+    STRATEGY_CHOICES = (
+        ('ema', 'EMA Pullback'),
+        ('vwap', 'VWAP Spread (Long)'),
+        ('vwap_both', 'VWAP Spread (L+S)'),
+        ('stddev', 'StdDev Regression'),
     )
 
     account = models.ForeignKey(
@@ -155,6 +162,8 @@ class BotConfig(models.Model):
     fast_ema_period = models.PositiveIntegerField(default=20, help_text="Fast EMA span (e.g. 20)")
     slow_ema_period = models.PositiveIntegerField(default=50, help_text="Slow EMA span (e.g. 50)")
     vslow_ema_period = models.PositiveIntegerField(default=50, help_text="Very Slow EMA trend span (e.g. 50)")
+    strategy_type = models.CharField(max_length=16, choices=STRATEGY_CHOICES, default="ema")
+    strategy_params = models.JSONField(default=dict, blank=True)
 
     initial_capital = models.DecimalField(max_digits=16, decimal_places=2, default=10000.00)
     current_cash = models.DecimalField(max_digits=16, decimal_places=2, default=10000.00)

@@ -119,6 +119,112 @@
         </div>
     </div>
 
+    <!-- All-Account Executed Trades & Signal Evaluation Stream -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8">
+        <div class="glass-card p-5">
+            <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
+                <span><i class="fa-solid fa-receipt text-amber-400 mr-2"></i> Recent Executed Trades</span>
+                <span id="trades-count-label" class="text-xs text-gray-400">{{ total_trades_count }} total</span>
+            </h2>
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
+                <table class="w-full text-xs text-left">
+                    <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                        <tr>
+                            <th class="py-2 pr-2">ID</th>
+                            <th class="py-2 pr-2">Acct / Pair</th>
+                            <th class="py-2 pr-2">Entry</th>
+                            <th class="py-2 pr-2">Entry Time</th>
+                            <th class="py-2 pr-2">Qty</th>
+                            <th class="py-2 pr-2">Exit</th>
+                            <th class="py-2 pr-2">Exit Time</th>
+                            <th class="py-2 pr-2">PnL</th>
+                            <th class="py-2 pr-2">Status</th>
+                            <th class="py-2">Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody id="trades-tbody" class="divide-y divide-gray-800 font-mono">
+                        {% for t in trades %}
+                        <tr>
+                            <td class="py-2.5 pr-2 text-gray-400">#{{ t.id }}</td>
+                            <td class="py-2.5 pr-2 text-cyan-400">
+                                {% if t.bot_config.account %}<span class="text-[10px] text-indigo-300">[{{ t.bot_config.account.name }}]</span> {% endif %}{{ t.symbol }}
+                                <span class="text-[10px] px-1 py-0.5 rounded {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span>
+                            </td>
+                            <td class="py-2.5 pr-2 text-white">${{ t.entry_price|floatformat:2 }}</td>
+                            <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">{{ t.entry_time|date:"m-d H:i" }}</td>
+                            <td class="py-2.5 pr-2 text-gray-300">{{ t.quantity|floatformat:5 }}</td>
+                            <td class="py-2.5 pr-2 text-gray-300">{% if t.exit_price is not None %}${{ t.exit_price|floatformat:2 }}{% else %}-{% endif %}</td>
+                            <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">{% if t.exit_time %}{{ t.exit_time|date:"m-d H:i" }}{% else %}-{% endif %}</td>
+                            <td class="py-2.5 pr-2 font-bold {% if t.pnl is not None and t.pnl >= 0 %}text-emerald-400{% elif t.pnl is not None %}text-rose-400{% else %}text-gray-400{% endif %}">
+                                {% if t.pnl is not None %}${{ t.pnl|floatformat:2 }}{% else %}-{% endif %}
+                            </td>
+                            <td class="py-2.5 pr-2">
+                                {% if t.status == 'OPEN' %}
+                                <span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>
+                                {% elif t.is_win %}
+                                <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>
+                                {% else %}
+                                <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>
+                                {% endif %}
+                            </td>
+                            <td class="py-2.5 text-[11px] text-gray-400 truncate max-w-[180px]" title="{{ t.notes }}">{{ t.notes }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="10" class="py-4 text-center text-gray-500">No executed trades recorded yet.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="glass-card p-5">
+            <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
+                <span><i class="fa-solid fa-satellite-dish text-cyan-400 mr-2"></i> Signal Evaluation Stream</span>
+                <span id="signals-count-label" class="text-xs text-gray-400">{{ total_signals_count }} total</span>
+            </h2>
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
+                <table class="w-full text-xs text-left">
+                    <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                        <tr>
+                            <th class="py-2 pr-3 w-1 whitespace-nowrap">Time (IST)</th>
+                            <th class="py-2 pr-3 w-1 whitespace-nowrap">Acct / Symbol</th>
+                            <th class="py-2 pr-3 w-1 whitespace-nowrap">Price</th>
+                            <th class="py-2 pr-3 w-1 whitespace-nowrap">Signal</th>
+                            <th class="py-2">Message</th>
+                        </tr>
+                    </thead>
+                    <tbody id="signals-tbody" class="divide-y divide-gray-800 font-mono">
+                        {% for s in signals %}
+                        <tr>
+                            <td class="py-2 pr-3 text-gray-400 w-1 whitespace-nowrap">{{ s.timestamp|date:"m-d H:i" }}</td>
+                            <td class="py-2 pr-3 text-white w-1 whitespace-nowrap">
+                                {% if s.bot_config.account %}<span class="text-[10px] text-indigo-300">[{{ s.bot_config.account.name }}]</span> {% endif %}{{ s.symbol }}
+                            </td>
+                            <td class="py-2 pr-3 text-gray-300 w-1 whitespace-nowrap">${{ s.price|floatformat:2 }}</td>
+                            <td class="py-2 pr-3 w-1 whitespace-nowrap">
+                                {% if s.signal_type == 'BUY' %}
+                                <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>
+                                {% elif s.signal_type == 'SELL' %}
+                                <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>
+                                {% else %}
+                                <span class="text-gray-500">HOLD</span>
+                                {% endif %}
+                            </td>
+                            <td class="py-2 text-[11px] text-gray-400" title="{{ s.message }}">{{ s.message }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="5" class="py-4 text-center text-gray-500">No signals evaluated yet.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     <!-- Add/Edit Account Modal -->
     <div id="account-modal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
         <div class="glass-card p-6 w-full max-w-lg shadow-2xl">
@@ -197,6 +303,92 @@
             el.textContent = msg;
         }
 
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text ?? '';
+            return div.innerHTML;
+        }
+
+        function fmtPrice(val) {
+            if (val === null || val === undefined) return '--';
+            const num = Number(val);
+            if (Number.isNaN(num)) return '--';
+            const decimals = num >= 100 ? 2 : (num >= 1 ? 4 : 5);
+            return '$' + num.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        }
+
+        function formatIST(isoStr) {
+            if (!isoStr) return '-';
+            const d = new Date(isoStr);
+            if (Number.isNaN(d.getTime())) return String(isoStr).slice(5, 16);
+            const parts = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Asia/Kolkata',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+            }).formatToParts(d);
+            const get = (t) => (parts.find(p => p.type === t) || {}).value || '00';
+            return `${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
+        }
+
+        function renderTables(data) {
+            const tc = document.getElementById('trades-count-label');
+            const sc = document.getElementById('signals-count-label');
+            if (tc && data.total_trades !== undefined) tc.textContent = `${data.total_trades} total`;
+            if (sc && data.total_signals !== undefined) sc.textContent = `${data.total_signals} total`;
+
+            const tradesBody = document.getElementById('trades-tbody');
+            if (tradesBody) {
+                if (!data.recent_trades || data.recent_trades.length === 0) {
+                    tradesBody.innerHTML = '<tr><td colspan="10" class="py-4 text-center text-gray-500">No executed trades recorded yet.</td></tr>';
+                } else {
+                    tradesBody.innerHTML = data.recent_trades.map(t => {
+                        const exitStr = t.exit_price !== null ? fmtPrice(t.exit_price) : '-';
+                        const pnlStr = t.pnl !== null ? `${t.pnl >= 0 ? '+' : ''}$${t.pnl.toFixed(2)}` : '-';
+                        const pnlCls = t.pnl === null ? 'text-gray-400' : (t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+                        let badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>';
+                        if (t.status === 'OPEN') badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>';
+                        else if (t.is_win) badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>';
+                        return `<tr>
+                            <td class="py-2.5 pr-2 text-gray-400">#${t.id}</td>
+                            <td class="py-2.5 pr-2 text-cyan-400"><span class="text-[10px] text-indigo-300">[${escapeHtml(t.account_name)}]</span> ${escapeHtml(t.symbol)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
+                            <td class="py-2.5 pr-2 text-white">${fmtPrice(t.entry_price)}</td>
+                            <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">${escapeHtml(formatIST(t.entry_time))}</td>
+                            <td class="py-2.5 pr-2 text-gray-300">${t.quantity.toFixed(5)}</td>
+                            <td class="py-2.5 pr-2 text-gray-300">${exitStr}</td>
+                            <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">${escapeHtml(formatIST(t.exit_time))}</td>
+                            <td class="py-2.5 pr-2 font-bold ${pnlCls}">${pnlStr}</td>
+                            <td class="py-2.5 pr-2">${badge}</td>
+                            <td class="py-2.5 text-[11px] text-gray-400 truncate max-w-[180px]" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</td>
+                        </tr>`;
+                    }).join('');
+                }
+            }
+
+            const sigBody = document.getElementById('signals-tbody');
+            if (sigBody) {
+                if (!data.recent_signals || data.recent_signals.length === 0) {
+                    sigBody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-gray-500">No signals evaluated yet.</td></tr>';
+                } else {
+                    sigBody.innerHTML = data.recent_signals.map(s => {
+                        let sigBadge = '<span class="text-gray-500">HOLD</span>';
+                        if (s.signal === 'BUY') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>';
+                        else if (s.signal === 'SELL') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>';
+                        else if (s.signal === 'BUYCLOSE' || s.signal === 'SELLCLOSE') sigBadge = `<span class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold">${escapeHtml(s.signal)}</span>`;
+                        return `<tr>
+                            <td class="py-2 pr-3 text-gray-400 w-1 whitespace-nowrap">${escapeHtml(formatIST(s.timestamp))}</td>
+                            <td class="py-2 pr-3 text-white w-1 whitespace-nowrap"><span class="text-[10px] text-indigo-300">[${escapeHtml(s.account_name)}]</span> ${escapeHtml(s.symbol)}</td>
+                            <td class="py-2 pr-3 text-gray-300 w-1 whitespace-nowrap">${fmtPrice(s.price)}</td>
+                            <td class="py-2 pr-3 w-1 whitespace-nowrap">${sigBadge}</td>
+                            <td class="py-2 text-[11px] text-gray-400" title="${escapeHtml(s.message)}">${escapeHtml(s.message)}</td>
+                        </tr>`;
+                    }).join('');
+                }
+            }
+        }
+
         async function refreshBalances() {
             try {
                 const res = await fetch('/api/status/?chart=0');
@@ -211,6 +403,7 @@
                             : '--';
                     }
                 }
+                renderTables(data);
             } catch (err) {
                 console.error('Failed to refresh account balances:', err);
             }

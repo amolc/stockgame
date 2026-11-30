@@ -156,6 +156,7 @@ def dashboard_view(request):
         'win_rate': kpis['win_rate'],
         'total_pnl': kpis['total_pnl'],
         'interval_choices': BotConfig.INTERVAL_CHOICES,
+        'strategy_choices': BotConfig.STRATEGY_CHOICES,
         'mode_choices': BotConfig.MODE_CHOICES,
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
         'market_choices': TradingAccount.MARKET_CHOICES,
@@ -166,7 +167,7 @@ def dashboard_view(request):
 
 @_superadmin_required(api=False)
 def accounts_view(request):
-    """Dedicated Super Admin page listing and managing all TradingAccounts."""
+    """Dedicated Super Admin page listing all TradingAccounts plus all-account Trades & Signal Stream."""
     accounts = list(TradingAccount.objects.all().order_by('id'))
     account_rows = [
         {
@@ -176,9 +177,15 @@ def accounts_view(request):
         }
         for acct in accounts
     ]
+    trade_qs = Trade.objects.select_related('bot_config', 'bot_config__account').order_by('-entry_time')
+    signal_qs = SignalLog.objects.select_related('bot_config', 'bot_config__account').order_by('-timestamp')
     context = {
         'accounts': accounts,
         'account_rows': account_rows,
+        'trades': list(trade_qs[:30]),
+        'signals': list(signal_qs[:20]),
+        'total_trades_count': trade_qs.count(),
+        'total_signals_count': signal_qs.count(),
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
         'market_choices': TradingAccount.MARKET_CHOICES,
         'default_symbols': DEFAULT_BOT_SYMBOLS,
@@ -204,6 +211,7 @@ def account_detail_view(request, account_id: int):
         'active_bots_count': active_count,
         'total_bots_count': len(bots),
         'interval_choices': BotConfig.INTERVAL_CHOICES,
+        'strategy_choices': BotConfig.STRATEGY_CHOICES,
         'mode_choices': BotConfig.MODE_CHOICES,
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
         'market_choices': TradingAccount.MARKET_CHOICES,
@@ -526,6 +534,96 @@ def api_status_view(request):
 
 @_superadmin_required(api=True)
 @require_POST
+def api_backtest_view(request):
+    """Run an on-demand strategy backtest with user-supplied EMA, Qty, and Symbol parameters."""
+    try:
+        payload = _parse_json_or_post(request)
+    except json.JSONDecodeError:
+        return JsonResponse({'ok': False, 'error': 'Invalid JSON payload.'}, status=400)
+
+    symbol = str(payload.get('symbol', 'BTCUSDT')).strip().upper()
+    interval = str(payload.get('interval', '15m')).strip()
+    if not symbol or not symbol.isalnum():
+        return JsonResponse({'ok': False, 'error': 'Symbol must be alphanumeric like BTCUSDT.'}, status=400)
+    if interval not in {k for k, _ in BotConfig.INTERVAL_CHOICES}:
+        return JsonResponse({'ok': False, 'error': f'Invalid interval: {interval}.'}, status=400)
+
+    try:
+        fast_ema = int(payload.get('fast_ema_period', 9))
+        slow_ema = int(payload.get('slow_ema_period', 21))
+        vslow_ema = int(payload.get('vslow_ema_period', 50))
+        qty = float(payload.get('qty', 1.0))
+        fee_pct = float(payload.get('fee_pct', 0.05)) / 100.0
+    except (ValueError, TypeError):
+        return JsonResponse({'ok': False, 'error': 'EMA periods, qty, and fee must be valid numbers.'}, status=400)
+
+    if fast_ema < 2 or slow_ema <= fast_ema or vslow_ema < 2:
+        return JsonResponse({'ok': False, 'error': 'Ensure Fast >= 2, Slow > Fast, and VSlow >= 2.'}, status=400)
+    if qty <= 0:
+        return JsonResponse({'ok': False, 'error': 'Qty must be greater than 0.'}, status=400)
+
+    try:
+        from trading.services.vwap_strategy_service import VwapStrategyService
+        from trading.services.std_dev_strategy_service import StdDevStrategyService
+        strategy = str(payload.get('strategy', 'ema')).strip().lower()
+        raw_df = BinanceService().fetch_klines(symbol=symbol, interval=interval)
+        chart_len = max(120, len(raw_df))
+        if strategy in ('vwap', 'vwap_both'):
+            vwap_window = max(2, int(payload.get('vwap_window', 21)))
+            dev_factor = float(payload.get('deviation_factor', 0.3))
+            tp_pct = float(payload.get('tp_pct', 1.0)) / 100.0
+            sl_pct = float(payload.get('sl_pct', 0.3)) / 100.0
+            result = VwapStrategyService.run_backtest(
+                raw_df,
+                symbol=symbol,
+                vwap_window=vwap_window,
+                deviation_factor=dev_factor,
+                takeprofit_pct=tp_pct,
+                stoploss_pct=sl_pct,
+                qty=qty,
+                fee_pct=max(0.0, fee_pct),
+                allow_short=(strategy == 'vwap_both'),
+                chart_tail_n=chart_len,
+            )
+        elif strategy == 'stddev':
+            chunk_size = max(20, int(payload.get('chunk_size', 500)))
+            dev_factor = float(payload.get('deviation_factor', 0.7))
+            min_degree = float(payload.get('min_degree', 20.0))
+            raw_use_slope = payload.get('use_slope', True)
+            use_slope = raw_use_slope if isinstance(raw_use_slope, bool) else str(raw_use_slope).strip().lower() in ('1', 'true', 'yes')
+            raw_rolling = payload.get('rolling', True)
+            rolling = raw_rolling if isinstance(raw_rolling, bool) else str(raw_rolling).strip().lower() in ('1', 'true', 'yes', 'rolling')
+            result = StdDevStrategyService.run_backtest(
+                raw_df,
+                symbol=symbol,
+                deviation_factor=dev_factor,
+                chunk_size=chunk_size,
+                rolling=rolling,
+                min_degree=min_degree,
+                use_slope=use_slope,
+                qty=qty,
+                fee_pct=max(0.0, fee_pct),
+                chart_tail_n=chart_len,
+            )
+        else:
+            result = StrategyService.run_backtest(
+                raw_df,
+                symbol=symbol,
+                fast_period=fast_ema,
+                slow_period=slow_ema,
+                vslow_period=vslow_ema,
+                qty=qty,
+                fee_pct=max(0.0, fee_pct),
+                chart_tail_n=chart_len,
+            )
+        result['chart']['interval'] = interval
+        return JsonResponse({'ok': True, **result})
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+
+
+@_superadmin_required(api=True)
+@require_POST
 def trigger_cycle_view(request):
     """Manually trigger one trading cycle across active bots (optionally for one account)."""
     account_id = _resolve_account_id(request)
@@ -803,9 +901,11 @@ def update_bot_view(request, bot_id: int):
     symbol = str(payload.get('symbol', bot.symbol)).strip().upper()
     interval = str(payload.get('interval', bot.interval)).strip()
     mode = str(payload.get('mode', bot.mode)).strip().upper()
+    strategy_type = str(payload.get('strategy_type', bot.strategy_type)).strip().lower()
 
     valid_intervals = {k for k, _ in BotConfig.INTERVAL_CHOICES}
     valid_modes = {k for k, _ in BotConfig.MODE_CHOICES}
+    valid_strategies = {k for k, _ in BotConfig.STRATEGY_CHOICES}
 
     if not symbol or not symbol.isalnum():
         return JsonResponse({'ok': False, 'error': 'Symbol must be an alphanumeric pair like BTCUSDT.'}, status=400)
@@ -816,6 +916,8 @@ def update_bot_view(request, bot_id: int):
         return JsonResponse({'ok': False, 'error': f'Invalid interval: {interval}.'}, status=400)
     if mode not in valid_modes:
         return JsonResponse({'ok': False, 'error': f'Invalid mode: {mode}.'}, status=400)
+    if strategy_type not in valid_strategies:
+        return JsonResponse({'ok': False, 'error': f'Invalid strategy: {strategy_type}.'}, status=400)
 
     try:
         fast_ema = int(payload.get('fast_ema_period', bot.fast_ema_period))
@@ -841,6 +943,10 @@ def update_bot_view(request, bot_id: int):
 
     bot.symbol = symbol
     bot.interval = interval
+    bot.strategy_type = strategy_type
+    raw_params = payload.get('strategy_params')
+    if isinstance(raw_params, dict):
+        bot.strategy_params = raw_params
     bot.fast_ema_period = fast_ema
     bot.slow_ema_period = slow_ema
     bot.vslow_ema_period = vslow_ema
@@ -857,6 +963,8 @@ def update_bot_view(request, bot_id: int):
             'id': bot.id,
             'symbol': bot.symbol,
             'interval': bot.interval,
+            'strategy_type': bot.strategy_type,
+            'strategy_params': bot.strategy_params,
             'fast_ema': bot.fast_ema_period,
             'slow_ema': bot.slow_ema_period,
             'vslow_ema': bot.vslow_ema_period,

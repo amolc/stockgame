@@ -284,7 +284,7 @@ class DashboardViewsTests(TestCase):
     def test_dashboard_renders(self):
         resp = self.client.get(reverse("trading:dashboard"))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Recent Executed Trades")
+        self.assertContains(resp, "Backtest Trade Log")
 
     def test_update_and_toggle_bot_endpoints(self):
         url = reverse("trading:update_bot", args=[self.bot.id])
@@ -398,7 +398,7 @@ class BotTasksAndCountTests(TestCase):
         client.force_login(admin)
         dash_resp = client.get(reverse("trading:dashboard"))
         self.assertEqual(dash_resp.status_code, 200)
-        self.assertContains(dash_resp, "1 / 2 Active Bot(s)")
+        self.assertContains(dash_resp, "1. BUY (Open LONG)")
 
         status_resp = client.get(reverse("trading:api_status") + "?chart=0")
         self.assertEqual(status_resp.status_code, 200)
@@ -740,7 +740,6 @@ class AccountsPageTests(TestCase):
 
         dash_resp = self.client.get(reverse("trading:dashboard") + f"?account={acct.id}&bot_id={b2.id}")
         self.assertEqual(dash_resp.status_code, 200)
-        self.assertContains(dash_resp, "tsla-only")
         self.assertNotContains(dash_resp, "btc-only")
         self.assertContains(dash_resp, "9 / 21")
 
@@ -752,6 +751,7 @@ class AccountsPageTests(TestCase):
         self.assertEqual(payload["chart"]["slow_period"], 21)
         self.assertEqual(len(payload["recent_trades"]), 1)
         self.assertEqual(payload["recent_trades"][0]["symbol"], "TSLAUSDT")
+        self.assertEqual(payload["recent_trades"][0]["notes"], "tsla-only")
 
     def test_binance_setup_page_requires_superadmin_and_renders(self):
         anon_resp = self.client.get(reverse("trading:binance_setup"))
@@ -883,14 +883,32 @@ class OptimizedArchitectureTests(TestCase):
         self.assertEqual(sig_buy["signal"], "BUY")
         self.assertIn("Uptrend", sig_buy["reason"])
 
-        # Now open LONG and test BUYCLOSE on first Red candle touching +0.5/+1.0 std-dev
+        # Now open LONG and test BUYCLOSE on Red candle closing below 2nd-last Green candle close
         df_close = df_buy.copy()
-        df_close.iloc[-2, df_close.columns.get_loc("open")] = 132.0
-        df_close.iloc[-2, df_close.columns.get_loc("close")] = 130.0
-        df_close.iloc[-2, df_close.columns.get_loc("high")] = 135.0
+        # df_buy has green candles at -4 (close 124.4) and -2 (close 126.0); -3 is red (close 120.0).
+        # Set -2 to a Red candle closing below -4's green close (124.4) -> triggers BUYCLOSE.
+        # In df_buy: -5 is green (close 124.0), -4 is green (close 124.4), -3 is red, -2 is red:
+        # 2nd-last green before -2 is -5 (124.0).
+        df_close.iloc[-2, df_close.columns.get_loc("open")] = 125.0
+        df_close.iloc[-2, df_close.columns.get_loc("close")] = 123.0
         sig_close = StrategyService.evaluate_latest_signal(df_close, fast_period=9, slow_period=21, vslow_period=50, open_side="LONG")
         self.assertEqual(sig_close["signal"], "BUYCLOSE")
-        self.assertIn("LONG TP", sig_close["reason"])
+        self.assertIn("Trailing SL", sig_close["reason"])
+
+        # Test SELLCLOSE on Green candle closing above 2nd-last Red candle close
+        df_short_close = df_buy.copy()
+        # Make -5 red (close 120.0), -4 red (close 118.0), -3 green (119.0), -2 green (close 121.0 > 120.0)
+        df_short_close.iloc[-5, df_short_close.columns.get_loc("open")] = 121.0
+        df_short_close.iloc[-5, df_short_close.columns.get_loc("close")] = 120.0
+        df_short_close.iloc[-4, df_short_close.columns.get_loc("open")] = 119.5
+        df_short_close.iloc[-4, df_short_close.columns.get_loc("close")] = 118.0
+        df_short_close.iloc[-3, df_short_close.columns.get_loc("open")] = 118.2
+        df_short_close.iloc[-3, df_short_close.columns.get_loc("close")] = 119.0
+        df_short_close.iloc[-2, df_short_close.columns.get_loc("open")] = 119.2
+        df_short_close.iloc[-2, df_short_close.columns.get_loc("close")] = 121.0
+        sig_short_close = StrategyService.evaluate_latest_signal(df_short_close, fast_period=9, slow_period=21, vslow_period=50, open_side="SHORT")
+        self.assertEqual(sig_short_close["signal"], "SELLCLOSE")
+        self.assertIn("Trailing SL", sig_short_close["reason"])
 
         # Test ExecutionService BUYCLOSE closes LONG without opening SHORT
         bot = BotConfig.objects.create(name="stratbot", symbol="SOXLUSDT", mode="PAPER")
@@ -905,4 +923,73 @@ class OptimizedArchitectureTests(TestCase):
         self.assertTrue(res_close["executed"])
         self.assertEqual(Trade.objects.filter(bot_config=bot, status="OPEN").count(), 0)
         self.assertEqual(Trade.objects.filter(bot_config=bot, status="CLOSED").count(), 1)
+
+    @patch("trading.views.BinanceService")
+    def test_api_backtest_returns_summary_chart_and_signals(self, mock_bs_cls):
+        idx = pd.date_range("2026-11-28", periods=80, freq="5min", tz="UTC")
+        closes = [100.0 + i * 0.3 for i in range(70)] + [121.0, 118.0, 115.0, 122.0, 124.0, 125.0, 127.0, 126.0, 128.0, 129.0]
+        opens = [c - 0.2 for c in closes]
+        opens[71] = 121.5; opens[72] = 119.0; opens[73] = 115.5; opens[77] = 127.5
+        highs = [max(o, c) + 0.5 for o, c in zip(opens, closes)]
+        lows = [min(o, c) - 0.5 for o, c in zip(opens, closes)]
+        lows[72] = 112.0; highs[77] = 132.0
+        df = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes, "volume": [10.0] * 80}, index=idx)
+
+        inst = mock_bs_cls.return_value
+        inst.fetch_klines.return_value = df
+
+        User = get_user_model()
+        admin = User.objects.create_superuser("superadmin_bt", "bt@test.local", "pass1234")
+        self.client.force_login(admin)
+
+        resp = self.client.post(
+            reverse("trading:api_backtest"),
+            data=json.dumps({"symbol": "BTCUSDT", "interval": "5m", "fast_ema_period": 9, "slow_ema_period": 21, "vslow_ema_period": 50, "qty": 0.1, "fee_pct": 0.1}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload["ok"])
+        self.assertIn("summary", payload)
+        self.assertIn("chart", payload)
+        self.assertGreaterEqual(payload["summary"]["signals_generated"], 1)
+
+    def test_vwap_strategy_service_backtest(self):
+        import math
+        from trading.services.vwap_strategy_service import VwapStrategyService
+        idx = pd.date_range("2026-11-28", periods=120, freq="5min", tz="UTC")
+        # Sinusoidal price around 60000 with dips below regression lower band to trigger VWAP BUY + TP/SL
+        closes = [60000.0 + 350.0 * math.sin(i / 5.0) for i in range(120)]
+        opens = [c - 10.0 for c in closes]
+        highs = [max(o, c) + 25.0 for o, c in zip(opens, closes)]
+        lows = [min(o, c) - 25.0 for o, c in zip(opens, closes)]
+        df = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes, "volume": [100.0] * 120}, index=idx)
+
+        res = VwapStrategyService.run_backtest(df, symbol="BTCUSDT", qty=1.0, fee_pct=0.001)
+        self.assertIn("summary", res)
+        self.assertIn("recent_trades", res)
+        self.assertIn("recent_signals", res)
+        self.assertGreaterEqual(res["summary"]["total_trades"], 1)
+
+    def test_stddev_strategy_service_backtest(self):
+        import math
+        from trading.services.std_dev_strategy_service import StdDevStrategyService
+        idx = pd.date_range("2026-11-28", periods=160, freq="5min", tz="UTC")
+        closes = [60000.0 + i * 5.0 + 600.0 * math.sin(i / 4.0) for i in range(160)]
+        opens = [closes[i - 1] if i > 0 else closes[0] for i in range(160)]
+        # Ensure alternating open/close crossovers around the troughs/peaks
+        for i in range(1, 160):
+            opens[i] = closes[i] - 25.0 if (i % 2 == 0) else closes[i] + 25.0
+        highs = [max(o, c) + 30.0 for o, c in zip(opens, closes)]
+        lows = [min(o, c) - 30.0 for o, c in zip(opens, closes)]
+        df = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes, "volume": [100.0] * 160}, index=idx)
+
+        res = StdDevStrategyService.run_backtest(df, symbol="BTCUSDT", deviation_factor=0.3, rolling=True, qty=1.0, fee_pct=0.001)
+        self.assertIn("summary", res)
+        self.assertEqual(res["chart"]["strategy"], "stddev")
+        self.assertGreaterEqual(res["summary"]["total_trades"], 1)
+
+        res_static = StdDevStrategyService.run_backtest(df, symbol="BTCUSDT", deviation_factor=0.3, rolling=False, use_slope=False, qty=1.0, fee_pct=0.0005)
+        self.assertIn("summary", res_static)
+        self.assertEqual(res_static["chart"]["strategy"], "stddev")
 
