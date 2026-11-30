@@ -417,8 +417,11 @@ class ExecutionService:
 
         executed = False
         messages = [sync_message] if sync_message else []
+        signal_reason = signal_data.get("reason")
 
         if signal_type in ("BUYCLOSE", "SELLCLOSE"):
+            if signal_reason:
+                messages.append(signal_reason)
             expected_side = "LONG" if signal_type == "BUYCLOSE" else "SHORT"
             if open_trade is not None and open_trade.side == expected_side:
                 closed, close_msg = cls._close_position(
@@ -429,6 +432,8 @@ class ExecutionService:
             else:
                 messages.append(f"{signal_type} ignored: No open {expected_side} position.")
         elif signal_type in ("BUY", "SELL"):
+            if signal_reason:
+                messages.append(signal_reason)
             target_side = "LONG" if signal_type == "BUY" else "SHORT"
 
             if open_trade is not None and open_trade.side == target_side:
@@ -496,7 +501,7 @@ class ExecutionService:
                             messages.append(open_msg)
                             executed = executed or opened
         else:
-            messages.append("No crossover signal on latest candle. Holding state.")
+            messages.append(signal_reason or "No signal on latest candle. Holding state.")
 
         message = " | ".join(m for m in messages if m)
 

@@ -881,6 +881,7 @@ class OptimizedArchitectureTests(TestCase):
         df_buy = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes, "volume": [10.0] * 65}, index=idx)
         sig_buy = StrategyService.evaluate_latest_signal(df_buy, fast_period=9, slow_period=21, vslow_period=50, open_side=None)
         self.assertEqual(sig_buy["signal"], "BUY")
+        self.assertIn("Uptrend", sig_buy["reason"])
 
         # Now open LONG and test BUYCLOSE on first Red candle touching +0.5/+1.0 std-dev
         df_close = df_buy.copy()
@@ -889,6 +890,7 @@ class OptimizedArchitectureTests(TestCase):
         df_close.iloc[-2, df_close.columns.get_loc("high")] = 135.0
         sig_close = StrategyService.evaluate_latest_signal(df_close, fast_period=9, slow_period=21, vslow_period=50, open_side="LONG")
         self.assertEqual(sig_close["signal"], "BUYCLOSE")
+        self.assertIn("LONG TP", sig_close["reason"])
 
         # Test ExecutionService BUYCLOSE closes LONG without opening SHORT
         bot = BotConfig.objects.create(name="stratbot", symbol="SOXLUSDT", mode="PAPER")

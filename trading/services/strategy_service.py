@@ -64,6 +64,8 @@ class StrategyService:
         vslow_now = float(latest["EMA_VSLOW"])
         std05_up = float(latest["EMA_STD_05_UP"])
         std05_dn = float(latest["EMA_STD_05_DN"])
+        std10_up = float(latest["EMA_STD_10_UP"])
+        std10_dn = float(latest["EMA_STD_10_DN"])
 
         l_open, l_high, l_low, l_close = float(latest["open"]), float(latest["high"]), float(latest["low"]), float(latest["close"])
         p_open, p_high, p_low, p_close = float(prev["open"]), float(prev["high"]), float(prev["low"]), float(prev["close"])
@@ -75,24 +77,40 @@ class StrategyService:
         prev_red = p_close < p_open
 
         signal = "NONE"
+        reason = f"Holding ({open_side or 'FLAT'}): Close ${l_close:,.2f} | Slow{slow_period} ${slow_now:,.2f} | VSlow{vslow_period} ${vslow_now:,.2f}"
         if open_side == "LONG":
-            # Take profit on first Red candle touching +0.5 / +1.0 std-dev, or trend break below VSlow
-            if is_red and (l_high >= std05_up or l_close < vslow_now):
+            if is_red and l_high >= std05_up:
                 signal = "BUYCLOSE"
+                band_lbl = f"+1.0σ (${std10_up:,.2f})" if l_high >= std10_up else f"+0.5σ (${std05_up:,.2f})"
+                reason = f"Condition: LONG TP — Red candle high (${l_high:,.2f}) touched VSlow {band_lbl}"
+            elif is_red and l_close < vslow_now:
+                signal = "BUYCLOSE"
+                reason = f"Condition: LONG Exit — Red candle closed (${l_close:,.2f}) below VSlow{vslow_period} (${vslow_now:,.2f})"
         elif open_side == "SHORT":
-            # Take profit on first Green candle touching -0.5 / -1.0 std-dev, or trend break above VSlow
-            if is_green and (l_low <= std05_dn or l_close > vslow_now):
+            if is_green and l_low <= std05_dn:
                 signal = "SELLCLOSE"
+                band_lbl = f"-1.0σ (${std10_dn:,.2f})" if l_low <= std10_dn else f"-0.5σ (${std05_dn:,.2f})"
+                reason = f"Condition: SHORT TP — Green candle low (${l_low:,.2f}) touched VSlow {band_lbl}"
+            elif is_green and l_close > vslow_now:
+                signal = "SELLCLOSE"
+                reason = f"Condition: SHORT Exit — Green candle closed (${l_close:,.2f}) above VSlow{vslow_period} (${vslow_now:,.2f})"
         else:
-            # Uptrend above VSlow EMA: Red -> Green reversal touching Slow EMA (21)
             if l_close > vslow_now and prev_red and is_green and (p_low <= p_slow or l_low <= slow_now) and l_close > slow_now:
                 signal = "BUY"
-            # Downtrend below VSlow EMA: Green -> Red reversal touching Slow EMA (21)
+                reason = (
+                    f"Condition: Uptrend (Close ${l_close:,.2f} > VSlow{vslow_period} ${vslow_now:,.2f}) "
+                    f"+ Red->Green reversal touching Slow{slow_period} (${slow_now:,.2f})"
+                )
             elif l_close < vslow_now and prev_green and is_red and (p_high >= p_slow or l_high >= slow_now) and l_close < slow_now:
                 signal = "SELL"
+                reason = (
+                    f"Condition: Downtrend (Close ${l_close:,.2f} < VSlow{vslow_period} ${vslow_now:,.2f}) "
+                    f"+ Green->Red reversal touching Slow{slow_period} (${slow_now:,.2f})"
+                )
 
         return {
             "signal": signal,
+            "reason": reason,
             "timestamp": latest.name,
             "price": l_close,
             "fast_ema": fast_now,
