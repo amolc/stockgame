@@ -154,6 +154,17 @@ class ExecutionService:
         )
 
     @staticmethod
+    def _strategy_label(bot_config: BotConfig) -> str:
+        strat = getattr(bot_config, "strategy_type", "ema") or "ema"
+        if strat == "stddev":
+            return "StdDev"
+        if strat == "vwap":
+            return "VWAP"
+        if strat == "vwap_both":
+            return "VWAP L+S"
+        return f"EMA {bot_config.fast_ema_period}>{bot_config.slow_ema_period}"
+
+    @staticmethod
     def _open_position(
         bot_config: BotConfig,
         binance: Optional[BinanceService],
@@ -163,6 +174,7 @@ class ExecutionService:
         spend: Decimal,
         candle_time,
         mirror: bool = False,
+        reason: str = "",
     ) -> tuple[bool, str]:
         is_live = bot_config.mode == "LIVE"
         order_side = Client.SIDE_BUY if side == "LONG" else Client.SIDE_SELL
@@ -216,6 +228,10 @@ class ExecutionService:
             mode_tag = f"Paper | Demo #{demo_order_id}"
         else:
             mode_tag = "Paper"
+        strat_lbl = ExecutionService._strategy_label(bot_config)
+        note_text = f"Auto {side} BUY ({mode_tag}) [{strat_lbl}]"
+        if reason:
+            note_text = f"{note_text} | {reason}"
         with transaction.atomic():
             Trade.objects.create(
                 bot_config=bot_config,
@@ -226,10 +242,7 @@ class ExecutionService:
                 entry_price=price,
                 quantity=quantity,
                 cost=spend,
-                notes=(
-                    f"Auto {side} BUY ({mode_tag}) EMA "
-                    f"{bot_config.fast_ema_period}>{bot_config.slow_ema_period}"
-                ),
+                notes=note_text,
             )
             bot_config.current_cash -= spend
             bot_config.save(update_fields=['current_cash', 'updated_at'])
@@ -317,6 +330,8 @@ class ExecutionService:
         else:
             mode_tag = "Paper"
 
+        strat_lbl = ExecutionService._strategy_label(bot_config)
+        outcome_tag = "WIN" if pnl > 0 else "STOPLOSS"
         with transaction.atomic():
             open_trade.status = 'CLOSED'
             open_trade.exit_time = candle_time
@@ -325,7 +340,7 @@ class ExecutionService:
             open_trade.pnl = pnl
             open_trade.pnl_pct = pnl_pct
             open_trade.is_win = pnl > 0
-            open_trade.notes += f" | Auto {open_trade.side} CLOSE ({mode_tag} @ ${exit_price:,.2f})"
+            open_trade.notes += f" | [{outcome_tag} | ${pnl:+,.2f}] Auto {open_trade.side} CLOSE ({mode_tag} @ ${exit_price:,.2f}) [{strat_lbl}]"
             open_trade.save()
 
             bot_config.current_cash += net_revenue
@@ -471,7 +486,7 @@ class ExecutionService:
                         else:
                             opened, open_msg = cls._open_position(
                                 bot_config, binance, target_side, price, raw_qty, spend, candle_time,
-                                mirror=mirror,
+                                mirror=mirror, reason=signal_reason or "",
                             )
                             messages.append(open_msg)
                             executed = executed or opened
@@ -496,14 +511,16 @@ class ExecutionService:
                             raw_qty = investable / price
                             opened, open_msg = cls._open_position(
                                 bot_config, binance, target_side, price, raw_qty, spend, candle_time,
-                                mirror=mirror,
+                                mirror=mirror, reason=signal_reason or "",
                             )
                             messages.append(open_msg)
                             executed = executed or opened
         else:
             messages.append(signal_reason or "No signal on latest candle. Holding state.")
 
-        message = " | ".join(m for m in messages if m)
+        strat_lbl = cls._strategy_label(bot_config)
+        raw_msg = " | ".join(m for m in messages if m)
+        message = f"[{strat_lbl}] {raw_msg}" if raw_msg else f"[{strat_lbl}]"
 
         # Record into SignalLog
         SignalLog.objects.create(

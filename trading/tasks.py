@@ -68,6 +68,7 @@ def run_trading_cycle_for_bot(
             use_slope=bool(params.get('use_slope', True)),
             open_side=open_trade.side if open_trade else None,
             open_notes=open_trade.notes if open_trade else "",
+            open_entry_time=open_trade.entry_time if open_trade else None,
         )
     else:
         signal_data = StrategyService.evaluate_latest_signal(

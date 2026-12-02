@@ -7,6 +7,7 @@ urlpatterns = [
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
     path('', views.dashboard_view, name='dashboard'),
+    path('strategy/<str:strategy_slug>/', views.strategy_detail_view, name='strategy_detail'),
     path('accounts/', views.accounts_view, name='accounts'),
     path('accounts/<int:account_id>/', views.account_detail_view, name='account_detail'),
     path('binance-setup/', views.binance_setup_view, name='binance_setup'),

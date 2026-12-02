@@ -295,6 +295,8 @@ class VwapStrategyService:
                     cum_pnl += net_pnl
                     peak_pnl = max(peak_pnl, cum_pnl)
                     max_dd = max(max_dd, peak_pnl - cum_pnl)
+                    outcome_tag = "WIN" if net_pnl > 0 else "STOPLOSS"
+                    tagged_exit = f"[{outcome_tag} | ${net_pnl:+,.2f}] {exit_reason}"
                     trades.append({
                         "id": open_pos["id"],
                         "account_name": "Backtest",
@@ -309,7 +311,7 @@ class VwapStrategyService:
                         "is_win": net_pnl > 0,
                         "entry_time": open_pos["entry_time"],
                         "exit_time": ts.isoformat(),
-                        "notes": f"{open_pos['notes']} | {exit_reason}",
+                        "notes": f"{open_pos['notes']} | {tagged_exit}",
                     })
                     signals.append({
                         "account_name": "Backtest",
@@ -318,7 +320,7 @@ class VwapStrategyService:
                         "signal": exit_sig,
                         "price": close_p,
                         "executed": True,
-                        "message": exit_reason,
+                        "message": tagged_exit,
                     })
                     open_pos = None
 

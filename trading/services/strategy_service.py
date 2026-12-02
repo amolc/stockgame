@@ -354,6 +354,8 @@ class StrategyService:
                 cum_pnl += net_pnl
                 peak_pnl = max(peak_pnl, cum_pnl)
                 max_dd = max(max_dd, peak_pnl - cum_pnl)
+                outcome_tag = "WIN" if net_pnl > 0 else "STOPLOSS"
+                tagged_exit = f"[{outcome_tag} | ${net_pnl:+,.2f}] {reason}"
                 trades.append({
                     "id": open_pos["id"],
                     "account_name": "Backtest",
@@ -369,7 +371,7 @@ class StrategyService:
                     "pnl": round(net_pnl, 4),
                     "pnl_pct": round(pnl_pct, 2),
                     "is_win": net_pnl > 0,
-                    "notes": f"{open_pos['notes']} | {reason}",
+                    "notes": f"{open_pos['notes']} | {tagged_exit}",
                 })
                 open_pos = None
                 signals.append({
@@ -381,7 +383,7 @@ class StrategyService:
                     "fast_ema": fast_now,
                     "slow_ema": slow_now,
                     "executed": True,
-                    "message": reason,
+                    "message": tagged_exit,
                 })
 
         if open_pos is not None:

@@ -166,6 +166,40 @@ def dashboard_view(request):
 
 
 @_superadmin_required(api=False)
+def strategy_detail_view(request, strategy_slug: str):
+    """Dedicated Strategy Detail & Live WebSocket Analysis Lab (separate from account trades)."""
+    slug = str(strategy_slug).strip().lower()
+    if slug not in {'ema', 'vwap', 'vwap_both', 'stddev'}:
+        slug = 'ema'
+
+    selected_bot = None
+    raw_bot_id = request.GET.get('bot_id')
+    if raw_bot_id:
+        try:
+            selected_bot = BotConfig.objects.filter(id=int(raw_bot_id)).first()
+        except (ValueError, TypeError):
+            selected_bot = None
+
+    symbol = str(request.GET.get('symbol') or (selected_bot.symbol if selected_bot else 'BTCUSDT')).strip().upper()
+    interval = str(request.GET.get('interval') or (selected_bot.interval if selected_bot else '5m')).strip()
+    if interval not in {k for k, _ in BotConfig.INTERVAL_CHOICES}:
+        interval = '5m'
+
+    params = (selected_bot.strategy_params if selected_bot and isinstance(selected_bot.strategy_params, dict) else {})
+    context = {
+        'strategy_slug': 'vwap' if slug == 'vwap_both' else slug,
+        'initial_vwap_both': (slug == 'vwap_both') or (selected_bot and selected_bot.strategy_type == 'vwap_both'),
+        'symbol': symbol,
+        'interval': interval,
+        'selected_bot': selected_bot,
+        'params': params,
+        'interval_choices': BotConfig.INTERVAL_CHOICES,
+        'default_symbols': DEFAULT_BOT_SYMBOLS,
+    }
+    return render(request, 'trading/strategy_detail.html', context)
+
+
+@_superadmin_required(api=False)
 def accounts_view(request):
     """Dedicated Super Admin page listing all TradingAccounts plus all-account Trades & Signal Stream."""
     accounts = list(TradingAccount.objects.all().order_by('id'))
@@ -182,8 +216,8 @@ def accounts_view(request):
     context = {
         'accounts': accounts,
         'account_rows': account_rows,
-        'trades': list(trade_qs[:30]),
-        'signals': list(signal_qs[:20]),
+        'trades': list(trade_qs[:500]),
+        'signals': list(signal_qs[:500]),
         'total_trades_count': trade_qs.count(),
         'total_signals_count': signal_qs.count(),
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
@@ -204,8 +238,8 @@ def account_detail_view(request, account_id: int):
     context = {
         'account': account,
         'bots': bots,
-        'trades': list(trade_qs[:30]),
-        'signals': list(signal_qs[:20]),
+        'trades': list(trade_qs[:500]),
+        'signals': list(signal_qs[:500]),
         'total_trades_count': trade_qs.count(),
         'total_signals_count': signal_qs.count(),
         'active_bots_count': active_count,
@@ -404,57 +438,147 @@ def api_status_view(request):
                 interval=primary_bot.interval,
                 lookback=primary_bot.lookback,
             )
-            df = StrategyService.calculate_emas(
-                raw_df,
-                fast_period=primary_bot.fast_ema_period,
-                slow_period=primary_bot.slow_ema_period,
-                vslow_period=primary_bot.vslow_ema_period,
-            ).tail(120)
-            rsi_sr = StrategyService.calculate_rsi_sr(raw_df, tail_n=len(df))
-            fast_col = f"EMA_{primary_bot.fast_ema_period}"
-            slow_col = f"EMA_{primary_bot.slow_ema_period}"
-
+            strat = getattr(primary_bot, 'strategy_type', 'ema') or 'ema'
+            s_params = getattr(primary_bot, 'strategy_params', None) or {}
             recent_for_markers = Trade.objects.filter(
                 bot_config=primary_bot,
                 symbol=primary_bot.symbol,
             ).order_by('-entry_time')[:20]
+            markers = [
+                {
+                    'id': tr.id,
+                    'side': tr.side,
+                    'entry_time': tr.entry_time.isoformat(),
+                    'entry_price': float(tr.entry_price),
+                    'exit_time': tr.exit_time.isoformat() if tr.exit_time else None,
+                    'exit_price': float(tr.exit_price) if tr.exit_price is not None else None,
+                }
+                for tr in recent_for_markers
+            ]
 
-            chart_data = {
-                'bot_id': primary_bot.id,
-                'account_name': primary_bot.account.name if primary_bot.account_id else "Default",
-                'market': primary_binance.market,
-                'symbol': primary_bot.symbol,
-                'interval': primary_bot.interval,
-                'fast_period': primary_bot.fast_ema_period,
-                'slow_period': primary_bot.slow_ema_period,
-                'vslow_period': primary_bot.vslow_ema_period,
-                'timestamps': [ts.isoformat() for ts in df.index],
-                'unix_times': [int(ts.timestamp()) for ts in df.index],
-                'open': [float(v) for v in df['open']],
-                'high': [float(v) for v in df['high']],
-                'low': [float(v) for v in df['low']],
-                'close': [float(v) for v in df['close']],
-                'fast_ema': [float(v) for v in df[fast_col]],
-                'slow_ema': [float(v) for v in df[slow_col]],
-                'vslow_ema': [float(v) for v in df['EMA_VSLOW']],
-                'fast_std': {
-                    'u05': [float(v) for v in df['EMA_STD_05_UP']],
-                    'l05': [float(v) for v in df['EMA_STD_05_DN']],
-                    'u10': [float(v) for v in df['EMA_STD_10_UP']],
-                    'l10': [float(v) for v in df['EMA_STD_10_DN']],
-                },
-                'rsi_sr': rsi_sr,
-                'trade_markers': [
-                    {
-                        'id': tr.id,
-                        'entry_time': tr.entry_time.isoformat(),
-                        'entry_price': float(tr.entry_price),
-                        'exit_time': tr.exit_time.isoformat() if tr.exit_time else None,
-                        'exit_price': float(tr.exit_price) if tr.exit_price is not None else None,
-                    }
-                    for tr in recent_for_markers
-                ],
-            }
+            if strat == 'stddev' and len(raw_df) >= 20:
+                from trading.services.std_dev_strategy_service import StdDevStrategyService
+                df = StdDevStrategyService.prepare_dataframe(
+                    raw_df,
+                    deviation_factor=float(s_params.get('deviation_factor', 0.7)),
+                    chunk_size=int(s_params.get('chunk_size', 500)),
+                    rolling=bool(s_params.get('rolling', True)),
+                    min_degree=float(s_params.get('min_degree', 20.0)),
+                    use_slope=bool(s_params.get('use_slope', True)),
+                ).tail(120)
+                chart_data = {
+                    'bot_id': primary_bot.id,
+                    'strategy': 'stddev',
+                    'account_name': primary_bot.account.name if primary_bot.account_id else "Default",
+                    'market': primary_binance.market,
+                    'symbol': primary_bot.symbol,
+                    'interval': primary_bot.interval,
+                    'fast_period': int(s_params.get('chunk_size', 500)),
+                    'slow_period': int(s_params.get('chunk_size', 500)),
+                    'vslow_period': int(s_params.get('chunk_size', 500)),
+                    'deviation_factor': float(s_params.get('deviation_factor', 0.7)),
+                    'timestamps': [ts.isoformat() for ts in df.index],
+                    'unix_times': [int(ts.timestamp()) for ts in df.index],
+                    'open': [float(v) for v in df['open']],
+                    'high': [float(v) for v in df['high']],
+                    'low': [float(v) for v in df['low']],
+                    'close': [float(v) for v in df['close']],
+                    'fast_ema': [float(v) for v in df['middle']],
+                    'slow_ema': [float(v) for v in df['upper']],
+                    'vslow_ema': [float(v) for v in df['lower']],
+                    'fast_std': {
+                        'u05': [float(v) for v in df['upper']],
+                        'l05': [float(v) for v in df['lower']],
+                        'u10': [float(v) for v in df['uppertwo']],
+                        'l10': [float(v) for v in df['lowertwo']],
+                    },
+                    'stddev_bands': {
+                        'middle': [float(v) for v in df['middle']],
+                        'upper': [float(v) for v in df['upper']],
+                        'lower': [float(v) for v in df['lower']],
+                        'uppertwo': [float(v) for v in df['uppertwo']],
+                        'lowertwo': [float(v) for v in df['lowertwo']],
+                        'upperthree': [float(v) for v in df['upperthree']],
+                        'lowerthree': [float(v) for v in df['lowerthree']],
+                        'vwap': [float(v) for v in df['vwap']],
+                        'slope': str(df['slope'].iloc[-1]) if len(df) > 0 else 'positive',
+                        'degree': round(float(df['degree'].iloc[-1]), 1) if len(df) > 0 else 0.0,
+                    },
+                    'stddev_diff': [float(c - m) for c, m in zip(df['close'], df['middle'])],
+                    'trade_markers': markers,
+                }
+            elif strat in ('vwap', 'vwap_both') and len(raw_df) >= 31:
+                from trading.services.vwap_strategy_service import VwapStrategyService
+                vwap_win = int(s_params.get('vwap_window', 21))
+                df = VwapStrategyService.prepare_dataframe(
+                    raw_df,
+                    vwap_window=vwap_win,
+                    deviation_factor=float(s_params.get('deviation_factor', 0.3)),
+                ).tail(120)
+                chart_data = {
+                    'bot_id': primary_bot.id,
+                    'strategy': 'vwap',
+                    'account_name': primary_bot.account.name if primary_bot.account_id else "Default",
+                    'market': primary_binance.market,
+                    'symbol': primary_bot.symbol,
+                    'interval': primary_bot.interval,
+                    'fast_period': vwap_win,
+                    'slow_period': vwap_win,
+                    'vslow_period': vwap_win,
+                    'timestamps': [ts.isoformat() for ts in df.index],
+                    'unix_times': [int(ts.timestamp()) for ts in df.index],
+                    'open': [float(v) for v in df['open']],
+                    'high': [float(v) for v in df['high']],
+                    'low': [float(v) for v in df['low']],
+                    'close': [float(v) for v in df['close']],
+                    'fast_ema': [float(v) if not pd.isna(v) else float(c) for v, c in zip(df['vwap'], df['close'])],
+                    'slow_ema': [float(v) for v in df['middle']],
+                    'vslow_ema': [float(v) for v in df['lower']],
+                    'vwap_upper': [float(v) for v in df['upper']],
+                    'vwap_spread': [float(v) if not pd.isna(v) else 0.0 for v in df['spread']],
+                    'vwap_smooth_spread': [float(v) if not pd.isna(v) else 0.0 for v in df['smooth_spread']],
+                    'vwap_cmin': [float(v) if not pd.isna(v) else None for v in df['cmin']],
+                    'vwap_cmax': [float(v) if not pd.isna(v) else None for v in df['cmax']],
+                    'trade_markers': markers,
+                }
+            else:
+                df = StrategyService.calculate_emas(
+                    raw_df,
+                    fast_period=primary_bot.fast_ema_period,
+                    slow_period=primary_bot.slow_ema_period,
+                    vslow_period=primary_bot.vslow_ema_period,
+                ).tail(120)
+                rsi_sr = StrategyService.calculate_rsi_sr(raw_df, tail_n=len(df))
+                fast_col = f"EMA_{primary_bot.fast_ema_period}"
+                slow_col = f"EMA_{primary_bot.slow_ema_period}"
+
+                chart_data = {
+                    'bot_id': primary_bot.id,
+                    'account_name': primary_bot.account.name if primary_bot.account_id else "Default",
+                    'market': primary_binance.market,
+                    'symbol': primary_bot.symbol,
+                    'interval': primary_bot.interval,
+                    'fast_period': primary_bot.fast_ema_period,
+                    'slow_period': primary_bot.slow_ema_period,
+                    'vslow_period': primary_bot.vslow_ema_period,
+                    'timestamps': [ts.isoformat() for ts in df.index],
+                    'unix_times': [int(ts.timestamp()) for ts in df.index],
+                    'open': [float(v) for v in df['open']],
+                    'high': [float(v) for v in df['high']],
+                    'low': [float(v) for v in df['low']],
+                    'close': [float(v) for v in df['close']],
+                    'fast_ema': [float(v) for v in df[fast_col]],
+                    'slow_ema': [float(v) for v in df[slow_col]],
+                    'vslow_ema': [float(v) for v in df['EMA_VSLOW']],
+                    'fast_std': {
+                        'u05': [float(v) for v in df['EMA_STD_05_UP']],
+                        'l05': [float(v) for v in df['EMA_STD_05_DN']],
+                        'u10': [float(v) for v in df['EMA_STD_10_UP']],
+                        'l10': [float(v) for v in df['EMA_STD_10_DN']],
+                    },
+                    'rsi_sr': rsi_sr,
+                    'trade_markers': markers,
+                }
         except Exception as exc:
             market_errors.append(f"Chart ({primary_bot.symbol}): {exc}")
 
@@ -482,7 +606,7 @@ def api_status_view(request):
             'is_win': t.is_win,
             'notes': t.notes,
         }
-        for t in trade_qs[:30]
+        for t in trade_qs[:500]
     ]
 
     recent_signals = [
@@ -498,7 +622,7 @@ def api_status_view(request):
             'executed': s.executed,
             'message': s.message,
         }
-        for s in signal_qs[:20]
+        for s in signal_qs[:500]
     ]
 
     # Deduplicate market error summary while preserving order

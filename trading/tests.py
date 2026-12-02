@@ -284,7 +284,9 @@ class DashboardViewsTests(TestCase):
     def test_dashboard_renders(self):
         resp = self.client.get(reverse("trading:dashboard"))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Backtest Trade Log")
+        self.assertContains(resp, "EMA Pullback")
+        self.assertContains(resp, "VWAP Spread")
+        self.assertContains(resp, "StdDev Regression")
 
     def test_update_and_toggle_bot_endpoints(self):
         url = reverse("trading:update_bot", args=[self.bot.id])
@@ -398,7 +400,11 @@ class BotTasksAndCountTests(TestCase):
         client.force_login(admin)
         dash_resp = client.get(reverse("trading:dashboard"))
         self.assertEqual(dash_resp.status_code, 200)
-        self.assertContains(dash_resp, "1. BUY (Open LONG)")
+        self.assertContains(dash_resp, "EMA Pullback")
+
+        strat_resp = client.get(reverse("trading:strategy_detail", args=["ema"]))
+        self.assertEqual(strat_resp.status_code, 200)
+        self.assertContains(strat_resp, "1. BUY (Open LONG)")
 
         status_resp = client.get(reverse("trading:api_status") + "?chart=0")
         self.assertEqual(status_resp.status_code, 200)
@@ -738,10 +744,10 @@ class AccountsPageTests(TestCase):
         admin = User.objects.create_superuser("superadmin_chart", "chart@test.local", "pass1234")
         self.client.force_login(admin)
 
-        dash_resp = self.client.get(reverse("trading:dashboard") + f"?account={acct.id}&bot_id={b2.id}")
+        dash_resp = self.client.get(reverse("trading:strategy_detail", args=["ema"]) + f"?bot_id={b2.id}")
         self.assertEqual(dash_resp.status_code, 200)
         self.assertNotContains(dash_resp, "btc-only")
-        self.assertContains(dash_resp, "9 / 21")
+        self.assertContains(dash_resp, "TSLAUSDT")
 
         api_resp = self.client.get(reverse("trading:api_status") + f"?account={acct.id}&bot_id={b2.id}&scope=bot")
         self.assertEqual(api_resp.status_code, 200)

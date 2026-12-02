@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StockGame - Strategy Lab</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <style>
+        body { background-color: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .glass-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; }
+        .form-input { background: #0d1117; border: 1px solid #30363d; color: #f0f6fc; border-radius: 6px; padding: 6px 10px; font-size: 12px; width: 100%; }
+        .form-input:focus { outline: none; border-color: #06b6d4; }
+    </style>
+</head>
+<body class="p-6 md:p-10">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+
+    <!-- Header -->
+    <header class="flex flex-col lg:flex-row justify-between items-start lg:items-center pb-5 border-b border-gray-800 gap-4">
+        <div>
+            <div class="flex items-center gap-3">
+                <a href="/" class="px-2.5 py-1 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700">
+                    <i class="fa-solid fa-arrow-left mr-1"></i> Strategies
+                </a>
+                <h1 class="text-2xl font-bold text-white flex items-center gap-2">
+                    {% if strategy_slug == 'ema' %}
+                    <i class="fa-solid fa-wave-square text-cyan-400"></i> EMA Pullback &amp; Trailing SL
+                    {% elif strategy_slug == 'vwap' %}
+                    <i class="fa-solid fa-chart-area text-purple-400"></i> VWAP Spread (Coco)
+                    {% else %}
+                    <i class="fa-solid fa-ruler-combined text-amber-400"></i> StdDev Regression Channel
+                    {% endif %}
+                </h1>
+            </div>
+            <p class="text-xs text-gray-400 mt-1.5">
+                Independent Strategy Analysis &amp; Live WebSocket Chart • Separate from Account Trades
+            </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+            <label class="px-3 py-1.5 text-xs rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 font-mono cursor-pointer">
+                <input type="checkbox" id="live-1s-toggle" checked class="accent-emerald-400 cursor-pointer">
+                <span>Auto 1s Signals</span>
+            </label>
+            <span id="ws-live-badge" class="px-3 py-1.5 text-xs rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 font-mono">
+                <span id="ws-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span id="ws-status-text">WS Connecting...</span>
+            </span>
+            <span id="ws-live-price" class="px-3 py-1.5 text-xs rounded-lg bg-gray-800/90 text-cyan-300 border border-gray-700 font-mono font-bold">--</span>
+            <a href="/accounts/" class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center gap-1.5">
+                <i class="fa-solid fa-users-gear"></i> Accounts
+            </a>
+        </div>
+    </header>
+
+    <div id="status-banner" class="hidden mt-4 p-3 rounded-lg border text-xs font-mono"></div>
+
+    <!-- 4 Strategy Condition Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mt-6">
+        <div class="glass-card p-4 border-emerald-500/30 bg-emerald-950/15">
+            <div class="text-xs font-bold text-emerald-400 mb-1.5">1. BUY (Open LONG)</div>
+            <ul id="card-buy-list" class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                {% if strategy_slug == 'ema' %}
+                <li>• Close &gt; VSlow EMA (uptrend)</li>
+                <li>• Prev Red → Latest Green</li>
+                <li>• Touches Slow EMA &amp; closes above</li>
+                {% elif strategy_slug == 'vwap' %}
+                <li>• cmin &lt; 0 on Gaussian spread (σ=4)</li>
+                <li>• Close &lt; Lower regression band (-0.3σ)</li>
+                {% else %}
+                <li>• Slope ≥ +20° (positive trend)</li>
+                <li>• Green bar crossing above +1σ</li>
+                {% endif %}
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-teal-500/30 bg-teal-950/15">
+            <div class="text-xs font-bold text-teal-300 mb-1.5">2. BUYCLOSE (Close LONG)</div>
+            <ul id="card-buyclose-list" class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                {% if strategy_slug == 'ema' %}
+                <li>• Trailing SL: Latest candle is Red</li>
+                <li>• Close &lt; 2nd-last Green candle close</li>
+                {% elif strategy_slug == 'vwap' %}
+                <li>• Take Profit: Close &gt; Entry + TP%</li>
+                <li>• OR Stop Loss: Close &lt; Entry - SL%</li>
+                {% else %}
+                <li>• Trailing TP after +2σ (1σ trail)</li>
+                <li>• OR Stop Loss: Close ≤ -1σ (Lower)</li>
+                {% endif %}
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-rose-500/30 bg-rose-950/15">
+            <div class="text-xs font-bold text-rose-400 mb-1.5">3. SELL (Open SHORT)</div>
+            <ul id="card-sell-list" class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                {% if strategy_slug == 'ema' %}
+                <li>• Close &lt; VSlow EMA (downtrend)</li>
+                <li>• Prev Green → Latest Red</li>
+                <li>• Touches Slow EMA &amp; closes below</li>
+                {% elif strategy_slug == 'vwap' %}
+                <li>• L+S mode: cmax &gt; 0 &amp; Close &gt; Upper</li>
+                {% else %}
+                <li>• Slope ≤ -20° (negative trend)</li>
+                <li>• Red bar crossing below -1σ</li>
+                {% endif %}
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-amber-500/30 bg-amber-950/15">
+            <div class="text-xs font-bold text-amber-300 mb-1.5">4. SELLCLOSE (Close SHORT)</div>
+            <ul id="card-sellclose-list" class="text-[11px] text-gray-300 space-y-0.5 font-mono">
+                {% if strategy_slug == 'ema' %}
+                <li>• Trailing SL: Latest candle is Green</li>
+                <li>• Close &gt; 2nd-last Red candle close</li>
+                {% elif strategy_slug == 'vwap' %}
+                <li>• Take Profit: Close &lt; Entry - TP%</li>
+                <li>• OR Stop Loss: Close &gt; Entry + SL%</li>
+                {% else %}
+                <li>• Trailing TP after -2σ (1σ trail)</li>
+                <li>• OR Stop Loss: Close ≥ +1σ (Upper)</li>
+                {% endif %}
+            </ul>
+        </div>
+    </div>
+
+    <!-- Configuration Bar -->
+    <div class="glass-card p-4 mt-4">
+        <form onsubmit="runAnalysis(event)" class="flex flex-wrap items-end gap-4">
+            <div class="flex flex-col gap-1 pr-3 border-r border-gray-800">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">1. Instrument &amp; Time</span>
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Symbol</label>
+                        <input type="text" id="bt-symbol" list="symbol-list" value="{{ symbol }}" class="form-input font-mono uppercase !w-28">
+                        <datalist id="symbol-list">
+                            {% for sym in default_symbols %}
+                            <option value="{{ sym }}">
+                            {% endfor %}
+                        </datalist>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Interval</label>
+                        <select id="bt-interval" class="form-input !w-20">
+                            {% for val, label in interval_choices %}
+                            {% if interval == val %}
+                            <option value="{{ val }}" selected>{{ val }}</option>
+                            {% else %}
+                            <option value="{{ val }}">{{ val }}</option>
+                            {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-1 pr-3 border-r border-gray-800">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-amber-400">2. Qty &amp; Fees</span>
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Qty</label>
+                        <input type="number" id="bt-qty" min="0.0001" step="any" value="{% if selected_bot and selected_bot.order_qty %}{{ selected_bot.order_qty }}{% else %}1{% endif %}" class="form-input font-mono !w-24">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Fee (%)</label>
+                        <input type="number" id="bt-fee" min="0" step="0.01" value="0.05" class="form-input font-mono !w-20">
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-purple-400">3. Strategy Parameters</span>
+                {% if strategy_slug == 'ema' %}
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Fast EMA</label>
+                        <input type="number" id="bt-fast" min="2" max="200" value="{% if selected_bot %}{{ selected_bot.fast_ema_period }}{% else %}9{% endif %}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Slow EMA</label>
+                        <input type="number" id="bt-slow" min="3" max="400" value="{% if selected_bot %}{{ selected_bot.slow_ema_period }}{% else %}21{% endif %}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">VSlow EMA</label>
+                        <input type="number" id="bt-vslow" min="2" max="500" value="{% if selected_bot %}{{ selected_bot.vslow_ema_period }}{% else %}50{% endif %}" class="form-input font-mono !w-20">
+                    </div>
+                </div>
+                {% elif strategy_slug == 'vwap' %}
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Mode</label>
+                        <select id="bt-vwap-mode" class="form-input !w-28">
+                            {% if initial_vwap_both %}
+                            <option value="vwap">Long Only</option>
+                            <option value="vwap_both" selected>Long + Short</option>
+                            {% else %}
+                            <option value="vwap" selected>Long Only</option>
+                            <option value="vwap_both">Long + Short</option>
+                            {% endif %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">VWAP Win</label>
+                        <input type="number" id="bt-vwap-win" min="2" max="200" value="{{ params.vwap_window|default:21 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Dev Factor</label>
+                        <input type="number" id="bt-vwap-dev" min="0.05" step="0.05" value="{{ params.deviation_factor|default:0.30 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">TP (%)</label>
+                        <input type="number" id="bt-vwap-tp" min="0.1" step="0.1" value="{{ params.tp_pct|default:1.0 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">SL (%)</label>
+                        <input type="number" id="bt-vwap-sl" min="0.1" step="0.1" value="{{ params.sl_pct|default:0.3 }}" class="form-input font-mono !w-20">
+                    </div>
+                </div>
+                {% else %}
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Mode</label>
+                        <select id="bt-stddev-mode" class="form-input !w-24">
+                            {% if params.rolling == False %}
+                            <option value="rolling">Rolling</option>
+                            <option value="static" selected>Static</option>
+                            {% else %}
+                            <option value="rolling" selected>Rolling</option>
+                            <option value="static">Static</option>
+                            {% endif %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Chunk Size</label>
+                        <input type="number" id="bt-stddev-chunk" min="20" max="5000" value="{{ params.chunk_size|default:500 }}" class="form-input font-mono !w-24">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Dev Factor</label>
+                        <input type="number" id="bt-stddev-dev" min="0.1" step="0.05" value="{{ params.deviation_factor|default:0.70 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Min Deg</label>
+                        <input type="number" id="bt-stddev-deg" min="0" step="1" value="{{ params.min_degree|default:20 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer pb-1.5 pl-1">
+                        <input type="checkbox" id="bt-stddev-useslope" {% if params.use_slope != False %}checked{% endif %} class="accent-cyan-500">
+                        <span>Use Slope</span>
+                    </label>
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="flex items-end gap-2 ml-auto">
+                <button type="submit" id="bt-run-btn" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5">
+                    <i class="fa-solid fa-bolt"></i> Load Live &amp; Signals
+                </button>
+            </div>
+        </form>
+        <div id="summary-bar" class="hidden flex flex-wrap items-center gap-5 mt-3 pt-3 border-t border-gray-800 text-xs font-mono"></div>
+    </div>
+
+    <!-- Live Chart & Subplot -->
+    <div class="glass-card p-5 mt-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 id="chart-title" class="text-base font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-chart-line text-cyan-400"></i> Loading live chart...
+            </h2>
+            <div class="flex items-center gap-3">
+                <span id="chart-legend" class="text-xs font-mono text-gray-300"></span>
+                <button type="button" onclick="if (mainChart) mainChart.timeScale().fitContent();" class="px-2.5 py-1 text-[11px] rounded bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-gray-700">
+                    Fit All Trades
+                </button>
+            </div>
+        </div>
+        <div id="main-chart" class="w-full h-[450px] rounded-lg overflow-hidden border border-gray-800"></div>
+        <div id="sub-chart" class="w-full h-[180px] mt-2 rounded-lg overflow-hidden border border-gray-800"></div>
+        <div id="indicator-strip" class="hidden flex flex-wrap items-center gap-3 px-3 py-1.5 mt-2 rounded-lg bg-[#0d1117] border border-gray-800 text-[11px] font-mono text-gray-300"></div>
+    </div>
+
+    <!-- Strategy Simulated Trade Log & Signal Stream -->
+    <div id="trades-signals-section" class="grid grid-cols-1 gap-6 mt-6">
+        <div class="glass-card p-5">
+            <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
+                <span><i class="fa-solid fa-receipt text-amber-400 mr-2"></i> Strategy Trade Log <span id="bt-trades-instrument" class="text-xs font-mono text-cyan-300 ml-2"></span></span>
+                <span id="trades-count-label" class="text-xs text-gray-400">0 total</span>
+            </h2>
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
+                <table class="w-full text-xs text-left">
+                    <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                        <tr>
+                            <th class="py-2 pr-3">ID</th>
+                            <th class="py-2 pr-3">Pair</th>
+                            <th class="py-2 pr-3">Entry</th>
+                            <th class="py-2 pr-3">Entry Time (IST)</th>
+                            <th class="py-2 pr-3">Qty</th>
+                            <th class="py-2 pr-3">Exit</th>
+                            <th class="py-2 pr-3">Exit Time (IST)</th>
+                            <th class="py-2 pr-3">PnL</th>
+                            <th class="py-2 pr-3">Status</th>
+                            <th class="py-2">Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody id="trades-tbody" class="divide-y divide-gray-800 font-mono">
+                        <tr><td colspan="10" class="py-4 text-center text-gray-500">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="glass-card p-5">
+            <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
+                <span><i class="fa-solid fa-satellite-dish text-cyan-400 mr-2"></i> Strategy Signal Stream <span id="bt-signals-instrument" class="text-xs font-mono text-cyan-300 ml-2"></span></span>
+                <span id="signals-count-label" class="text-xs text-gray-400">0 total</span>
+            </h2>
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
+                <table class="w-full text-xs text-left">
+                    <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                        <tr>
+                            <th class="py-2 pr-3">Time (IST)</th>
+                            <th class="py-2 pr-3">Symbol</th>
+                            <th class="py-2 pr-3">Price</th>
+                            <th class="py-2 pr-3">Signal</th>
+                            <th class="py-2">Message</th>
+                        </tr>
+                    </thead>
+                    <tbody id="signals-tbody" class="divide-y divide-gray-800 font-mono">
+                        <tr><td colspan="5" class="py-4 text-center text-gray-500">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STRATEGY_SLUG = "{{ strategy_slug }}";
+        let mainChart = null, candleSeries = null, line1 = null, line2 = null, line3 = null;
+        let bandU1 = null, bandL1 = null, bandU2 = null, bandL2 = null, extraLines = [];
+        let subChart = null, subHist = null, subLine = null;
+        let lastCandle = null, binanceWs = null, wsKey = '';
+
+        function getCookie(name) {
+            const m = document.cookie.match(new RegExp('(^|; )' + name + '=([^;]+)'));
+            return m ? decodeURIComponent(m[2]) : '';
+        }
+        function escapeHtml(s) {
+            return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+        function fmtPrice(v) {
+            if (v === null || v === undefined || isNaN(v)) return '--';
+            const n = Number(v);
+            return '$' + n.toLocaleString(undefined, { minimumFractionDigits: n < 100 ? 4 : 2, maximumFractionDigits: n < 100 ? 4 : 2 });
+        }
+        function formatIST(iso) {
+            if (!iso) return '-';
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return iso;
+            return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+        }
+        function showBanner(msg, type = 'info') {
+            const el = document.getElementById('status-banner');
+            el.classList.remove('hidden', 'bg-emerald-950/60', 'border-emerald-500/40', 'text-emerald-300', 'bg-rose-950/60', 'border-rose-500/40', 'text-rose-300', 'bg-cyan-950/60', 'border-cyan-500/40', 'text-cyan-300');
+            if (type === 'success') el.classList.add('bg-emerald-950/60', 'border-emerald-500/40', 'text-emerald-300');
+            else if (type === 'error') el.classList.add('bg-rose-950/60', 'border-rose-500/40', 'text-rose-300');
+            else el.classList.add('bg-cyan-950/60', 'border-cyan-500/40', 'text-cyan-300');
+            el.textContent = msg;
+        }
+        function localTimeFmt(ts) {
+            const d = new Date(ts * 1000);
+            return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+        }
+
+        function initCharts() {
+            const mEl = document.getElementById('main-chart');
+            const sEl = document.getElementById('sub-chart');
+            mEl.innerHTML = '';
+            sEl.innerHTML = '';
+
+            mainChart = LightweightCharts.createChart(mEl, {
+                width: mEl.clientWidth,
+                height: 450,
+                localization: { timeFormatter: localTimeFmt },
+                layout: { background: { type: 'solid', color: '#0d1117' }, textColor: '#8b949e' },
+                grid: { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
+                rightPriceScale: { borderColor: '#30363d' },
+                timeScale: { borderColor: '#30363d', timeVisible: true, secondsVisible: false },
+            });
+            candleSeries = mainChart.addCandlestickSeries({ upColor: '#10b981', downColor: '#f43f5e', borderUpColor: '#10b981', borderDownColor: '#f43f5e', wickUpColor: '#10b981', wickDownColor: '#f43f5e' });
+            line1 = mainChart.addLineSeries({ color: '#38bdf8', lineWidth: 2, priceLineVisible: false });
+            line2 = mainChart.addLineSeries({ color: '#f59e0b', lineWidth: 2, priceLineVisible: false });
+            line3 = mainChart.addLineSeries({ color: '#ec4899', lineWidth: 2, priceLineVisible: false });
+            bandU1 = mainChart.addLineSeries({ color: '#10b981', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+            bandL1 = mainChart.addLineSeries({ color: '#ef4444', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+            bandU2 = mainChart.addLineSeries({ color: 'rgba(16,185,129,0.55)', lineWidth: 1, lineStyle: 3, priceLineVisible: false, lastValueVisible: false });
+            bandL2 = mainChart.addLineSeries({ color: 'rgba(239,68,68,0.55)', lineWidth: 1, lineStyle: 3, priceLineVisible: false, lastValueVisible: false });
+
+            subChart = LightweightCharts.createChart(sEl, {
+                width: sEl.clientWidth,
+                height: 180,
+                localization: { timeFormatter: localTimeFmt },
+                layout: { background: { type: 'solid', color: '#0d1117' }, textColor: '#8b949e' },
+                grid: { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
+                rightPriceScale: { borderColor: '#30363d' },
+                timeScale: { borderColor: '#30363d', timeVisible: true, secondsVisible: false },
+            });
+            subHist = subChart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+            subLine = subChart.addLineSeries({ color: '#a855f7', lineWidth: 2, priceLineVisible: false });
+
+            let syncing = false;
+            mainChart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (!syncing && r && subChart) { syncing = true; subChart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
+            subChart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (!syncing && r && mainChart) { syncing = true; mainChart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
+
+            window.addEventListener('resize', () => {
+                if (mainChart && mEl.clientWidth > 0) mainChart.applyOptions({ width: mEl.clientWidth });
+                if (subChart && sEl.clientWidth > 0) subChart.applyOptions({ width: sEl.clientWidth });
+            });
+        }
+
+        function connectDedicatedWs(symbol, interval) {
+            const sym = (symbol || 'BTCUSDT').toUpperCase();
+            const iv = interval || '5m';
+            const key = `${sym}:${iv}`;
+            if (key === wsKey && binanceWs && binanceWs.readyState === WebSocket.OPEN) return;
+            wsKey = key;
+            if (binanceWs) { try { binanceWs.close(); } catch (_) {} binanceWs = null; }
+
+            const dot = document.getElementById('ws-dot');
+            const txt = document.getElementById('ws-status-text');
+            txt.textContent = `WS Connecting (${sym} ${iv})...`;
+
+            const url = `wss://fstream.binance.com/ws/${sym.toLowerCase()}@kline_${iv}`;
+            binanceWs = new WebSocket(url);
+            binanceWs.onopen = () => {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                txt.textContent = `Live WS: ${sym} (${iv})`;
+            };
+            binanceWs.onmessage = (ev) => {
+                try {
+                    const msg = JSON.parse(ev.data);
+                    const k = msg.k;
+                    if (!k) return;
+                    const c = parseFloat(k.c);
+                    document.getElementById('ws-live-price').textContent = fmtPrice(c);
+                    document.getElementById('chart-legend').textContent = `Updated: ${new Date().toLocaleTimeString()} (WS)`;
+                    if (candleSeries && lastCandle) {
+                        const barTime = Math.floor(k.t / 1000);
+                        if (barTime >= lastCandle.time) {
+                            const updated = { time: barTime, open: parseFloat(k.o), high: parseFloat(k.h), low: parseFloat(k.l), close: c };
+                            candleSeries.update(updated);
+                            lastCandle = updated;
+                        }
+                    }
+                    if (k.x) {
+                        // Candle closed -> re-evaluate strategy signals automatically
+                        runAnalysis();
+                    }
+                } catch (_) {}
+            };
+            binanceWs.onclose = () => {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                txt.textContent = `WS Reconnecting (${sym})...`;
+                setTimeout(() => { if (wsKey === key) connectDedicatedWs(sym, iv); }, 3000);
+            };
+        }
+
+        let hasRenderedChart = false;
+        function renderChart(chart) {
+            if (!chart || !chart.timestamps || chart.timestamps.length === 0) return;
+            if (!mainChart) initCharts();
+            const savedRange = hasRenderedChart ? mainChart.timeScale().getVisibleLogicalRange() : null;
+            for (const s of extraLines) { try { mainChart.removeSeries(s); } catch (_) {} }
+            extraLines = [];
+
+            const times = chart.unix_times || chart.timestamps.map(t => Math.floor(Date.parse(t) / 1000));
+            const candles = [], d1 = [], d2 = [], d3 = [];
+            for (let i = 0; i < times.length; i++) {
+                if (i > 0 && times[i] <= times[i - 1]) continue;
+                candles.push({ time: times[i], open: chart.open[i], high: chart.high[i], low: chart.low[i], close: chart.close[i] });
+                if (chart.fast_ema?.[i] != null && !isNaN(chart.fast_ema[i])) d1.push({ time: times[i], value: chart.fast_ema[i] });
+                if (chart.slow_ema?.[i] != null && !isNaN(chart.slow_ema[i])) d2.push({ time: times[i], value: chart.slow_ema[i] });
+                if (chart.vslow_ema?.[i] != null && !isNaN(chart.vslow_ema[i])) d3.push({ time: times[i], value: chart.vslow_ema[i] });
+            }
+            if (candles.length > 0) lastCandle = { ...candles[candles.length - 1] };
+            candleSeries.setData(candles);
+            line1.setData(d1); line2.setData(d2); line3.setData(d3);
+
+            const mapBand = (arr) => candles.map((c, idx) => (arr && arr[idx] != null && !isNaN(arr[idx]) ? { time: c.time, value: arr[idx] } : null)).filter(Boolean);
+            const strip = document.getElementById('indicator-strip');
+            const isStdDev = chart.strategy === 'stddev';
+            const isVwap = chart.strategy === 'vwap';
+
+            if (isStdDev && chart.stddev_bands) {
+                const b = chart.stddev_bands;
+                document.getElementById('chart-title').textContent = `${chart.symbol} (${chart.interval}) • StdDev Regression (±${chart.deviation_factor || 0.7}σ)`;
+                line1.applyOptions({ title: 'Reg Middle' }); line2.applyOptions({ title: 'Upper (+1σ)' }); line3.applyOptions({ title: 'Lower (-1σ)' });
+                bandU1.applyOptions({ title: 'Upper2 (+2σ)' }); bandL1.applyOptions({ title: 'Lower2 (-2σ)' });
+                bandU2.applyOptions({ title: 'Upper3 (+3σ)' }); bandL2.applyOptions({ title: 'Lower3 (-3σ)' });
+                bandU1.setData(mapBand(b.uppertwo)); bandL1.setData(mapBand(b.lowertwo));
+                bandU2.setData(mapBand(b.upperthree)); bandL2.setData(mapBand(b.lowerthree));
+                if (b.vwap) {
+                    const vwapLine = mainChart.addLineSeries({ color: '#facc15', lineWidth: 2, title: 'VWAP (21)', priceLineVisible: false });
+                    vwapLine.setData(mapBand(b.vwap));
+                    extraLines.push(vwapLine);
+                }
+                subHist.setData(candles.map((c, idx) => ({ time: c.time, value: chart.stddev_diff[idx] ?? 0, color: (chart.stddev_diff[idx] ?? 0) >= 0 ? 'rgba(16,185,129,0.45)' : 'rgba(244,63,94,0.45)' })));
+                subLine.applyOptions({ title: 'Close - Middle', color: '#38bdf8' });
+                subLine.setMarkers([]);
+                subLine.setData(candles.map((c, idx) => ({ time: c.time, value: chart.stddev_diff[idx] ?? 0 })));
+                const li = candles.length - 1;
+                strip.classList.remove('hidden');
+                strip.innerHTML = `<span class="text-yellow-400 font-semibold">VWAP: ${fmtPrice(b.vwap?.[li])}</span><span class="text-cyan-400">Middle: ${fmtPrice(b.middle[li])}</span><span class="text-emerald-400">+1σ: ${fmtPrice(b.upper[li])} | +2σ: ${fmtPrice(b.uppertwo[li])}</span><span class="text-rose-400">-1σ: ${fmtPrice(b.lower[li])} | -2σ: ${fmtPrice(b.lowertwo[li])}</span><span class="text-amber-300">Slope: ${b.slope} (${b.degree ?? 0}°)</span>`;
+            } else if (isVwap) {
+                document.getElementById('chart-title').textContent = `${chart.symbol} (${chart.interval}) • VWAP(${chart.fast_period}) + Regression`;
+                line1.applyOptions({ title: `VWAP ${chart.fast_period}` }); line2.applyOptions({ title: 'Reg Middle' }); line3.applyOptions({ title: 'Reg Lower' });
+                bandU1.applyOptions({ title: 'Reg Upper' }); bandU1.setData(mapBand(chart.vwap_upper));
+                bandL1.setData([]); bandU2.setData([]); bandL2.setData([]);
+                subHist.setData(candles.map((c, idx) => ({ time: c.time, value: chart.vwap_spread[idx] ?? 0, color: (chart.vwap_spread[idx] ?? 0) >= 0 ? 'rgba(16,185,129,0.35)' : 'rgba(244,63,94,0.35)' })));
+                subLine.applyOptions({ title: 'Smooth Spread', color: '#f97316' });
+                subLine.setData(mapBand(chart.vwap_smooth_spread));
+                const sm = [];
+                for (let idx = 0; idx < candles.length; idx++) {
+                    if (chart.vwap_cmin?.[idx] != null) sm.push({ time: candles[idx].time, position: 'belowBar', color: '#10b981', shape: 'arrowUp', text: 'cmin' });
+                    if (chart.vwap_cmax?.[idx] != null) sm.push({ time: candles[idx].time, position: 'aboveBar', color: '#f43f5e', shape: 'arrowDown', text: 'cmax' });
+                }
+                subLine.setMarkers(sm);
+                const li = candles.length - 1;
+                strip.classList.remove('hidden');
+                strip.innerHTML = `<span class="text-cyan-400 font-semibold">VWAP: ${fmtPrice(chart.fast_ema[li])}</span><span class="text-amber-300">Upper: ${fmtPrice(chart.vwap_upper[li])}</span><span class="text-gray-300">Middle: ${fmtPrice(chart.slow_ema[li])}</span><span class="text-pink-400">Lower: ${fmtPrice(chart.vslow_ema[li])}</span>`;
+            } else {
+                document.getElementById('chart-title').textContent = `${chart.symbol} (${chart.interval}) • EMA ${chart.fast_period}/${chart.slow_period}/${chart.vslow_period}`;
+                line1.applyOptions({ title: `EMA ${chart.fast_period}` }); line2.applyOptions({ title: `EMA ${chart.slow_period}` }); line3.applyOptions({ title: `VSlow ${chart.vslow_period}` });
+                const fs = chart.fast_std || {};
+                bandU1.applyOptions({ title: '+0.5σ' }); bandL1.applyOptions({ title: '-0.5σ' });
+                bandU2.applyOptions({ title: '+1.0σ' }); bandL2.applyOptions({ title: '-1.0σ' });
+                bandU1.setData(mapBand(fs.u05)); bandL1.setData(mapBand(fs.l05));
+                bandU2.setData(mapBand(fs.u10)); bandL2.setData(mapBand(fs.l10));
+                subHist.setData([]);
+                const rsr = chart.rsi_sr || {};
+                subLine.applyOptions({ title: 'RSI (14)', color: '#a855f7' });
+                subLine.setMarkers([]);
+                subLine.setData(mapBand(rsr.rsi));
+                strip.classList.remove('hidden');
+                strip.innerHTML = `<span class="text-purple-400 font-semibold">RSI(14): ${rsr.current_rsi ?? '--'}</span>`;
+            }
+
+            // Plot strategy BUY / BUYCLOSE / SELL / SELLCLOSE markers
+            if (chart.trade_markers && candles.length > 0) {
+                const minT = candles[0].time, maxT = candles[candles.length - 1].time;
+                const markers = [];
+                for (const m of chart.trade_markers) {
+                    if (m.entry_time) {
+                        const es = Math.floor(Date.parse(m.entry_time) / 1000);
+                        if (es >= minT && es <= maxT) markers.push({ time: es, position: m.side === 'SHORT' ? 'aboveBar' : 'belowBar', color: m.side === 'SHORT' ? '#f43f5e' : '#10b981', shape: m.side === 'SHORT' ? 'arrowDown' : 'arrowUp', text: `${m.side === 'SHORT' ? 'SELL' : 'BUY'} #${m.id}` });
+                    }
+                    if (m.exit_time && m.exit_price !== null) {
+                        const xs = Math.floor(Date.parse(m.exit_time) / 1000);
+                        if (xs >= minT && xs <= maxT) markers.push({ time: xs, position: m.side === 'SHORT' ? 'belowBar' : 'aboveBar', color: '#f59e0b', shape: m.side === 'SHORT' ? 'arrowUp' : 'arrowDown', text: `${m.side === 'SHORT' ? 'SELLCLOSE' : 'BUYCLOSE'} #${m.id}` });
+                    }
+                }
+                markers.sort((a, b) => a.time - b.time);
+                candleSeries.setMarkers(markers);
+            }
+            if (savedRange && savedRange.from !== null && savedRange.to !== null) {
+                try { mainChart.timeScale().setVisibleLogicalRange(savedRange); } catch (_) {}
+            } else if (!hasRenderedChart) {
+                try { mainChart.timeScale().fitContent(); } catch (_) {}
+            }
+            hasRenderedChart = true;
+        }
+
+        function renderTables(trades, signals) {
+            document.getElementById('trades-count-label').textContent = `${trades.length} total`;
+            document.getElementById('signals-count-label').textContent = `${signals.length} total`;
+            const tb = document.getElementById('trades-tbody');
+            tb.innerHTML = trades.length === 0
+                ? '<tr><td colspan="10" class="py-4 text-center text-gray-500">No trades generated for this window.</td></tr>'
+                : trades.map(t => {
+                    const pnlStr = t.pnl !== null ? `${t.pnl >= 0 ? '+' : ''}$${t.pnl.toFixed(2)}` : '-';
+                    const pnlCls = t.pnl === null ? 'text-gray-400' : (t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+                    let badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>';
+                    if (t.status === 'OPEN') badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>';
+                    else if (t.is_win) badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>';
+                    return `<tr>
+                        <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">#${t.id}</td>
+                        <td class="py-2.5 pr-3 text-cyan-400 whitespace-nowrap">${escapeHtml(t.symbol)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side}</span></td>
+                        <td class="py-2.5 pr-3 text-white whitespace-nowrap">${fmtPrice(t.entry_price)}</td>
+                        <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(formatIST(t.entry_time))}</td>
+                        <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${t.quantity.toFixed(5)}</td>
+                        <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${t.exit_price !== null ? fmtPrice(t.exit_price) : '-'}</td>
+                        <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${t.exit_time ? escapeHtml(formatIST(t.exit_time)) : '-'}</td>
+                        <td class="py-2.5 pr-3 font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
+                        <td class="py-2.5 pr-3 whitespace-nowrap">${badge}</td>
+                        <td class="py-2.5 pr-4 text-[11px] text-gray-300 whitespace-nowrap">${escapeHtml(t.notes)}</td>
+                    </tr>`;
+                }).join('');
+
+            const sb = document.getElementById('signals-tbody');
+            sb.innerHTML = signals.length === 0
+                ? '<tr><td colspan="5" class="py-4 text-center text-gray-500">No signals generated yet.</td></tr>'
+                : signals.map(s => {
+                    let b = '<span class="text-gray-500">HOLD</span>';
+                    if (s.signal === 'BUY') b = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>';
+                    else if (s.signal === 'BUYCLOSE') b = '<span class="px-2 py-0.5 rounded text-[10px] bg-teal-500/20 text-teal-300 font-bold">BUYCLOSE</span>';
+                    else if (s.signal === 'SELL') b = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>';
+                    else if (s.signal === 'SELLCLOSE') b = '<span class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold">SELLCLOSE</span>';
+                    return `<tr>
+                        <td class="py-2 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(formatIST(s.timestamp))}</td>
+                        <td class="py-2 pr-3 text-white whitespace-nowrap">${escapeHtml(s.symbol)}</td>
+                        <td class="py-2 pr-3 text-gray-300 whitespace-nowrap">${fmtPrice(s.price)}</td>
+                        <td class="py-2 pr-3 whitespace-nowrap">${b}</td>
+                        <td class="py-2 pr-4 text-[11px] text-gray-300 whitespace-nowrap">${escapeHtml(s.message)}</td>
+                    </tr>`;
+                }).join('');
+        }
+
+        let isAnalyzing = false;
+        async function runAnalysis(event, silent = false) {
+            if (event) event.preventDefault();
+            if (isAnalyzing) {
+                if (silent) return;
+            }
+            isAnalyzing = true;
+            const btn = document.getElementById('bt-run-btn');
+            if (!silent) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+            }
+            try {
+                const sym = document.getElementById('bt-symbol').value.trim().toUpperCase() || 'BTCUSDT';
+                const iv = document.getElementById('bt-interval').value;
+                let strat = STRATEGY_SLUG;
+                const payload = { strategy: strat, symbol: sym, interval: iv, qty: document.getElementById('bt-qty').value, fee_pct: document.getElementById('bt-fee').value };
+                if (STRATEGY_SLUG === 'ema') {
+                    payload.fast_ema_period = document.getElementById('bt-fast').value;
+                    payload.slow_ema_period = document.getElementById('bt-slow').value;
+                    payload.vslow_ema_period = document.getElementById('bt-vslow').value;
+                } else if (STRATEGY_SLUG === 'vwap') {
+                    payload.strategy = document.getElementById('bt-vwap-mode').value;
+                    payload.vwap_window = document.getElementById('bt-vwap-win').value;
+                    payload.deviation_factor = document.getElementById('bt-vwap-dev').value;
+                    payload.tp_pct = document.getElementById('bt-vwap-tp').value;
+                    payload.sl_pct = document.getElementById('bt-vwap-sl').value;
+                } else {
+                    payload.rolling = document.getElementById('bt-stddev-mode').value === 'rolling';
+                    payload.chunk_size = document.getElementById('bt-stddev-chunk').value;
+                    payload.deviation_factor = document.getElementById('bt-stddev-dev').value;
+                    payload.min_degree = document.getElementById('bt-stddev-deg').value;
+                    payload.use_slope = document.getElementById('bt-stddev-useslope').checked;
+                }
+
+                const res = await fetch('/api/backtest/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!data.ok) { showBanner(data.error || 'Analysis failed.', 'error'); return; }
+
+                const s = data.summary || {};
+                const bar = document.getElementById('summary-bar');
+                bar.classList.remove('hidden');
+                const pnlCls = (s.net_pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400';
+                bar.innerHTML = `<span class="text-cyan-300 font-bold">LIVE STRATEGY ANALYSIS</span><span>Candles: <strong class="text-white">${s.candles_tested}</strong></span><span>Trades: <strong class="text-white">${s.total_trades}</strong> (${s.wins}W / ${s.losses}L)</span><span>Win Rate: <strong class="text-white">${s.win_rate}%</strong></span><span>Net PnL: <strong class="${pnlCls}">${s.net_pnl >= 0 ? '+' : ''}$${s.net_pnl.toFixed(2)}</strong></span><span>Max DD: <strong class="text-amber-300">$${s.max_drawdown.toFixed(2)}</strong></span>`;
+
+                document.getElementById('bt-trades-instrument').textContent = `${sym} (${iv})`;
+                document.getElementById('bt-signals-instrument').textContent = `${sym} (${iv})`;
+                renderTables(data.recent_trades || [], data.recent_signals || []);
+                renderChart(data.chart);
+                document.getElementById('chart-legend').textContent = `Updated: ${new Date().toLocaleTimeString()}`;
+                connectDedicatedWs(sym, iv);
+            } catch (err) {
+                console.warn('Live analysis error:', err);
+                if (!silent) showBanner(`Analysis error: ${err}`, 'error');
+            } finally {
+                isAnalyzing = false;
+                if (!silent) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fa-solid fa-bolt"></i> Load Live &amp; Signals';
+                }
+            }
+        }
+
+        async function liveSyncLoop() {
+            if (document.getElementById('live-1s-toggle')?.checked) {
+                await runAnalysis(null, true);
+            }
+            setTimeout(liveSyncLoop, 1000);
+        }
+
+        (async () => {
+            await runAnalysis();
+            setTimeout(liveSyncLoop, 1000);
+        })();
+    </script>
+</body>
+</html>

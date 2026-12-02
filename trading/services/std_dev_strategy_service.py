@@ -14,29 +14,32 @@ class StdDevStrategyService:
 
     @staticmethod
     def _compute_chunk(chunk_df: pd.DataFrame, deviation_factor: float) -> pd.DataFrame:
-        """Fit linear regression and ±1σ/±2σ/±3σ bands on a single chunk."""
+        """Fit VWAP-based std-dev bands (±1σ/±2σ/±3σ) and VWAP slope on a single chunk."""
         out = chunk_df.copy()
         n = len(out)
         nums = np.arange(n, dtype=float) + 1.0
         out["number"] = nums
 
+        vwap_vals = out["vwap"].to_numpy(dtype=float) if "vwap" in out.columns else out["close"].to_numpy(dtype=float)
+        spread = out["close"].to_numpy(dtype=float) - vwap_vals
         if n >= 2:
-            slope, intercept = np.polyfit(nums, out["close"].to_numpy(dtype=float), 1)
-            deviation = float(out["close"].std()) * float(deviation_factor)
+            slope, _ = np.polyfit(nums, vwap_vals, 1)
+            deviation = float(pd.Series(spread).std(ddof=1)) * float(deviation_factor)
         else:
-            slope, intercept = 0.0, float(out["close"].iloc[0]) if n == 1 else 0.0
+            slope = 0.0
             deviation = 0.0
 
-        middle = intercept + slope * nums
-        out["middle"] = middle
-        out["upper"] = middle + deviation
-        out["lower"] = middle - deviation
-        out["uppertwo"] = middle + deviation * 2.0
-        out["lowertwo"] = middle - deviation * 2.0
-        out["upperthree"] = middle + deviation * 3.0
-        out["lowerthree"] = middle - deviation * 3.0
+        out["middle"] = vwap_vals
+        out["upper"] = vwap_vals + deviation
+        out["lower"] = vwap_vals - deviation
+        out["uppertwo"] = vwap_vals + deviation * 2.0
+        out["lowertwo"] = vwap_vals - deviation * 2.0
+        out["upperthree"] = vwap_vals + deviation * 3.0
+        out["lowerthree"] = vwap_vals - deviation * 3.0
+        out["upperfour"] = vwap_vals + deviation * 4.0
+        out["lowerfour"] = vwap_vals - deviation * 4.0
         out["deviation"] = deviation
-        mean_y = float(out["close"].mean()) if n > 0 else 0.0
+        mean_y = float(vwap_vals.mean()) if n > 0 else 0.0
         norm_slope = (slope / mean_y) * 10000.0 if mean_y > 0 else 0.0
         out["degree"] = math.degrees(math.atan(norm_slope))
         out["slope"] = "negative" if (slope * 1000.0) < 0 else "positive"
@@ -59,11 +62,18 @@ class StdDevStrategyService:
         if n == 0:
             return df.copy()
 
-        if rolling:
-            out = df.copy()
-            closes = out["close"].to_numpy(dtype=float)
+        out = df.copy()
+        # Compute rolling VWAP first so standard deviation bands are centered on VWAP
+        typ_price = (out["high"] + out["low"] + out["close"] + out["open"]) / 4.0
+        cum_vol = out["volume"].rolling(window=vwap_window, min_periods=1).sum()
+        cum_pv = (typ_price * out["volume"]).rolling(window=vwap_window, min_periods=1).sum()
+        out["vwap"] = np.where(cum_vol > 0, cum_pv / cum_vol, out["close"])
 
-            middle_arr = np.zeros(n, dtype=float)
+        if rolling:
+            closes = out["close"].to_numpy(dtype=float)
+            vwap_arr = out["vwap"].to_numpy(dtype=float)
+            spread_arr = closes - vwap_arr
+
             dev_arr = np.zeros(n, dtype=float)
             degree_arr = np.zeros(n, dtype=float)
             slope_arr: List[str] = []
@@ -72,25 +82,28 @@ class StdDevStrategyService:
             sentiments: List[str] = []
             zscore = 0
 
+            slope_win = min(chunk_size, 50)
             for i in range(n):
                 start = max(0, i - chunk_size + 1)
-                y = closes[start : i + 1]
-                w = len(y)
+                y_spread = spread_arr[start : i + 1]
+                if len(y_spread) >= 2:
+                    dev_val = float(y_spread.std(ddof=1)) * float(deviation_factor)
+                else:
+                    dev_val = 0.0
+
+                s_start = max(0, i - slope_win + 1)
+                y_vwap = vwap_arr[s_start : i + 1]
+                w = len(y_vwap)
                 if w >= 2:
                     x = np.arange(1, w + 1, dtype=float)
                     mean_x = (w + 1) * 0.5
                     denom = w * (w * w - 1.0) / 12.0
-                    mean_y = float(y.mean())
-                    slope = float(np.dot(x - mean_x, y - mean_y) / denom) if denom > 0 else 0.0
-                    intercept = mean_y - slope * mean_x
-                    mid_val = intercept + slope * w
-                    dev_val = float(y.std(ddof=1)) * float(deviation_factor)
+                    mean_y = float(y_vwap.mean())
+                    slope = float(np.dot(x - mean_x, y_vwap - mean_y) / denom) if denom > 0 else 0.0
                 else:
                     slope = 0.0
-                    mid_val = float(y[0])
-                    dev_val = 0.0
+                    mean_y = float(y_vwap[0])
 
-                middle_arr[i] = mid_val
                 dev_arr[i] = dev_val
                 norm_slope = (slope / mean_y) * 10000.0 if (w >= 2 and mean_y > 0) else 0.0
                 degree_arr[i] = math.degrees(math.atan(norm_slope))
@@ -100,22 +113,19 @@ class StdDevStrategyService:
                     sentiments.append(raw_slope)
                     zscore = sum(1 if s == "positive" else -1 for s in sentiments)
 
-                eff_slope = raw_slope
-                if zscore > 2:
-                    eff_slope = "negative"
-                elif zscore < -2:
-                    eff_slope = "positive"
-                slope_arr.append(eff_slope)
+                slope_arr.append(raw_slope)
                 zscore_arr[i] = zscore
 
-            out["middle"] = middle_arr
+            out["middle"] = vwap_arr
             out["deviation"] = dev_arr
-            out["upper"] = middle_arr + dev_arr
-            out["lower"] = middle_arr - dev_arr
-            out["uppertwo"] = middle_arr + dev_arr * 2.0
-            out["lowertwo"] = middle_arr - dev_arr * 2.0
-            out["upperthree"] = middle_arr + dev_arr * 3.0
-            out["lowerthree"] = middle_arr - dev_arr * 3.0
+            out["upper"] = vwap_arr + dev_arr
+            out["lower"] = vwap_arr - dev_arr
+            out["uppertwo"] = vwap_arr + dev_arr * 2.0
+            out["lowertwo"] = vwap_arr - dev_arr * 2.0
+            out["upperthree"] = vwap_arr + dev_arr * 3.0
+            out["lowerthree"] = vwap_arr - dev_arr * 3.0
+            out["upperfour"] = vwap_arr + dev_arr * 4.0
+            out["lowerfour"] = vwap_arr - dev_arr * 4.0
             out["degree"] = degree_arr
             out["slope"] = slope_arr
             out["zscore"] = zscore_arr
@@ -125,7 +135,7 @@ class StdDevStrategyService:
             frames: List[pd.DataFrame] = []
             for start in range(0, n, chunk_size):
                 end = min(start + chunk_size, n)
-                du = cls._compute_chunk(df.iloc[start:end], deviation_factor=deviation_factor)
+                du = cls._compute_chunk(out.iloc[start:end], deviation_factor=deviation_factor)
                 xslope = du["slope"].iloc[-2] if len(du) >= 2 else du["slope"].iloc[-1]
                 sentiments_s.append(xslope)
                 zscore_s = sum(1 if s == "positive" else -1 for s in sentiments_s)
@@ -137,24 +147,15 @@ class StdDevStrategyService:
                 frames.append(du)
             out = pd.concat(frames)
 
-        # Rolling VWAP
-        typ_price = (out["high"] + out["low"] + out["close"] + out["open"]) / 4.0
-        cum_vol = out["volume"].rolling(window=vwap_window, min_periods=1).sum()
-        cum_pv = (typ_price * out["volume"]).rolling(window=vwap_window, min_periods=1).sum()
-        out["vwap"] = np.where(cum_vol > 0, cum_pv / cum_vol, out["close"])
-
-        # Actual crossover of the Middle regression line + VWAP filter, or bounce at -1σ / +1σ
+        # Entry: Green bar crossing +1σ (BUY) / Red bar crossing -1σ (SELL)
         prev_close = out["close"].shift(1)
-        prev_middle = out["middle"].shift(1)
-        prev_low = out["low"].shift(1)
-        prev_high = out["high"].shift(1)
         prev_lower = out["lower"].shift(1)
         prev_upper = out["upper"].shift(1)
         is_green = out["close"] > out["open"]
         is_red = out["close"] < out["open"]
 
-        cross_above_mid = (out["close"] > out["middle"]) & (prev_close <= prev_middle) & (out["close"] > out["vwap"])
-        cross_below_mid = (out["close"] < out["middle"]) & (prev_close >= prev_middle) & (out["close"] < out["vwap"])
+        cross_above_u1 = (out["close"] > out["upper"]) & (prev_close <= prev_upper) & is_green
+        cross_below_l1 = (out["close"] < out["lower"]) & (prev_close >= prev_lower) & is_red
 
         if use_slope:
             pos_trend = (out["slope"] == "positive") & (out["degree"] >= float(min_degree))
@@ -163,17 +164,56 @@ class StdDevStrategyService:
             pos_trend = pd.Series(True, index=out.index)
             neg_trend = pd.Series(True, index=out.index)
 
-        bounce_at_l1 = pos_trend & ((out["low"] <= out["lower"]) | (prev_low <= prev_lower)) & is_green & (out["close"] > out["lower"]) & (out["close"] > out["vwap"])
-        reject_at_u1 = neg_trend & ((out["high"] >= out["upper"]) | (prev_high >= prev_upper)) & is_red & (out["close"] < out["upper"]) & (out["close"] < out["vwap"])
-
-        out["buy_mid"] = pos_trend & cross_above_mid
-        out["buy_l1"] = bounce_at_l1
-        out["sell_mid"] = neg_trend & cross_below_mid
-        out["sell_u1"] = reject_at_u1
-
-        out["buy_signal"] = np.where(out["buy_mid"] | out["buy_l1"], out["close"], np.nan)
-        out["sell_signal"] = np.where(out["sell_mid"] | out["sell_u1"], out["close"], np.nan)
+        out["buy_signal"] = np.where(pos_trend & cross_above_u1, out["close"], np.nan)
+        out["sell_signal"] = np.where(neg_trend & cross_below_l1, out["close"], np.nan)
         return out
+
+    @staticmethod
+    def _step_trailing_exit(side: str, row: pd.Series, state: Dict[str, Any]) -> Tuple[Optional[str], str]:
+        """Update trailing target state after ±2σ and check exit for one closed candle."""
+        high_p = float(row["high"])
+        low_p = float(row["low"])
+        close_p = float(row["close"])
+        mid = float(row["middle"])
+        u1 = float(row["upper"])
+        l1 = float(row["lower"])
+        u2 = float(row["uppertwo"])
+        l2 = float(row["lowertwo"])
+        dev = float(row["deviation"])
+
+        if side == "LONG":
+            if high_p >= u2 or close_p >= u2 or state.get("trailing_active"):
+                state["trailing_active"] = True
+                state["peak_price"] = max(state.get("peak_price", high_p), high_p)
+                candidate = max(u1, state["peak_price"] - dev)
+                state["trail_stop"] = max(state.get("trail_stop", candidate), candidate)
+            if state.get("trailing_active") and close_p <= state["trail_stop"]:
+                return (
+                    "BUYCLOSE",
+                    f"StdDev Buy Trailing TP (+2σ): Close (${close_p:,.2f}) <= Trail (${state['trail_stop']:,.2f})",
+                )
+            if not state.get("trailing_active") and close_p <= l1:
+                return (
+                    "BUYCLOSE",
+                    f"StdDev Buy Loss: Close (${close_p:,.2f}) <= -1σ (${l1:,.2f})",
+                )
+        elif side == "SHORT":
+            if low_p <= l2 or close_p <= l2 or state.get("trailing_active"):
+                state["trailing_active"] = True
+                state["peak_price"] = min(state.get("peak_price", low_p), low_p)
+                candidate = min(l1, state["peak_price"] + dev)
+                state["trail_stop"] = min(state.get("trail_stop", candidate), candidate)
+            if state.get("trailing_active") and close_p >= state["trail_stop"]:
+                return (
+                    "SELLCLOSE",
+                    f"StdDev Sell Trailing TP (-2σ): Close (${close_p:,.2f}) >= Trail (${state['trail_stop']:,.2f})",
+                )
+            if not state.get("trailing_active") and close_p >= u1:
+                return (
+                    "SELLCLOSE",
+                    f"StdDev Sell Loss: Close (${close_p:,.2f}) >= +1σ (${u1:,.2f})",
+                )
+        return None, ""
 
     @classmethod
     def evaluate_latest_signal(
@@ -186,6 +226,7 @@ class StdDevStrategyService:
         use_slope: bool = True,
         open_side: Optional[str] = None,
         open_notes: str = "",
+        open_entry_time: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """Evaluate the latest fully closed candle (row -2) for StdDev Regression."""
         if len(df) < 20:
@@ -199,59 +240,32 @@ class StdDevStrategyService:
             use_slope=use_slope,
         )
         row = df_calc.iloc[-2]
-        prev = df_calc.iloc[-3]
-        open_p, high_p, low_p, close_p = float(row["open"]), float(row["high"]), float(row["low"]), float(row["close"])
-        p_open, p_high, p_low, p_close = float(prev["open"]), float(prev["high"]), float(prev["low"]), float(prev["close"])
-        is_green, is_red = close_p > open_p, close_p < open_p
-        prev_green, prev_red = p_close > p_open, p_close < p_open
-        u1, l1 = float(row["upper"]), float(row["lower"])
-        u2, l2 = float(row["uppertwo"]), float(row["lowertwo"])
-        p_u1, p_l1 = float(prev["upper"]), float(prev["lower"])
-        cur_body, prev_body = abs(close_p - open_p), abs(p_close - p_open)
+        close_p = float(row["close"])
+        u1 = float(row["upper"])
 
         signal = "NONE"
         reason = f"Holding ({open_side or 'FLAT'}): Close ${close_p:,.2f} | Mid ${float(row['middle']):,.2f} | Deg {float(row['degree']):.1f}°"
-        if open_side == "LONG":
-            is_l1 = "(-1σ Bounce)" in (open_notes or "")
-            if is_l1:
-                if close_p >= u1:
-                    signal = "BUYCLOSE"
-                    reason = f"StdDev Buy Profit (-1σ->+1σ): Close (${close_p:,.2f}) >= +1σ (${u1:,.2f})"
-                elif close_p <= l2:
-                    signal = "BUYCLOSE"
-                    reason = f"StdDev Buy Loss (-1σ SL): Close (${close_p:,.2f}) <= -2σ (${l2:,.2f})"
+        if open_side in ("LONG", "SHORT"):
+            closed_df = df_calc.iloc[:-1]
+            if open_entry_time is not None:
+                after_entry = closed_df[closed_df.index > open_entry_time]
+                eval_df = after_entry if len(after_entry) > 0 else closed_df.iloc[-1:]
             else:
-                if prev_green and is_red and cur_body > prev_body and (high_p >= u1 or p_high >= p_u1):
-                    signal = "BUYCLOSE"
-                    reason = f"StdDev Buy Profit: Bigger Red reversal after +1σ (${u1:,.2f}) @ ${close_p:,.2f}"
-                elif close_p <= l1:
-                    signal = "BUYCLOSE"
-                    reason = f"StdDev Buy Loss: Close (${close_p:,.2f}) <= -1σ (${l1:,.2f})"
-        elif open_side == "SHORT":
-            is_u1 = "(+1σ Reject)" in (open_notes or "")
-            if is_u1:
-                if close_p <= l1:
-                    signal = "SELLCLOSE"
-                    reason = f"StdDev Sell Profit (+1σ->-1σ): Close (${close_p:,.2f}) <= -1σ (${l1:,.2f})"
-                elif close_p >= u2:
-                    signal = "SELLCLOSE"
-                    reason = f"StdDev Sell Loss (+1σ SL): Close (${close_p:,.2f}) >= +2σ (${u2:,.2f})"
-            else:
-                if prev_red and is_green and cur_body > prev_body and (low_p <= l1 or p_low <= p_l1):
-                    signal = "SELLCLOSE"
-                    reason = f"StdDev Sell Profit: Bigger Green reversal after -1σ (${l1:,.2f}) @ ${close_p:,.2f}"
-                elif close_p >= u1:
-                    signal = "SELLCLOSE"
-                    reason = f"StdDev Sell Loss: Close (${close_p:,.2f}) >= +1σ (${u1:,.2f})"
+                eval_df = closed_df.iloc[-1:]
+            trail_state: Dict[str, Any] = {}
+            for _, eval_row in eval_df.iterrows():
+                exit_sig, exit_reason = cls._step_trailing_exit(open_side, eval_row, trail_state)
+                if exit_sig is not None:
+                    signal = exit_sig
+                    reason = exit_reason
+                    break
         else:
             if not pd.isna(row["buy_signal"]):
                 signal = "BUY"
-                tag = "(-1σ Bounce)" if (bool(row["buy_l1"]) and not bool(row["buy_mid"])) else "(Mid+VWAP)"
-                reason = f"StdDev BUY {tag}: deg={float(row['degree']):.1f}° @ ${close_p:,.2f}"
+                reason = f"StdDev BUY (+1σ Cross): deg={float(row['degree']):.1f}° & Close (${close_p:,.2f}) > +1σ (${u1:,.2f})"
             elif not pd.isna(row["sell_signal"]):
                 signal = "SELL"
-                tag = "(+1σ Reject)" if (bool(row["sell_u1"]) and not bool(row["sell_mid"])) else "(Mid+VWAP)"
-                reason = f"StdDev SELL {tag}: deg={float(row['degree']):.1f}° @ ${close_p:,.2f}"
+                reason = f"StdDev SELL (-1σ Cross): deg={float(row['degree']):.1f}° & Close (${close_p:,.2f}) < -1σ (${float(row['lower']):,.2f})"
 
         return {
             "signal": signal,
@@ -300,45 +314,23 @@ class StdDevStrategyService:
 
         for i in range(1, len(df_calc)):
             row = df_calc.iloc[i]
-            prev = df_calc.iloc[i - 1]
-            open_p = float(row["open"])
-            high_p = float(row["high"])
-            low_p = float(row["low"])
             close_p = float(row["close"])
-            p_open = float(prev["open"])
-            p_high = float(prev["high"])
-            p_low = float(prev["low"])
-            p_close = float(prev["close"])
-            is_green = close_p > open_p
-            is_red = close_p < open_p
-            prev_green = p_close > p_open
-            prev_red = p_close < p_open
-            dev = float(row["deviation"])
             ts = row.name
 
             if open_pos is None:
                 if not pd.isna(row["buy_signal"]):
                     trade_seq += 1
-                    is_l1 = bool(row["buy_l1"]) and not bool(row["buy_mid"])
-                    entry_kind = "L1" if is_l1 else "MID"
                     deg_val = float(row["degree"])
-                    if is_l1:
-                        reason = (
-                            f"StdDev BUY (-1σ Bounce): deg={deg_val:.1f}° & "
-                            f"Close (${close_p:,.2f}) > -1σ (${float(row['lower']):,.2f}) | "
-                            f"TP +1σ (${float(row['upper']):,.2f}) / SL -2σ (${float(row['lowertwo']):,.2f})"
-                        )
-                    else:
-                        reason = (
-                            f"StdDev BUY (Mid+VWAP): deg={deg_val:.1f}° & "
-                            f"Close (${close_p:,.2f}) > Middle (${float(row['middle']):,.2f}) | "
-                            f"TP Red>Green after +1σ / SL -1σ (${float(row['lower']):,.2f})"
-                        )
+                    reason = (
+                        f"StdDev BUY (+1σ Cross): deg={deg_val:.1f}° & "
+                        f"Close (${close_p:,.2f}) > +1σ (${float(row['upper']):,.2f}) | "
+                        f"Trail TP after +2σ (${float(row['uppertwo']):,.2f}) / SL -1σ (${float(row['lower']):,.2f})"
+                    )
                     open_pos = {
                         "id": trade_seq,
                         "symbol": symbol,
                         "side": "LONG",
-                        "entry_kind": entry_kind,
+                        "trail_state": {},
                         "entry_time": ts.isoformat(),
                         "entry_price": close_p,
                         "quantity": qty,
@@ -357,26 +349,17 @@ class StdDevStrategyService:
                     })
                 elif not pd.isna(row["sell_signal"]):
                     trade_seq += 1
-                    is_u1 = bool(row["sell_u1"]) and not bool(row["sell_mid"])
-                    entry_kind = "U1" if is_u1 else "MID"
                     deg_val = float(row["degree"])
-                    if is_u1:
-                        reason = (
-                            f"StdDev SELL (+1σ Reject): deg={deg_val:.1f}° & "
-                            f"Close (${close_p:,.2f}) < +1σ (${float(row['upper']):,.2f}) | "
-                            f"TP -1σ (${float(row['lower']):,.2f}) / SL +2σ (${float(row['uppertwo']):,.2f})"
-                        )
-                    else:
-                        reason = (
-                            f"StdDev SELL (Mid+VWAP): deg={deg_val:.1f}° & "
-                            f"Close (${close_p:,.2f}) < Middle (${float(row['middle']):,.2f}) | "
-                            f"TP Green>Red after -1σ / SL +1σ (${float(row['upper']):,.2f})"
-                        )
+                    reason = (
+                        f"StdDev SELL (-1σ Cross): deg={deg_val:.1f}° & "
+                        f"Close (${close_p:,.2f}) < -1σ (${float(row['lower']):,.2f}) | "
+                        f"Trail TP after -2σ (${float(row['lowertwo']):,.2f}) / SL +1σ (${float(row['upper']):,.2f})"
+                    )
                     open_pos = {
                         "id": trade_seq,
                         "symbol": symbol,
                         "side": "SHORT",
-                        "entry_kind": entry_kind,
+                        "trail_state": {},
                         "entry_time": ts.isoformat(),
                         "entry_price": close_p,
                         "quantity": qty,
@@ -394,46 +377,7 @@ class StdDevStrategyService:
                         "message": reason,
                     })
             else:
-                exit_sig = None
-                exit_reason = ""
-                u1 = float(row["upper"])
-                l1 = float(row["lower"])
-                u2 = float(row["uppertwo"])
-                l2 = float(row["lowertwo"])
-                p_u1 = float(prev["upper"])
-                p_l1 = float(prev["lower"])
-                cur_body = abs(close_p - open_p)
-                prev_body = abs(p_close - p_open)
-                if open_pos["side"] == "LONG":
-                    if open_pos.get("entry_kind") == "L1":
-                        if close_p >= u1:
-                            exit_sig = "BUYCLOSE"
-                            exit_reason = f"StdDev Buy Profit (-1σ->+1σ): Close (${close_p:,.2f}) >= +1σ (${u1:,.2f})"
-                        elif close_p <= l2:
-                            exit_sig = "BUYCLOSE"
-                            exit_reason = f"StdDev Buy Loss (-1σ SL): Close (${close_p:,.2f}) <= -2σ (${l2:,.2f})"
-                    else:
-                        if prev_green and is_red and cur_body > prev_body and (high_p >= u1 or p_high >= p_u1):
-                            exit_sig = "BUYCLOSE"
-                            exit_reason = f"StdDev Buy Profit: Bigger Red reversal ({cur_body:.2f} > {prev_body:.2f}) after +1σ (${u1:,.2f}) @ ${close_p:,.2f}"
-                        elif close_p <= l1:
-                            exit_sig = "BUYCLOSE"
-                            exit_reason = f"StdDev Buy Loss: Close (${close_p:,.2f}) <= -1σ (${l1:,.2f})"
-                else:
-                    if open_pos.get("entry_kind") == "U1":
-                        if close_p <= l1:
-                            exit_sig = "SELLCLOSE"
-                            exit_reason = f"StdDev Sell Profit (+1σ->-1σ): Close (${close_p:,.2f}) <= -1σ (${l1:,.2f})"
-                        elif close_p >= u2:
-                            exit_sig = "SELLCLOSE"
-                            exit_reason = f"StdDev Sell Loss (+1σ SL): Close (${close_p:,.2f}) >= +2σ (${u2:,.2f})"
-                    else:
-                        if prev_red and is_green and cur_body > prev_body and (low_p <= l1 or p_low <= p_l1):
-                            exit_sig = "SELLCLOSE"
-                            exit_reason = f"StdDev Sell Profit: Bigger Green reversal ({cur_body:.2f} > {prev_body:.2f}) after -1σ (${l1:,.2f}) @ ${close_p:,.2f}"
-                        elif close_p >= u1:
-                            exit_sig = "SELLCLOSE"
-                            exit_reason = f"StdDev Sell Loss: Close (${close_p:,.2f}) >= +1σ (${u1:,.2f})"
+                exit_sig, exit_reason = cls._step_trailing_exit(open_pos["side"], row, open_pos["trail_state"])
 
                 if exit_sig is not None:
                     exit_fee = qty * close_p * fee_pct
@@ -447,6 +391,8 @@ class StdDevStrategyService:
                     cum_pnl += net_pnl
                     peak_pnl = max(peak_pnl, cum_pnl)
                     max_dd = max(max_dd, peak_pnl - cum_pnl)
+                    outcome_tag = "WIN" if net_pnl > 0 else "STOPLOSS"
+                    tagged_exit = f"[{outcome_tag} | ${net_pnl:+,.2f}] {exit_reason}"
                     trades.append({
                         "id": open_pos["id"],
                         "account_name": "Backtest",
@@ -461,7 +407,7 @@ class StdDevStrategyService:
                         "is_win": net_pnl > 0,
                         "entry_time": open_pos["entry_time"],
                         "exit_time": ts.isoformat(),
-                        "notes": f"{open_pos['notes']} | {exit_reason}",
+                        "notes": f"{open_pos['notes']} | {tagged_exit}",
                     })
                     signals.append({
                         "account_name": "Backtest",
@@ -470,7 +416,7 @@ class StdDevStrategyService:
                         "signal": exit_sig,
                         "price": close_p,
                         "executed": True,
-                        "message": exit_reason,
+                        "message": tagged_exit,
                     })
                     # Close flat on exit so next entry respects min_degree and entry_kind
                     open_pos = None
