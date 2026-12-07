@@ -129,13 +129,14 @@
                         <th class="py-2 pr-3">Side</th>
                         <th class="py-2 pr-3">Qty</th>
                         <th class="py-2 pr-3">Entry Price</th>
+                        <th class="py-2 pr-3">Entry Time (IST)</th>
                         <th class="py-2 pr-3">Live / Mark</th>
                         <th class="py-2 pr-3">Unrealized PnL</th>
                     </tr>
                 </thead>
                 <tbody id="tab-positions-tbody" class="divide-y divide-gray-800 font-mono">
                     <tr>
-                        <td colspan="6" class="py-4 text-center text-gray-500">Loading positions...</td>
+                        <td colspan="7" class="py-4 text-center text-gray-500">Loading positions...</td>
                     </tr>
                 </tbody>
             </table>
@@ -478,7 +479,15 @@
             return `${get('month')}-${get('day')} ${get('hour')}:${get('minute')}${withSeconds ? ':' + get('second') : ''}`;
         }
 
+        function chartLinkHtml(symbol, bots) {
+            const botList = bots || (lastStatusPayload && lastStatusPayload.bots) || [];
+            const bot = botList.find(b => b.symbol === symbol);
+            if (!bot) return '';
+            return `<a href="/bots/${bot.id}/trades-chart/" target="_blank" class="ml-1.5 inline-flex items-center px-1.5 py-0.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="View executed trades chart"><i class="fa-solid fa-chart-line"></i></a>`;
+        }
+
         function renderTables(data) {
+            const bots = data.bots || [];
             const tc = document.getElementById('trades-count-label');
             const sc = document.getElementById('signals-count-label');
             if (tc && data.total_trades !== undefined) tc.textContent = `${data.total_trades} total`;
@@ -500,7 +509,7 @@
                         else if (t.is_win) badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>';
                         return `<tr>
                             <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">#${t.id}</td>
-                            <td class="py-2.5 pr-3 text-cyan-400 whitespace-nowrap">${escapeHtml(t.symbol)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
+                            <td class="py-2.5 pr-3 text-cyan-400 whitespace-nowrap">${escapeHtml(t.symbol)}${chartLinkHtml(t.symbol, bots)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
                             <td class="py-2.5 pr-3 text-white whitespace-nowrap">${fmtPrice(t.entry_price)}</td>
                             <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(entryTimeStr)}</td>
                             <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${t.quantity.toFixed(5)}</td>
@@ -527,7 +536,7 @@
                         else if (s.signal === 'SELLCLOSE') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold">SELLCLOSE</span>';
                         return `<tr>
                             <td class="py-2 pr-4 text-gray-400 w-1 whitespace-nowrap">${escapeHtml(formatIST(s.timestamp))}</td>
-                            <td class="py-2 pr-4 text-white w-1 whitespace-nowrap">${escapeHtml(s.symbol)}</td>
+                            <td class="py-2 pr-4 text-white w-1 whitespace-nowrap">${escapeHtml(s.symbol)}${chartLinkHtml(s.symbol, bots)}</td>
                             <td class="py-2 pr-4 text-gray-300 w-1 whitespace-nowrap">${fmtPrice(s.price)}</td>
                             <td class="py-2 pr-4 w-1 whitespace-nowrap">${sigBadge}</td>
                             <td class="py-2 pr-4 text-[11px] text-gray-300 whitespace-nowrap">${escapeHtml(s.message)}</td>
@@ -564,7 +573,19 @@
         function renderAccountTab(data) {
             const bots = data.bots || [];
             const acct = (data.accounts || []).find(a => a.id === ACCOUNT_ID) || {};
-            const exchPositions = data.exchange_positions || [];
+            const entryTimeByKey = {};
+            const entryTimeBySymbol = {};
+            for (const b of bots) {
+                if (b.has_open_position && b.open_position && b.open_position.entry_time) {
+                    const side = b.open_position.side || 'LONG';
+                    entryTimeByKey[`${b.symbol}:${side}`] = b.open_position.entry_time;
+                    if (!entryTimeBySymbol[b.symbol]) entryTimeBySymbol[b.symbol] = b.open_position.entry_time;
+                }
+            }
+            const exchPositions = (data.exchange_positions || []).map(p => ({
+                ...p,
+                entry_time: p.entry_time || entryTimeByKey[`${p.symbol}:${p.side || 'LONG'}`] || entryTimeBySymbol[p.symbol] || null,
+            }));
 
             const paperPositions = bots
                 .filter(b => b.has_open_position && b.open_position)
@@ -573,6 +594,7 @@
                     side: b.open_position.side || 'LONG',
                     qty: b.open_position.quantity,
                     entry_price: b.open_position.entry_price,
+                    entry_time: b.open_position.entry_time || null,
                     mark_price: b.live_price,
                     unrealized_pnl: b.open_position.unrealized_pnl,
                 }));
@@ -584,6 +606,7 @@
                     side: b.open_position.side || 'LONG',
                     qty: b.open_position.quantity,
                     entry_price: b.open_position.entry_price,
+                    entry_time: b.open_position.entry_time || null,
                     mark_price: b.live_price,
                     unrealized_pnl: b.open_position.unrealized_pnl,
                 }));
@@ -594,7 +617,8 @@
             const livePositions = isLiveEnv
                 ? (exchPositions.length > 0 ? exchPositions : bots.filter(b => b.mode === 'LIVE' && b.has_open_position && b.open_position).map(b => ({
                     symbol: b.symbol, side: b.open_position.side || 'LONG', qty: b.open_position.quantity,
-                    entry_price: b.open_position.entry_price, mark_price: b.live_price, unrealized_pnl: b.open_position.unrealized_pnl,
+                    entry_price: b.open_position.entry_price, entry_time: b.open_position.entry_time || null,
+                    mark_price: b.live_price, unrealized_pnl: b.open_position.unrealized_pnl,
                 })))
                 : [];
 
@@ -631,18 +655,20 @@
 
             const tbody = document.getElementById('tab-positions-tbody');
             if (!rows.length) {
-                tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-gray-500">No open ${activeAccountTab} positions.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="7" class="py-4 text-center text-gray-500">No open ${activeAccountTab} positions.</td></tr>`;
                 return;
             }
             tbody.innerHTML = rows.map(p => {
                 const pnl = Number(p.unrealized_pnl || 0);
                 const pnlCls = pnl >= 0 ? 'text-emerald-400' : 'text-rose-400';
                 const sideCls = p.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300';
+                const entryTimeTxt = p.entry_time ? formatIST(p.entry_time, true) : '--';
                 return `<tr>
-                    <td class="py-2 pr-3 text-cyan-300 font-semibold">${escapeHtml(p.symbol)}</td>
+                    <td class="py-2 pr-3 text-cyan-300 font-semibold">${escapeHtml(p.symbol)}${chartLinkHtml(p.symbol, bots)}</td>
                     <td class="py-2 pr-3"><span class="px-1.5 py-0.5 rounded text-[10px] ${sideCls}">${escapeHtml(p.side)}</span></td>
                     <td class="py-2 pr-3 text-gray-200">${Number(p.qty).toFixed(5)}</td>
                     <td class="py-2 pr-3 text-white">${fmtPrice(p.entry_price)}</td>
+                    <td class="py-2 pr-3 text-gray-400">${entryTimeTxt}</td>
                     <td class="py-2 pr-3 text-gray-300">${fmtPrice(p.mark_price)}</td>
                     <td class="py-2 pr-3 font-bold ${pnlCls}">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</td>
                 </tr>`;

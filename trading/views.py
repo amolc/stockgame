@@ -319,6 +319,8 @@ def bot_trades_chart_view(request, bot_id: int):
             'account_id': bot.account_id,
         },
         'candles': [],
+        'lines': [],
+        'params_label': '',
         'markers': [],
         'trades': trade_rows,
         'generated_at': timezone.localtime().strftime('%m-%d %H:%M:%S'),
@@ -357,6 +359,89 @@ def bot_trades_chart_view(request, bot_id: int):
         {'time': t, 'open': float(o), 'high': float(h), 'low': float(l), 'close': float(c)}
         for t, o, h, l, c in zip(times, df['open'], df['high'], df['low'], df['close'])
     ]
+
+    def _series_points(series_vals):
+        import math
+        pts = []
+        for t, v in zip(times, series_vals):
+            if v is not None:
+                fv = float(v)
+                if math.isfinite(fv):
+                    pts.append({'time': t, 'value': fv})
+        return pts
+
+    if len(df) >= 20:
+        strat = (bot.strategy_type or 'ema').lower()
+        params = bot.strategy_params or {}
+        if strat == 'stddev':
+            from trading.services.std_dev_strategy_service import StdDevStrategyService
+            dev_f = float(params.get('deviation_factor', 1.4))
+            chunk_sz = int(params.get('chunk_size', 500))
+            rolling = bool(params.get('rolling', True))
+            min_deg = float(params.get('min_degree', 35.0))
+            use_slope = bool(params.get('use_slope', True))
+            lock_s = float(params.get('profit_lock_sigma', 0.9))
+            sl_s = float(params.get('stop_loss_sigma', 1.25))
+            df_ind = StdDevStrategyService.prepare_dataframe(
+                df,
+                deviation_factor=dev_f,
+                chunk_size=chunk_sz,
+                rolling=rolling,
+                min_degree=min_deg,
+                use_slope=use_slope,
+            )
+            payload['params_label'] = (
+                f"dev={dev_f}σ · chunk={chunk_sz} · {'rolling' if rolling else 'static'} · "
+                f"deg≥{min_deg}° ({'slope on' if use_slope else 'slope off'}) · lock={lock_s}σ · SL={sl_s}σ"
+            )
+            line_specs = [
+                ('Reg Middle', 'middle', '#38bdf8', 2, 0),
+                ('VWAP (21)', 'vwap', '#facc15', 2, 0),
+                ('+1σ', 'upper', '#f59e0b', 1, 0),
+                ('-1σ', 'lower', '#ec4899', 1, 0),
+                ('+2σ', 'uppertwo', '#10b981', 1, 3),
+                ('-2σ', 'lowertwo', '#f43f5e', 1, 3),
+                ('+3σ', 'upperthree', '#059669', 1, 2),
+                ('-3σ', 'lowerthree', '#be123c', 1, 2),
+            ]
+        elif strat in ('vwap', 'vwap_both'):
+            from trading.services.vwap_strategy_service import VwapStrategyService
+            vwap_w = int(params.get('vwap_window', 21))
+            dev_f = float(params.get('deviation_factor', 0.3))
+            df_ind = VwapStrategyService.prepare_dataframe(df, vwap_window=vwap_w, deviation_factor=dev_f)
+            payload['params_label'] = f"VWAP({vwap_w}) · dev={dev_f}σ · TP={params.get('tp_pct', 1.0)}% · SL={params.get('sl_pct', 0.3)}%"
+            line_specs = [
+                (f'VWAP ({vwap_w})', 'vwap', '#38bdf8', 2, 0),
+                ('Reg Upper', 'upper', '#f59e0b', 1, 0),
+                ('Reg Middle', 'middle', '#94a3b8', 1, 0),
+                ('Reg Lower', 'lower', '#ec4899', 1, 0),
+            ]
+        else:
+            from trading.services.strategy_service import StrategyService
+            fast_p = bot.fast_ema_period
+            slow_p = bot.slow_ema_period
+            vslow_p = bot.vslow_ema_period
+            df_ind = StrategyService.prepare_dataframe(df, fast_period=fast_p, slow_period=slow_p, vslow_period=vslow_p)
+            payload['params_label'] = f"EMA {fast_p}/{slow_p}/{vslow_p}"
+            line_specs = [
+                (f'EMA {fast_p}', f'EMA_{fast_p}', '#38bdf8', 2, 0),
+                (f'EMA {slow_p}', f'EMA_{slow_p}', '#f59e0b', 2, 0),
+                (f'VSlow {vslow_p}', 'EMA_VSLOW', '#ec4899', 1, 0),
+                ('+0.5σ', 'EMA_STD_05_UP', '#10b981', 1, 3),
+                ('-0.5σ', 'EMA_STD_05_DN', '#f43f5e', 1, 3),
+                ('+1.0σ', 'EMA_STD_10_UP', '#059669', 1, 2),
+                ('-1.0σ', 'EMA_STD_10_DN', '#be123c', 1, 2),
+            ]
+
+        for title, col, color, width, style in line_specs:
+            if col in df_ind.columns:
+                payload['lines'].append({
+                    'title': title,
+                    'color': color,
+                    'lineWidth': width,
+                    'lineStyle': style,
+                    'data': _series_points(df_ind[col]),
+                })
     if times:
         spacing = (times[1] - times[0]) if len(times) > 1 else 300
 

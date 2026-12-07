@@ -231,6 +231,8 @@ class StdDevStrategyService:
             if lock_stop is not None:
                 options.append(("lock", lock_stop))
             label, effective = max(options, key=lambda item: item[1])
+            state["effective_label"] = label
+            state["effective_stop"] = effective
             if close_p <= effective:
                 if label == "lock":
                     return (
@@ -267,6 +269,8 @@ class StdDevStrategyService:
             if lock_stop is not None:
                 options.append(("lock", lock_stop))
             label, effective = min(options, key=lambda item: item[1])
+            state["effective_label"] = label
+            state["effective_stop"] = effective
             if close_p >= effective:
                 if label == "lock":
                     return (
@@ -314,10 +318,23 @@ class StdDevStrategyService:
         )
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
+        mid_p = float(row["middle"])
+        dev_p = float(row["deviation"])
         u1 = float(row["upper"])
+        l1 = float(row["lower"])
+        u2 = float(row["uppertwo"])
+        l2 = float(row["lowertwo"])
+        deg_val = float(row["degree"])
+        slope_lbl = str(row["slope"])
+        sigma_pos = ((close_p - mid_p) / dev_p) if dev_p > 0 else 0.0
 
         signal = "NONE"
-        reason = f"Holding ({open_side or 'FLAT'}): Close ${close_p:,.2f} | Mid ${float(row['middle']):,.2f} | Slope {row['slope']} (deg {float(row['degree']):+.1f}°)"
+        bands_txt = f"Mid ${mid_p:,.2f} | +1σ ${u1:,.2f} / +2σ ${u2:,.2f} | -1σ ${l1:,.2f} / -2σ ${l2:,.2f}"
+        reason = (
+            f"Holding ({open_side or 'FLAT'}): Close ${close_p:,.2f} | "
+            f"Pos {sigma_pos:+.2f}σ | {bands_txt} | "
+            f"Slope {slope_lbl} ({deg_val:+.1f}°)"
+        )
         if open_side in ("LONG", "SHORT"):
             closed_df = df_calc.iloc[:-1]
             if open_entry_time is not None:
@@ -349,17 +366,55 @@ class StdDevStrategyService:
                     signal = exit_sig
                     reason = exit_reason
                     break
+            if signal == "NONE":
+                eff_stop = trail_state.get("effective_stop")
+                eff_lbl = (trail_state.get("effective_label") or "loss").upper()
+                if eff_lbl == "LOSS":
+                    eff_lbl = "SL"
+                pnl_parts = []
+                if open_entry_price is not None and float(open_entry_price) > 0:
+                    ep = float(open_entry_price)
+                    pnl_pct = ((close_p - ep) / ep * 100.0) if open_side == "LONG" else ((ep - close_p) / ep * 100.0)
+                    move_sig = ((close_p - ep) / dev_p) if (open_side == "LONG" and dev_p > 0) else (((ep - close_p) / dev_p) if dev_p > 0 else 0.0)
+                    pnl_parts.append(f"{pnl_pct:+.2f}% / {move_sig:+.2f}σ from entry")
+                    if trail_state.get("lock_stop") is not None:
+                        lock_txt = f"Lock ACTIVE (${trail_state['lock_stop']:,.2f})"
+                    elif profit_lock_sigma and profit_lock_sigma > 0 and dev_p > 0:
+                        lock_trg = ep + profit_lock_sigma * dev_p if open_side == "LONG" else ep - profit_lock_sigma * dev_p
+                        lock_txt = f"Lock@ ${lock_trg:,.2f}"
+                    else:
+                        lock_txt = None
+                else:
+                    lock_txt = f"Lock ACTIVE (${trail_state['lock_stop']:,.2f})" if trail_state.get("lock_stop") is not None else None
+                tgt_txt = (
+                    "Trail ±2σ ACTIVE"
+                    if trail_state.get("trailing_active")
+                    else (f"Target +2σ ${u2:,.2f}" if open_side == "LONG" else f"Target -2σ ${l2:,.2f}")
+                )
+                stop_txt = f"Stop ${eff_stop:,.2f} ({eff_lbl})" if eff_stop is not None else None
+                header = f"Holding ({open_side}): Close ${close_p:,.2f}"
+                if pnl_parts:
+                    header += f" ({pnl_parts[0]})"
+                parts = [header, f"Pos {sigma_pos:+.2f}σ"]
+                if stop_txt:
+                    parts.append(stop_txt)
+                if lock_txt:
+                    parts.append(lock_txt)
+                parts.append(tgt_txt)
+                parts.append(bands_txt)
+                parts.append(f"Slope {slope_lbl} ({deg_val:+.1f}°)")
+                reason = " | ".join(parts)
         else:
             if not pd.isna(row["buy_signal"]):
                 signal = "BUY"
                 entry_dev = float(row["deviation"])
-                stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p - stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL -1σ (${float(row['lower']):,.2f})"
-                reason = f"StdDev BUY (+1σ Cross): slope={row['slope']} (deg={float(row['degree']):+.1f}°) & Close (${close_p:,.2f}) > +1σ (${u1:,.2f}) | {stop_txt}"
+                stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p - stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL -1σ (${l1:,.2f})"
+                reason = f"StdDev BUY (+1σ Cross): slope={slope_lbl} (deg={deg_val:+.1f}°) & Close (${close_p:,.2f}) > +1σ (${u1:,.2f}) | {stop_txt} | {bands_txt}"
             elif not pd.isna(row["sell_signal"]):
                 signal = "SELL"
                 entry_dev = float(row["deviation"])
-                stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p + stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL +1σ (${float(row['upper']):,.2f})"
-                reason = f"StdDev SELL (-1σ Cross): slope={row['slope']} (deg={float(row['degree']):+.1f}°) & Close (${close_p:,.2f}) < -1σ (${float(row['lower']):,.2f}) | {stop_txt}"
+                stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p + stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL +1σ (${u1:,.2f})"
+                reason = f"StdDev SELL (-1σ Cross): slope={slope_lbl} (deg={deg_val:+.1f}°) & Close (${close_p:,.2f}) < -1σ (${l1:,.2f}) | {stop_txt} | {bands_txt}"
 
         return {
             "signal": signal,

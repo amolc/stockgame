@@ -101,6 +101,7 @@
             </div>
         </div>
         <div id="chart-error" class="hidden mb-3 px-3 py-2 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs font-mono"></div>
+        <div id="lines-legend" class="hidden flex flex-wrap items-center gap-3 mb-2 text-[11px] font-mono text-gray-300"></div>
         <div class="relative">
             <div id="executed-chart" class="w-full h-[500px] rounded-lg overflow-hidden border border-gray-800"></div>
             <div id="marker-tooltip" class="hidden absolute z-30 pointer-events-none max-w-sm rounded-lg border border-cyan-500/40 bg-[#0d1117]/95 px-3 py-2 text-[11px] font-mono shadow-2xl backdrop-blur-sm marker-tooltip"></div>
@@ -292,6 +293,29 @@
                 wickUpColor: '#10b981', wickDownColor: '#f43f5e',
             });
             candleSeries.setData(payload.candles.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close })));
+            const linesLegend = document.getElementById('lines-legend');
+            if (payload.lines && payload.lines.length > 0) {
+                const legendItems = [];
+                for (const ln of payload.lines) {
+                    const ls = mainChart.addLineSeries({
+                        color: ln.color,
+                        lineWidth: ln.lineWidth || 1,
+                        lineStyle: ln.lineStyle || 0,
+                        title: ln.title,
+                        priceLineVisible: false,
+                        lastValueVisible: true,
+                    });
+                    ls.setData(ln.data || []);
+                    legendItems.push(`<span><span class="inline-block w-3 h-0.5 align-middle mr-1" style="background:${ln.color}"></span>${escapeHtml(ln.title)}</span>`);
+                }
+                if (payload.params_label) {
+                    legendItems.push(`<span class="text-gray-500 ml-auto">${escapeHtml(payload.params_label)}</span>`);
+                }
+                if (linesLegend) {
+                    linesLegend.innerHTML = legendItems.join('');
+                    linesLegend.classList.remove('hidden');
+                }
+            }
             const chartMarkers = (payload.markers || []).map(m => ({ time: m.time, position: m.position, color: m.color, shape: m.shape, text: m.text }));
             if (chartMarkers.length) candleSeries.setMarkers(chartMarkers);
             if (chartMarkers.length) {
