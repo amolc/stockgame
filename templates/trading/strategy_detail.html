@@ -234,11 +234,23 @@
                     </div>
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Dev Factor</label>
-                        <input type="number" id="bt-stddev-dev" min="0.1" step="0.05" value="{{ params.deviation_factor|default:0.70 }}" class="form-input font-mono !w-20">
+                        <input type="number" id="bt-stddev-dev" min="0.1" step="0.05" value="{{ params.deviation_factor|default:1.4 }}" class="form-input font-mono !w-20">
                     </div>
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Min Deg</label>
-                        <input type="number" id="bt-stddev-deg" min="0" step="1" value="{{ params.min_degree|default:20 }}" class="form-input font-mono !w-20">
+                        <input type="number" id="bt-stddev-deg" min="0" step="1" value="{{ params.min_degree|default:35 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1" title="Hard stop distance from entry, in σ">Stop σ</label>
+                        <input type="number" id="bt-stddev-stop" min="0" step="0.05" value="{{ params.stop_loss_sigma|default:1.25 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1" title="Favourable σ move that arms the profit lock">Lock @ σ</label>
+                        <input type="number" id="bt-stddev-lock" min="0" step="0.05" value="{{ params.profit_lock_sigma|default:0.9 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1" title="σ pullback from peak before the locked profit is taken">Lock Gap σ</label>
+                        <input type="number" id="bt-stddev-lockgap" min="0" step="0.05" value="{{ params.profit_lock_gap_sigma|default:0.05 }}" class="form-input font-mono !w-20">
                     </div>
                     <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer pb-1.5 pl-1">
                         <input type="checkbox" id="bt-stddev-useslope" {% if params.use_slope != False %}checked{% endif %} class="accent-cyan-500">
@@ -270,9 +282,30 @@
                 </button>
             </div>
         </div>
-        <div id="main-chart" class="w-full h-[450px] rounded-lg overflow-hidden border border-gray-800"></div>
+        <div class="relative">
+            <div id="main-chart" class="w-full h-[450px] rounded-lg overflow-hidden border border-gray-800"></div>
+            <div id="chart-tooltip" class="hidden absolute z-30 pointer-events-none max-w-xs rounded-lg border border-cyan-500/40 bg-[#0d1117]/95 px-3 py-2 text-[11px] font-mono shadow-2xl backdrop-blur-sm"></div>
+        </div>
         <div id="sub-chart" class="w-full h-[180px] mt-2 rounded-lg overflow-hidden border border-gray-800"></div>
         <div id="indicator-strip" class="hidden flex flex-wrap items-center gap-3 px-3 py-1.5 mt-2 rounded-lg bg-[#0d1117] border border-gray-800 text-[11px] font-mono text-gray-300"></div>
+    </div>
+
+    <!-- Trade PnL Timeline & Win/Loss Stats -->
+    <div class="glass-card p-5 mt-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-chart-column text-emerald-400"></i> Trade PnL Timeline
+            </h2>
+            <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                <span class="px-2.5 py-1 rounded bg-gray-800 border border-gray-700 text-gray-300">Trades <strong id="stat-total" class="text-white ml-1">0</strong></span>
+                <span class="px-2.5 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">Wins <strong id="stat-wins" class="ml-1">0</strong></span>
+                <span class="px-2.5 py-1 rounded bg-rose-500/10 border border-rose-500/30 text-rose-300">Losses <strong id="stat-losses" class="ml-1">0</strong></span>
+                <span class="px-2.5 py-1 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">Win Rate <strong id="stat-winrate" class="ml-1">0%</strong></span>
+                <span class="px-2.5 py-1 rounded bg-gray-800 border border-gray-700 text-gray-300">Net PnL <strong id="stat-netpnl" class="ml-1 text-white">$0.00</strong></span>
+            </div>
+        </div>
+        <div id="pnl-chart" class="w-full h-[180px] rounded-lg overflow-hidden border border-gray-800"></div>
+        <div class="mt-2 text-[11px] font-mono text-gray-500"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-400/80 align-middle mr-1"></span>Profit <span class="inline-block w-2.5 h-2.5 rounded-sm bg-rose-400/80 align-middle ml-3 mr-1"></span>Loss</div>
     </div>
 
     <!-- Strategy Simulated Trade Log & Signal Stream -->
@@ -333,8 +366,11 @@
         const STRATEGY_SLUG = "{{ strategy_slug }}";
         let mainChart = null, candleSeries = null, line1 = null, line2 = null, line3 = null;
         let bandU1 = null, bandL1 = null, bandU2 = null, bandL2 = null, extraLines = [];
+        let slopeBgSeries = null;
         let subChart = null, subHist = null, subLine = null;
+        let pnlChart = null, pnlHist = null;
         let lastCandle = null, binanceWs = null, wsKey = '';
+        let chartMarkerIndex = [];
 
         function getCookie(name) {
             const m = document.cookie.match(new RegExp('(^|; )' + name + '=([^;]+)'));
@@ -382,6 +418,13 @@
                 rightPriceScale: { borderColor: '#30363d' },
                 timeScale: { borderColor: '#30363d', timeVisible: true, secondsVisible: false },
             });
+            slopeBgSeries = mainChart.addHistogramSeries({
+                priceScaleId: 'slope-bg',
+                priceLineVisible: false,
+                lastValueVisible: false,
+                autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } }),
+            });
+            mainChart.priceScale('slope-bg').applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
             candleSeries = mainChart.addCandlestickSeries({ upColor: '#10b981', downColor: '#f43f5e', borderUpColor: '#10b981', borderDownColor: '#f43f5e', wickUpColor: '#10b981', wickDownColor: '#f43f5e' });
             line1 = mainChart.addLineSeries({ color: '#38bdf8', lineWidth: 2, priceLineVisible: false });
             line2 = mainChart.addLineSeries({ color: '#f59e0b', lineWidth: 2, priceLineVisible: false });
@@ -403,14 +446,80 @@
             subHist = subChart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
             subLine = subChart.addLineSeries({ color: '#a855f7', lineWidth: 2, priceLineVisible: false });
 
+            const pEl = document.getElementById('pnl-chart');
+            if (pEl && !pnlChart) {
+                pnlChart = LightweightCharts.createChart(pEl, {
+                    width: pEl.clientWidth,
+                    height: 180,
+                    localization: { timeFormatter: localTimeFmt },
+                    layout: { background: { type: 'solid', color: '#0d1117' }, textColor: '#8b949e' },
+                    grid: { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
+                    rightPriceScale: { borderColor: '#30363d' },
+                    timeScale: { borderColor: '#30363d', timeVisible: true, secondsVisible: false },
+                });
+                pnlHist = pnlChart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+                pnlHist.createPriceLine({ price: 0, color: '#30363d', lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+                mainChart.timeScale().subscribeVisibleTimeRangeChange((r) => {
+                    if (r && pnlChart) { try { pnlChart.timeScale().setVisibleRange(r); } catch (_) {} }
+                });
+            }
+
             let syncing = false;
             mainChart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (!syncing && r && subChart) { syncing = true; subChart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
             subChart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (!syncing && r && mainChart) { syncing = true; mainChart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
 
+            mainChart.subscribeCrosshairMove((param) => updateMarkerTooltip(param));
+
             window.addEventListener('resize', () => {
                 if (mainChart && mEl.clientWidth > 0) mainChart.applyOptions({ width: mEl.clientWidth });
                 if (subChart && sEl.clientWidth > 0) subChart.applyOptions({ width: sEl.clientWidth });
+                const pnEl = document.getElementById('pnl-chart');
+                if (pnlChart && pnEl && pnEl.clientWidth > 0) pnlChart.applyOptions({ width: pnEl.clientWidth });
             });
+        }
+
+        function updateMarkerTooltip(param) {
+            const tip = document.getElementById('chart-tooltip');
+            if (!tip) return;
+            if (!param || !param.point || param.time === undefined || !candleSeries || chartMarkerIndex.length === 0) {
+                tip.classList.add('hidden');
+                return;
+            }
+            const ts = mainChart.timeScale();
+            let best = null, bestDx = Infinity;
+            for (const mk of chartMarkerIndex) {
+                const mx = ts.timeToCoordinate(mk.time);
+                const my = candleSeries.priceToCoordinate(mk.price);
+                if (mx === null || my === null) continue;
+                const dx = Math.abs(mx - param.point.x);
+                const dy = Math.abs(my - param.point.y);
+                if (dx <= 42 && dy <= 70 && dx < bestDx) { best = mk; bestDx = dx; }
+            }
+            if (!best) {
+                tip.classList.add('hidden');
+                return;
+            }
+            const msg = best.message && best.message.trim() ? best.message : 'No signal condition notes captured for this trade.';
+            const hasSlope = best.slope !== null && best.slope !== undefined && best.degree !== null && best.degree !== undefined;
+            const slopeCls = String(best.slope).toLowerCase() === 'negative' ? 'text-rose-400' : 'text-emerald-400';
+            const slopeLine = hasSlope
+                ? `<div class="mt-1 flex items-center gap-1"><span class="text-gray-500">Slope:</span><span class="font-bold ${slopeCls}">${escapeHtml(best.slope)}</span><span class="text-gray-400">(${Number(best.degree) >= 0 ? '+' : ''}${Number(best.degree).toFixed(1)}&deg;)</span></div>`
+                : '';
+            tip.innerHTML = `<div class="font-bold ${best.colorClass}">${escapeHtml(best.text)}</div>
+                <div class="mt-1 text-gray-200 leading-snug">${escapeHtml(msg)}</div>${slopeLine}
+                <div class="mt-1 text-gray-500">${escapeHtml(fmtPrice(best.price))} &bull; ${escapeHtml(formatIST(new Date(best.time * 1000).toISOString()))} IST</div>`;
+            tip.classList.remove('hidden');
+            const host = document.getElementById('main-chart');
+            const w = host.clientWidth, h = host.clientHeight;
+            const tw = tip.offsetWidth, th = tip.offsetHeight;
+            let left = param.point.x + 16;
+            if (left + tw > w - 4) left = param.point.x - tw - 16;
+            left = Math.max(4, Math.min(left, w - tw - 4));
+            let top = param.point.y - th - 14;
+            if (top < 4) top = param.point.y + 20;
+            top = Math.max(4, Math.min(top, h - th - 4));
+            tip.style.left = left + 'px';
+            tip.style.top = top + 'px';
         }
 
         function connectDedicatedWs(symbol, interval) {
@@ -461,7 +570,7 @@
         }
 
         let hasRenderedChart = false;
-        function renderChart(chart) {
+        function renderChart(chart, signals = []) {
             if (!chart || !chart.timestamps || chart.timestamps.length === 0) return;
             if (!mainChart) initCharts();
             const savedRange = hasRenderedChart ? mainChart.timeScale().getVisibleLogicalRange() : null;
@@ -486,9 +595,21 @@
             const isStdDev = chart.strategy === 'stddev';
             const isVwap = chart.strategy === 'vwap';
 
+            if (slopeBgSeries) {
+                if (isStdDev && chart.slope_series) {
+                    slopeBgSeries.setData(candles.map((c, idx) => ({
+                        time: c.time,
+                        value: 1,
+                        color: String(chart.slope_series[idx]).toLowerCase() === 'negative' ? 'rgba(244,63,94,0.10)' : 'rgba(16,185,129,0.10)',
+                    })));
+                } else {
+                    slopeBgSeries.setData([]);
+                }
+            }
+
             if (isStdDev && chart.stddev_bands) {
                 const b = chart.stddev_bands;
-                document.getElementById('chart-title').textContent = `${chart.symbol} (${chart.interval}) • StdDev Regression (±${chart.deviation_factor || 0.7}σ)`;
+                document.getElementById('chart-title').textContent = `${chart.symbol} (${chart.interval}) • StdDev Regression (±${chart.deviation_factor || 1.4}σ)`;
                 line1.applyOptions({ title: 'Reg Middle' }); line2.applyOptions({ title: 'Upper (+1σ)' }); line3.applyOptions({ title: 'Lower (-1σ)' });
                 bandU1.applyOptions({ title: 'Upper2 (+2σ)' }); bandL1.applyOptions({ title: 'Lower2 (-2σ)' });
                 bandU2.applyOptions({ title: 'Upper3 (+3σ)' }); bandL2.applyOptions({ title: 'Lower3 (-3σ)' });
@@ -541,17 +662,41 @@
             }
 
             // Plot strategy BUY / BUYCLOSE / SELL / SELLCLOSE markers
+            chartMarkerIndex = [];
             if (chart.trade_markers && candles.length > 0) {
                 const minT = candles[0].time, maxT = candles[candles.length - 1].time;
+                const candleByTime = new Map(candles.map(c => [c.time, c]));
+                const sigLookup = new Map();
+                for (const s of signals) {
+                    const st = Math.floor(Date.parse(s.timestamp) / 1000);
+                    if (!isNaN(st)) sigLookup.set(`${st}:${s.signal}`, s);
+                }
                 const markers = [];
                 for (const m of chart.trade_markers) {
+                    const isShort = m.side === 'SHORT';
                     if (m.entry_time) {
                         const es = Math.floor(Date.parse(m.entry_time) / 1000);
-                        if (es >= minT && es <= maxT) markers.push({ time: es, position: m.side === 'SHORT' ? 'aboveBar' : 'belowBar', color: m.side === 'SHORT' ? '#f43f5e' : '#10b981', shape: m.side === 'SHORT' ? 'arrowDown' : 'arrowUp', text: `${m.side === 'SHORT' ? 'SELL' : 'BUY'} #${m.id}` });
+                        if (es >= minT && es <= maxT) {
+                            const sigType = isShort ? 'SELL' : 'BUY';
+                            const text = `${sigType} #${m.id}`;
+                            const c = candleByTime.get(es);
+                            const anchor = c ? (isShort ? c.high : c.low) : m.entry_price;
+                            const sig = sigLookup.get(`${es}:${sigType}`);
+                            markers.push({ time: es, position: isShort ? 'aboveBar' : 'belowBar', color: isShort ? '#f43f5e' : '#10b981', shape: isShort ? 'arrowDown' : 'arrowUp', text });
+                            chartMarkerIndex.push({ time: es, price: anchor, text, message: sig ? sig.message : '', slope: sig && sig.slope != null ? sig.slope : null, degree: sig && sig.degree != null ? Number(sig.degree) : null, colorClass: isShort ? 'text-rose-400' : 'text-emerald-400' });
+                        }
                     }
                     if (m.exit_time && m.exit_price !== null) {
                         const xs = Math.floor(Date.parse(m.exit_time) / 1000);
-                        if (xs >= minT && xs <= maxT) markers.push({ time: xs, position: m.side === 'SHORT' ? 'belowBar' : 'aboveBar', color: '#f59e0b', shape: m.side === 'SHORT' ? 'arrowUp' : 'arrowDown', text: `${m.side === 'SHORT' ? 'SELLCLOSE' : 'BUYCLOSE'} #${m.id}` });
+                        if (xs >= minT && xs <= maxT) {
+                            const sigType = isShort ? 'SELLCLOSE' : 'BUYCLOSE';
+                            const text = `${sigType} #${m.id}`;
+                            const c = candleByTime.get(xs);
+                            const anchor = c ? (isShort ? c.low : c.high) : m.exit_price;
+                            const sig = sigLookup.get(`${xs}:${sigType}`);
+                            markers.push({ time: xs, position: isShort ? 'belowBar' : 'aboveBar', color: '#f59e0b', shape: isShort ? 'arrowUp' : 'arrowDown', text });
+                            chartMarkerIndex.push({ time: xs, price: anchor, text, message: sig ? sig.message : '', slope: sig && sig.slope != null ? sig.slope : null, degree: sig && sig.degree != null ? Number(sig.degree) : null, colorClass: 'text-amber-300' });
+                        }
                     }
                 }
                 markers.sort((a, b) => a.time - b.time);
@@ -610,6 +755,43 @@
                 }).join('');
         }
 
+        function renderPnlChart(trades) {
+            if (!pnlChart || !pnlHist || !trades || trades.length === 0) {
+                if (pnlHist) pnlHist.setData([]);
+                return;
+            }
+            const agg = new Map();
+            for (const t of trades) {
+                if (!t.exit_time || t.pnl === null || t.pnl === undefined) continue;
+                const ts = Math.floor(Date.parse(t.exit_time) / 1000);
+                if (isNaN(ts)) continue;
+                const v = Number(t.pnl);
+                if (!isFinite(v)) continue;
+                const cur = agg.get(ts);
+                if (cur) cur.value += v; else agg.set(ts, { time: ts, value: v });
+            }
+            const data = Array.from(agg.values()).sort((a, b) => a.time - b.time)
+                .map(b => ({ time: b.time, value: b.value, color: b.value >= 0 ? 'rgba(16,185,129,0.85)' : 'rgba(244,63,94,0.85)' }));
+            pnlHist.setData(data);
+            const r = mainChart ? mainChart.timeScale().getVisibleRange() : null;
+            if (r) { try { pnlChart.timeScale().setVisibleRange(r); } catch (_) {} }
+            else if (data.length > 0) { pnlChart.timeScale().fitContent(); }
+        }
+
+        function renderStats(s) {
+            const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+            set('stat-total', s?.total_trades ?? 0);
+            set('stat-wins', s?.wins ?? 0);
+            set('stat-losses', s?.losses ?? 0);
+            set('stat-winrate', `${s?.win_rate ?? 0}%`);
+            const netEl = document.getElementById('stat-netpnl');
+            if (netEl) {
+                const pnl = Number(s?.net_pnl ?? 0);
+                netEl.textContent = `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`;
+                netEl.className = `ml-1 ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            }
+        }
+
         let isAnalyzing = false;
         async function runAnalysis(event, silent = false) {
             if (event) event.preventDefault();
@@ -643,6 +825,9 @@
                     payload.deviation_factor = document.getElementById('bt-stddev-dev').value;
                     payload.min_degree = document.getElementById('bt-stddev-deg').value;
                     payload.use_slope = document.getElementById('bt-stddev-useslope').checked;
+                    payload.stop_loss_sigma = document.getElementById('bt-stddev-stop').value;
+                    payload.profit_lock_sigma = document.getElementById('bt-stddev-lock').value;
+                    payload.profit_lock_gap_sigma = document.getElementById('bt-stddev-lockgap').value;
                 }
 
                 const res = await fetch('/api/backtest/', {
@@ -657,12 +842,14 @@
                 const bar = document.getElementById('summary-bar');
                 bar.classList.remove('hidden');
                 const pnlCls = (s.net_pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400';
-                bar.innerHTML = `<span class="text-cyan-300 font-bold">LIVE STRATEGY ANALYSIS</span><span>Candles: <strong class="text-white">${s.candles_tested}</strong></span><span>Trades: <strong class="text-white">${s.total_trades}</strong> (${s.wins}W / ${s.losses}L)</span><span>Win Rate: <strong class="text-white">${s.win_rate}%</strong></span><span>Net PnL: <strong class="${pnlCls}">${s.net_pnl >= 0 ? '+' : ''}$${s.net_pnl.toFixed(2)}</strong></span><span>Max DD: <strong class="text-amber-300">$${s.max_drawdown.toFixed(2)}</strong></span>`;
+                bar.innerHTML = `<span class="text-cyan-300 font-bold">LIVE STRATEGY ANALYSIS</span><span>Feed: <strong class="text-emerald-300">Binance Mainnet</strong></span><span>Candles: <strong class="text-white">${s.candles_tested}</strong></span><span>Trades: <strong class="text-white">${s.total_trades}</strong> (${s.wins}W / ${s.losses}L)</span><span>Win Rate: <strong class="text-white">${s.win_rate}%</strong></span><span>Net PnL: <strong class="${pnlCls}">${s.net_pnl >= 0 ? '+' : ''}$${s.net_pnl.toFixed(2)}</strong></span><span>Max DD: <strong class="text-amber-300">$${s.max_drawdown.toFixed(2)}</strong></span>`;
 
                 document.getElementById('bt-trades-instrument').textContent = `${sym} (${iv})`;
                 document.getElementById('bt-signals-instrument').textContent = `${sym} (${iv})`;
+                renderStats(s);
                 renderTables(data.recent_trades || [], data.recent_signals || []);
-                renderChart(data.chart);
+                renderChart(data.chart, data.recent_signals || []);
+                renderPnlChart(data.recent_trades || []);
                 document.getElementById('chart-legend').textContent = `Updated: ${new Date().toLocaleTimeString()}`;
                 connectDedicatedWs(sym, iv);
             } catch (err) {

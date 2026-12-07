@@ -61,14 +61,18 @@ def run_trading_cycle_for_bot(
         from trading.services.std_dev_strategy_service import StdDevStrategyService
         signal_data = StdDevStrategyService.evaluate_latest_signal(
             df,
-            deviation_factor=float(params.get('deviation_factor', 0.7)),
+            deviation_factor=float(params.get('deviation_factor', 1.4)),
             chunk_size=int(params.get('chunk_size', 500)),
             rolling=bool(params.get('rolling', True)),
-            min_degree=float(params.get('min_degree', 20.0)),
+            min_degree=float(params.get('min_degree', 35.0)),
             use_slope=bool(params.get('use_slope', True)),
+            profit_lock_sigma=float(params.get('profit_lock_sigma', 0.9)),
+            profit_lock_gap_sigma=float(params.get('profit_lock_gap_sigma', 0.05)),
+            stop_loss_sigma=float(params.get('stop_loss_sigma', 1.25)),
             open_side=open_trade.side if open_trade else None,
             open_notes=open_trade.notes if open_trade else "",
             open_entry_time=open_trade.entry_time if open_trade else None,
+            open_entry_price=float(open_trade.entry_price) if open_trade else None,
         )
     else:
         signal_data = StrategyService.evaluate_latest_signal(

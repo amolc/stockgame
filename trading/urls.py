@@ -10,6 +10,7 @@ urlpatterns = [
     path('strategy/<str:strategy_slug>/', views.strategy_detail_view, name='strategy_detail'),
     path('accounts/', views.accounts_view, name='accounts'),
     path('accounts/<int:account_id>/', views.account_detail_view, name='account_detail'),
+    path('bots/<int:bot_id>/trades-chart/', views.bot_trades_chart_view, name='bot_trades_chart'),
     path('binance-setup/', views.binance_setup_view, name='binance_setup'),
     path('api/status/', views.api_status_view, name='api_status'),
     path('api/backtest/', views.api_backtest_view, name='api_backtest'),

@@ -165,7 +165,12 @@
                     {% for bot in bots %}
                     <tr class="hover:bg-gray-800/30 transition-colors" data-bot-id="{{ bot.id }}">
                         <td class="px-4 py-2.5">
-                            <input type="text" id="bot-symbol-{{ bot.id }}" value="{{ bot.symbol }}" class="form-input font-mono uppercase !w-28 !py-1">
+                            <div class="flex items-center gap-1.5">
+                                <input type="text" id="bot-symbol-{{ bot.id }}" value="{{ bot.symbol }}" class="form-input font-mono uppercase !w-28 !py-1">
+                                <a href="{% url 'trading:bot_trades_chart' bot.id %}" target="_blank" class="px-1.5 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[11px] rounded border border-gray-700" title="View executed trades chart">
+                                    <i class="fa-solid fa-chart-line"></i>
+                                </a>
+                            </div>
                         </td>
                         <td class="px-3 py-2.5 font-mono text-cyan-300 whitespace-nowrap" id="bot-price-{{ bot.id }}">--</td>
                         <td class="px-3 py-2.5 min-w-[84px]">
@@ -215,8 +220,11 @@
                                     {% endif %}
                                 </select>
                                 <input type="number" min="20" max="5000" id="bot-stddev-chunk-{{ bot.id }}" value="{{ bot.strategy_params.chunk_size|default:500 }}" class="form-input font-mono !w-16 !py-1 text-center" title="Chunk Size">
-                                <input type="number" min="0.1" step="0.05" id="bot-stddev-dev-{{ bot.id }}" value="{{ bot.strategy_params.deviation_factor|default:0.7 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Dev Factor">
-                                <input type="number" min="0" step="1" id="bot-stddev-deg-{{ bot.id }}" value="{{ bot.strategy_params.min_degree|default:20 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Min Degree">
+                                <input type="number" min="0.1" step="0.05" id="bot-stddev-dev-{{ bot.id }}" value="{{ bot.strategy_params.deviation_factor|default:1.4 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Dev Factor">
+                                <input type="number" min="0" step="1" id="bot-stddev-deg-{{ bot.id }}" value="{{ bot.strategy_params.min_degree|default:35 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Min Degree">
+                                <input type="number" min="0" step="0.05" id="bot-stddev-stop-{{ bot.id }}" value="{{ bot.strategy_params.stop_loss_sigma|default:1.25 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Stop Loss σ">
+                                <input type="number" min="0" step="0.05" id="bot-stddev-lock-{{ bot.id }}" value="{{ bot.strategy_params.profit_lock_sigma|default:0.9 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Profit Lock @ σ">
+                                <input type="number" min="0" step="0.05" id="bot-stddev-lockgap-{{ bot.id }}" value="{{ bot.strategy_params.profit_lock_gap_sigma|default:0.05 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Profit Lock Gap σ">
                                 <label class="inline-flex items-center gap-1 text-[10px] text-gray-300 cursor-pointer pl-1" title="Use Slope Filter">
                                     <input type="checkbox" id="bot-stddev-slope-{{ bot.id }}" {% if bot.strategy_params.use_slope != False %}checked{% endif %} class="accent-cyan-500">
                                     <span>Slope</span>
@@ -255,9 +263,6 @@
                                 <button type="button" onclick="toggleBot({{ bot.id }})" id="bot-toggle-btn-{{ bot.id }}" class="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 text-[11px] rounded border border-gray-700">
                                     {% if bot.is_active %}Pause{% else %}Start{% endif %}
                                 </button>
-                                <a href="/strategy/{{ bot.strategy_type }}/?bot_id={{ bot.id }}" class="px-2 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[11px] rounded border border-gray-700" title="Open Strategy Chart">
-                                    <i class="fa-solid fa-chart-line"></i>
-                                </a>
                             </div>
                         </td>
                     </tr>
@@ -717,12 +722,18 @@
                     sl_pct: parseFloat(document.getElementById(`bot-vwap-sl-${botId}`).value) || 0.3,
                 };
             } else if (strat === 'stddev') {
+                const lockNum = parseFloat(document.getElementById(`bot-stddev-lock-${botId}`).value);
+                const lockGapNum = parseFloat(document.getElementById(`bot-stddev-lockgap-${botId}`).value);
+                const stopNum = parseFloat(document.getElementById(`bot-stddev-stop-${botId}`).value);
                 strategyParams = {
                     rolling: document.getElementById(`bot-stddev-mode-${botId}`).value === 'rolling',
                     chunk_size: parseInt(document.getElementById(`bot-stddev-chunk-${botId}`).value) || 500,
-                    deviation_factor: parseFloat(document.getElementById(`bot-stddev-dev-${botId}`).value) || 0.7,
-                    min_degree: parseFloat(document.getElementById(`bot-stddev-deg-${botId}`).value) || 20,
+                    deviation_factor: parseFloat(document.getElementById(`bot-stddev-dev-${botId}`).value) || 1.4,
+                    min_degree: parseFloat(document.getElementById(`bot-stddev-deg-${botId}`).value) || 35,
                     use_slope: document.getElementById(`bot-stddev-slope-${botId}`).checked,
+                    stop_loss_sigma: Number.isFinite(stopNum) ? stopNum : 1.25,
+                    profit_lock_sigma: Number.isFinite(lockNum) ? lockNum : 0.9,
+                    profit_lock_gap_sigma: Number.isFinite(lockGapNum) ? lockGapNum : 0.05,
                 };
             }
             const payload = {
@@ -754,7 +765,7 @@
                     if (st === 'vwap' || st === 'vwap_both') {
                         stratLabel = `${st === 'vwap_both' ? 'VWAP L+S' : 'VWAP'} (win=${sp.vwap_window ?? 21}, dev=${sp.deviation_factor ?? 0.3}, TP=${sp.tp_pct ?? 1.0}%, SL=${sp.sl_pct ?? 0.3}%)`;
                     } else if (st === 'stddev') {
-                        stratLabel = `StdDev (${sp.rolling === false ? 'Static' : 'Rolling'}, chunk=${sp.chunk_size ?? 500}, dev=${sp.deviation_factor ?? 0.7}, deg=${sp.min_degree ?? 20}°, slope=${sp.use_slope === false ? 'off' : 'on'})`;
+                        stratLabel = `StdDev (${sp.rolling === false ? 'Static' : 'Rolling'}, chunk=${sp.chunk_size ?? 500}, dev=${sp.deviation_factor ?? 1.4}, deg=${sp.min_degree ?? 35}°, slope=${sp.use_slope === false ? 'off' : 'on'}, stop=${sp.stop_loss_sigma ?? 1.25}σ, lock=${sp.profit_lock_sigma ?? 0.9}σ/${sp.profit_lock_gap_sigma ?? 0.05}σ)`;
                     }
                     showBanner(`Saved ${data.bot.symbol} (${data.bot.interval}, ${stratLabel}, ${qtyLabel}, ${data.bot.mode}).`, 'success');
                     await refreshAccountBots();

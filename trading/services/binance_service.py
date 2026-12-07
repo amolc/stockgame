@@ -129,6 +129,22 @@ class BinanceService:
         except Exception as exc:
             return False, str(exc), None
 
+    @staticmethod
+    def _klines_to_dataframe(raw_klines) -> pd.DataFrame:
+        columns = [
+            "open_time", "open", "high", "low", "close", "volume",
+            "close_time", "quote_asset_volume", "number_of_trades",
+            "taker_buy_base_asset_volume", "taker_buy_quote_asset_volume", "ignore",
+        ]
+        df = pd.DataFrame(raw_klines, columns=columns)
+        df = df[["open_time", "open", "high", "low", "close", "volume"]].copy()
+        df["datetime"] = pd.to_datetime(df["open_time"], unit="ms", utc=True)
+        df.set_index("datetime", inplace=True)
+        df.drop(columns=["open_time"], inplace=True)
+        for col in ["open", "high", "low", "close", "volume"]:
+            df[col] = df[col].astype(float)
+        return df
+
     def fetch_klines(self, symbol: str = "BTCUSDT", interval: str = "15m", lookback: str = "3 days ago UTC") -> pd.DataFrame:
         sym = symbol.upper()
         env_key = (self.demo, self.testnet, self.market)
@@ -160,23 +176,41 @@ class BinanceService:
         if not raw_klines:
             raise ValueError(f"No kline data returned from Binance for {sym} ({interval})")
 
-        columns = [
-            "open_time", "open", "high", "low", "close", "volume",
-            "close_time", "quote_asset_volume", "number_of_trades",
-            "taker_buy_base_asset_volume", "taker_buy_quote_asset_volume", "ignore",
-        ]
-        df = pd.DataFrame(raw_klines, columns=columns)
-        df = df[["open_time", "open", "high", "low", "close", "volume"]].copy()
-
-        df["datetime"] = pd.to_datetime(df["open_time"], unit="ms", utc=True)
-        df.set_index("datetime", inplace=True)
-        df.drop(columns=["open_time"], inplace=True)
-
-        for col in ["open", "high", "low", "close", "volume"]:
-            df[col] = df[col].astype(float)
-
+        df = self._klines_to_dataframe(raw_klines)
         ws_manager.set_klines(env_key, sym, interval, df)
         return df
+
+    def fetch_klines_history(self, symbol: str = "BTCUSDT", interval: str = "15m", limit: int = 3000) -> pd.DataFrame:
+        """Fetch paginated klines (up to ``limit``) for charting/history.
+
+        Bypasses the WebSocket kline cache so the full window is returned.
+        """
+        sym = symbol.upper()
+        limit = int(limit)
+        if not self.is_futures or limit <= 1500:
+            return self.fetch_klines(symbol=sym, interval=interval)
+
+        rows = []
+        end = None
+        while len(rows) < limit:
+            n = min(1500, limit - len(rows))
+            try:
+                if end is not None:
+                    batch = self.client.futures_klines(symbol=sym, interval=interval, limit=n, endTime=end)
+                else:
+                    batch = self.client.futures_klines(symbol=sym, interval=interval, limit=n)
+            except Exception:
+                if rows:
+                    break
+                raise
+            if not batch:
+                break
+            rows = batch + rows
+            end = batch[0][0] - 1
+
+        if not rows:
+            raise ValueError(f"No kline data returned from Binance for {sym} ({interval})")
+        return self._klines_to_dataframe(rows)
 
     def get_ticker_price(self, symbol: str = "BTCUSDT") -> float:
         sym = symbol.upper()

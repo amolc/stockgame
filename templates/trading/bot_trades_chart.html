@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StockGame - {{ bot.symbol }} Executed Trades</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        body { background-color: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .glass-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; }
+        .stat-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; }
+        .marker-tooltip { max-height: 280px; overflow-y: auto; }
+    </style>
+</head>
+<body class="p-6 md:p-10">
+    <header class="flex flex-col lg:flex-row justify-between items-start lg:items-center pb-5 border-b border-gray-800 gap-4">
+        <div>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <h1 class="text-xl font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-chart-line text-cyan-400"></i> {{ bot.symbol }}
+                </h1>
+                <span class="px-2 py-0.5 text-[11px] font-mono rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">{{ bot.interval }}</span>
+                <span class="px-2 py-0.5 text-[11px] font-mono rounded bg-purple-500/15 text-purple-300 border border-purple-500/30">{{ bot.strategy_type|upper }}</span>
+                <span class="px-2 py-0.5 text-[11px] font-mono rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Actual Trades</span>
+            </div>
+            <p class="text-xs font-mono text-gray-400 mt-1">
+                {{ bot.account.name|default:"Default" }} • {{ bot.name }} •
+                Execution feed: <span class="text-gray-200" id="feed-label">--</span> •
+                Chart window: <span class="text-gray-200" id="window-label">--</span> •
+                Generated: <span class="text-gray-200">{{ payload.generated_at }}</span>
+            </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            {% if bot.account_id %}
+            <a href="{% url 'trading:account_detail' bot.account_id %}" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium text-xs rounded-lg border border-gray-700 flex items-center gap-1.5">
+                <i class="fa-solid fa-arrow-left"></i> Back to Portfolio
+            </a>
+            {% endif %}
+            <button type="button" onclick="window.location.reload()" class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs rounded-lg flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> Refresh
+            </button>
+        </div>
+    </header>
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mt-5">
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Trades</div>
+            <div class="text-lg font-mono font-bold text-white" id="stat-total">0</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Closed</div>
+            <div class="text-lg font-mono font-bold text-cyan-300" id="stat-closed">0</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Open</div>
+            <div class="text-lg font-mono font-bold text-blue-300" id="stat-open">0</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Wins</div>
+            <div class="text-lg font-mono font-bold text-emerald-400" id="stat-wins">0</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Losses</div>
+            <div class="text-lg font-mono font-bold text-rose-400" id="stat-losses">0</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Win Rate</div>
+            <div class="text-lg font-mono font-bold text-cyan-300" id="stat-winrate">0%</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Net PnL</div>
+            <div class="text-lg font-mono font-bold text-white" id="stat-netpnl">$0.00</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Max Drawdown</div>
+            <div class="text-lg font-mono font-bold text-amber-300" id="stat-maxdd">$0.00</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Avg Win</div>
+            <div class="text-lg font-mono font-bold text-emerald-400" id="stat-avgwin">$0.00</div>
+        </div>
+        <div class="stat-card p-3">
+            <div class="text-[10px] uppercase tracking-wider text-gray-500">Avg Loss</div>
+            <div class="text-lg font-mono font-bold text-rose-400" id="stat-avgloss">$0.00</div>
+        </div>
+    </div>
+
+    <div class="glass-card p-5 mt-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-chart-area text-emerald-400"></i> Executed Trades
+            </h2>
+            <div class="flex flex-wrap items-center gap-3 text-[11px] font-mono text-gray-400">
+                <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-400 align-middle mr-1"></span>BUY</span>
+                <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-rose-400 align-middle mr-1"></span>SELL</span>
+                <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-amber-400 align-middle mr-1"></span>CLOSE</span>
+                <span class="text-gray-600">Hover a marker for trade details</span>
+                <button type="button" onclick="if (mainChart) mainChart.timeScale().fitContent();" class="px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-gray-700">Fit</button>
+            </div>
+        </div>
+        <div id="chart-error" class="hidden mb-3 px-3 py-2 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs font-mono"></div>
+        <div class="relative">
+            <div id="executed-chart" class="w-full h-[500px] rounded-lg overflow-hidden border border-gray-800"></div>
+            <div id="marker-tooltip" class="hidden absolute z-30 pointer-events-none max-w-sm rounded-lg border border-cyan-500/40 bg-[#0d1117]/95 px-3 py-2 text-[11px] font-mono shadow-2xl backdrop-blur-sm marker-tooltip"></div>
+        </div>
+        <div class="mt-3">
+            <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-mono text-gray-400"><i class="fa-solid fa-chart-column text-emerald-400 mr-1"></i> Realised PnL by exit</span>
+                <span class="text-[10px] font-mono text-gray-600">green = profit · red = loss</span>
+            </div>
+            <div id="pnl-chart" class="w-full h-[170px] rounded-lg overflow-hidden border border-gray-800"></div>
+        </div>
+        <p class="text-[11px] font-mono text-gray-500 mt-2">
+            Showing only trades from the bot's Trade log — no backtest data. Chart candles use the bot's execution feed.
+        </p>
+    </div>
+
+    <div class="glass-card mt-5 overflow-hidden">
+        <div class="px-5 py-3 border-b border-gray-800 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-receipt text-amber-400"></i> Trade Log
+            </h2>
+            <span class="text-[11px] font-mono text-gray-500">{{ trade_rows|length }} executed</span>
+        </div>
+        <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+            <table class="w-full text-xs text-left">
+                <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                    <tr>
+                        <th class="py-2 px-4">ID</th>
+                        <th class="py-2 px-3">Side</th>
+                        <th class="py-2 px-3">Status</th>
+                        <th class="py-2 px-3">Entry Time</th>
+                        <th class="py-2 px-3">Entry</th>
+                        <th class="py-2 px-3">Qty</th>
+                        <th class="py-2 px-3">Exit Time</th>
+                        <th class="py-2 px-3">Exit</th>
+                        <th class="py-2 px-3">PnL</th>
+                        <th class="py-2 px-4">Notes</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-800 font-mono">
+                    {% for t in trade_rows %}
+                    <tr class="hover:bg-gray-800/30">
+                        <td class="py-2 px-4 text-gray-400 whitespace-nowrap">#{{ t.id }}</td>
+                        <td class="py-2 px-3 whitespace-nowrap">
+                            <span class="px-1.5 py-0.5 rounded text-[10px] {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span>
+                        </td>
+                        <td class="py-2 px-3 whitespace-nowrap">
+                            {% if t.status == 'OPEN' %}
+                            <span class="px-1.5 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-300">OPEN</span>
+                            {% elif t.is_win %}
+                            <span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300">WIN</span>
+                            {% else %}
+                            <span class="px-1.5 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-300">LOSS</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-2 px-3 text-gray-400 whitespace-nowrap">{{ t.entry_time }}</td>
+                        <td class="py-2 px-3 text-white whitespace-nowrap">${{ t.entry_price|floatformat:2 }}</td>
+                        <td class="py-2 px-3 text-gray-300 whitespace-nowrap">{{ t.quantity|floatformat:5 }}</td>
+                        <td class="py-2 px-3 text-gray-400 whitespace-nowrap">{{ t.exit_time }}</td>
+                        <td class="py-2 px-3 text-gray-300 whitespace-nowrap">{% if t.exit_price is None %}-{% else %}${{ t.exit_price|floatformat:2 }}{% endif %}</td>
+                        <td class="py-2 px-3 whitespace-nowrap">
+                            {% if t.pnl is None %}
+                            <span class="text-gray-500">-</span>
+                            {% else %}
+                            <span class="{% if t.pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if t.pnl >= 0 %}+{% endif %}${{ t.pnl|floatformat:2 }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-2 px-4 text-[11px] text-gray-400 whitespace-normal break-words max-w-[420px]" title="{{ t.notes }}">{{ t.notes }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="10" class="py-8 text-center text-gray-500">No executed trades for this bot yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {{ payload|json_script:"bot-trades-data" }}
+    <script>
+        const payload = JSON.parse(document.getElementById('bot-trades-data').textContent);
+        const stats = payload.stats || {};
+        const tradeById = new Map((payload.trades || []).map(t => [t.id, t]));
+        const candleByTime = new Map((payload.candles || []).map(c => [c.time, c]));
+        let mainChart = null, pnlChart = null, candleSeries = null;
+        const fmtNum = (v, digits = 2) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+        const fmtPrice = (v) => (v === null || v === undefined || isNaN(v)) ? '--' : '$' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const fmtPnl = (v) => (v === null || v === undefined || isNaN(v)) ? '--' : `${Number(v) >= 0 ? '+' : '-'}$${fmtNum(Math.abs(Number(v)))}`;
+        const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+        setText('feed-label', (payload.bot && payload.bot.feed) || '--');
+        if (payload.window) {
+            const fmt = (ts) => new Date(ts * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+            setText('window-label', `${fmt(payload.window.from)} → ${fmt(payload.window.to)} IST`);
+        }
+        setText('stat-total', stats.total ?? 0);
+        setText('stat-closed', stats.closed ?? 0);
+        setText('stat-open', stats.open ?? 0);
+        setText('stat-wins', stats.wins ?? 0);
+        setText('stat-losses', stats.losses ?? 0);
+        setText('stat-winrate', `${stats.win_rate ?? 0}%`);
+        setText('stat-maxdd', `$${fmtNum(stats.max_drawdown)}`);
+        setText('stat-avgwin', `+$${fmtNum(stats.avg_win)}`);
+        setText('stat-avgloss', `-$${fmtNum(Math.abs(stats.avg_loss || 0))}`);
+        const netEl = document.getElementById('stat-netpnl');
+        if (netEl) {
+            const net = Number(stats.net_pnl || 0);
+            netEl.textContent = `${net >= 0 ? '+' : '-'}$${fmtNum(Math.abs(net))}`;
+            netEl.className = `text-lg font-mono font-bold ${net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+        }
+
+        function renderMarkerTooltip(param) {
+            const tip = document.getElementById('marker-tooltip');
+            if (!tip) return;
+            const markers = payload.markers || [];
+            if (!param || !param.point || !mainChart || markers.length === 0) {
+                tip.classList.add('hidden');
+                return;
+            }
+            const ts = mainChart.timeScale();
+            let best = null, bestDx = Infinity;
+            for (const mk of markers) {
+                const mx = ts.timeToCoordinate(mk.time);
+                if (mx === null) continue;
+                const candle = candleByTime.get(mk.time);
+                const anchor = candle ? (mk.position === 'belowBar' ? candle.low : candle.high) : mk.price;
+                const my = candleSeries.priceToCoordinate(anchor);
+                if (my === null) continue;
+                const dx = Math.abs(mx - param.point.x);
+                const dy = Math.abs(my - param.point.y);
+                if (dx <= 42 && dy <= 70 && dx < bestDx) { best = mk; bestDx = dx; }
+            }
+            if (!best) {
+                tip.classList.add('hidden');
+                return;
+            }
+            const trade = tradeById.get(best.trade_id) || {};
+            const isShort = (trade.side || '').toUpperCase() === 'SHORT';
+            const pnl = trade.pnl;
+            const pnlCls = pnl === null || pnl === undefined ? 'text-gray-400' : (pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+            tip.innerHTML = `
+                <div class="font-bold text-white">#${trade.id} ${escapeHtml(trade.side || '')} · ${best.kind === 'entry' ? 'ENTRY' : 'EXIT'}</div>
+                <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-gray-300">
+                    <span class="text-gray-500">Entry</span><span>${fmtPrice(trade.entry_price)} · ${trade.entry_time || '-'}</span>
+                    <span class="text-gray-500">Exit</span><span>${trade.exit_price === null || trade.exit_price === undefined ? '-' : fmtPrice(trade.exit_price)} · ${trade.exit_time || '-'}</span>
+                    <span class="text-gray-500">Qty</span><span>${trade.quantity ?? '-'}</span>
+                    <span class="text-gray-500">PnL</span><span class="${pnlCls}">${fmtPnl(pnl)}</span>
+                    <span class="text-gray-500">Status</span><span>${escapeHtml(trade.status || '-')}</span>
+                </div>
+                <div class="mt-1.5 pt-1.5 border-t border-gray-800 text-gray-400 whitespace-normal break-words">${escapeHtml(trade.notes || 'No notes')}</div>`;
+            tip.classList.remove('hidden');
+            const host = document.getElementById('executed-chart');
+            const w = host.clientWidth, h = host.clientHeight;
+            const tw = tip.offsetWidth, th = tip.offsetHeight;
+            let left = param.point.x + 16;
+            if (left + tw > w - 4) left = param.point.x - tw - 16;
+            left = Math.max(4, Math.min(left, w - tw - 4));
+            let top = param.point.y - th - 14;
+            if (top < 4) top = param.point.y + 20;
+            top = Math.max(4, Math.min(top, h - th - 4));
+            tip.style.left = left + 'px';
+            tip.style.top = top + 'px';
+        }
+
+        if (payload.error) {
+            const err = document.getElementById('chart-error');
+            err.textContent = `Chart data error: ${payload.error}`;
+            err.classList.remove('hidden');
+        } else if (!payload.candles || payload.candles.length === 0) {
+            const err = document.getElementById('chart-error');
+            err.textContent = 'No candle data returned for this bot.';
+            err.classList.remove('hidden');
+        } else {
+            const el = document.getElementById('executed-chart');
+            const localTimeFmt = (ts) => new Date(ts * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+            mainChart = LightweightCharts.createChart(el, {
+                width: el.clientWidth,
+                height: 500,
+                localization: { timeFormatter: localTimeFmt },
+                layout: { background: { type: 'solid', color: '#0d1117' }, textColor: '#8b949e' },
+                grid: { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
+                rightPriceScale: { borderColor: '#30363d' },
+                timeScale: { borderColor: '#30363d', timeVisible: true, secondsVisible: false },
+                crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+            });
+            candleSeries = mainChart.addCandlestickSeries({
+                upColor: '#10b981', downColor: '#f43f5e',
+                borderUpColor: '#10b981', borderDownColor: '#f43f5e',
+                wickUpColor: '#10b981', wickDownColor: '#f43f5e',
+            });
+            candleSeries.setData(payload.candles.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close })));
+            const chartMarkers = (payload.markers || []).map(m => ({ time: m.time, position: m.position, color: m.color, shape: m.shape, text: m.text }));
+            if (chartMarkers.length) candleSeries.setMarkers(chartMarkers);
+            if (chartMarkers.length) {
+                const mtimes = chartMarkers.map(m => m.time);
+                const from = Math.min(...mtimes), to = Math.max(...mtimes);
+                const pad = Math.max(60, Math.round((to - from) * 0.08));
+                try { mainChart.timeScale().setVisibleRange({ from: from - pad, to: to + pad }); } catch (_) { mainChart.timeScale().fitContent(); }
+            } else {
+                mainChart.timeScale().fitContent();
+            }
+            mainChart.subscribeCrosshairMove(renderMarkerTooltip);
+
+            const pnlEl = document.getElementById('pnl-chart');
+            pnlChart = LightweightCharts.createChart(pnlEl, {
+                width: pnlEl.clientWidth,
+                height: 170,
+                localization: { timeFormatter: localTimeFmt },
+                layout: { background: { type: 'solid', color: '#0d1117' }, textColor: '#8b949e' },
+                grid: { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
+                rightPriceScale: { borderColor: '#30363d' },
+                timeScale: { borderColor: '#30363d', timeVisible: true, secondsVisible: false },
+            });
+            const pnlSeries = pnlChart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+            pnlSeries.createPriceLine({ price: 0, color: '#30363d', lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+            const pnlByTime = new Map();
+            for (const m of (payload.markers || [])) {
+                if (m.kind !== 'exit') continue;
+                const trade = tradeById.get(m.trade_id);
+                if (!trade || trade.pnl === null || trade.pnl === undefined) continue;
+                const cur = pnlByTime.get(m.time);
+                if (cur) cur.value += Number(trade.pnl);
+                else pnlByTime.set(m.time, { time: m.time, value: Number(trade.pnl) });
+            }
+            const pnlData = Array.from(pnlByTime.values()).sort((a, b) => a.time - b.time)
+                .map(p => ({ time: p.time, value: p.value, color: p.value >= 0 ? 'rgba(16,185,129,0.85)' : 'rgba(244,63,94,0.85)' }));
+            pnlSeries.setData(pnlData);
+            const mainRange = mainChart.timeScale().getVisibleRange();
+            if (mainRange) { try { pnlChart.timeScale().setVisibleRange(mainRange); } catch (_) {} }
+            let syncing = false;
+            mainChart.timeScale().subscribeVisibleTimeRangeChange((r) => {
+                if (r && pnlChart && !syncing) { syncing = true; try { pnlChart.timeScale().setVisibleRange(r); } catch (_) {} syncing = false; }
+            });
+            pnlChart.timeScale().subscribeVisibleTimeRangeChange((r) => {
+                if (r && mainChart && !syncing) { syncing = true; try { mainChart.timeScale().setVisibleRange(r); } catch (_) {} syncing = false; }
+            });
+
+            window.addEventListener('resize', () => {
+                if (el.clientWidth > 0) mainChart.applyOptions({ width: el.clientWidth });
+                if (pnlEl.clientWidth > 0) pnlChart.applyOptions({ width: pnlEl.clientWidth });
+            });
+        }
+    </script>
+</body>
+</html>

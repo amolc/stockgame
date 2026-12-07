@@ -255,6 +255,162 @@ def account_detail_view(request, account_id: int):
 
 
 @_superadmin_required(api=False)
+def bot_trades_chart_view(request, bot_id: int):
+    """Chart of a bot's candles with only the trades actually executed (not a backtest)."""
+    import bisect
+
+    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    trades = list(Trade.objects.filter(bot_config=bot).order_by('entry_time'))
+
+    closed = [t for t in trades if t.exit_time is not None]
+    wins = sum(1 for t in closed if (t.pnl or 0) > 0)
+    losses = len(closed) - wins
+    net_pnl = sum(float(t.pnl) for t in closed if t.pnl is not None)
+
+    equity = 0.0
+    peak_equity = 0.0
+    max_dd = 0.0
+    gross_win = 0.0
+    gross_loss = 0.0
+    for t in sorted([t for t in closed if t.pnl is not None], key=lambda x: x.exit_time):
+        pnl = float(t.pnl)
+        equity += pnl
+        peak_equity = max(peak_equity, equity)
+        max_dd = max(max_dd, peak_equity - equity)
+        if pnl > 0:
+            gross_win += pnl
+        elif pnl < 0:
+            gross_loss += pnl
+
+    def _fmt_ist(dt):
+        return timezone.localtime(dt).strftime('%m-%d %H:%M') if dt else '-'
+
+    trade_rows = []
+    for t in sorted(trades, key=lambda x: x.entry_time, reverse=True):
+        trade_rows.append({
+            'id': t.id,
+            'side': t.side,
+            'status': t.status,
+            'entry_time': _fmt_ist(t.entry_time),
+            'entry_price': float(t.entry_price),
+            'quantity': float(t.quantity),
+            'exit_time': _fmt_ist(t.exit_time),
+            'exit_price': float(t.exit_price) if t.exit_price is not None else None,
+            'pnl': float(t.pnl) if t.pnl is not None else None,
+            'pnl_pct': float(t.pnl_pct) if t.pnl_pct is not None else None,
+            'is_win': bool(t.is_win),
+            'notes': t.notes or '',
+        })
+
+    payload = {
+        'bot': {
+            'id': bot.id,
+            'name': bot.name,
+            'symbol': bot.symbol,
+            'interval': bot.interval,
+            'strategy_type': bot.strategy_type,
+            'account_name': bot.account.name if bot.account_id else 'Default',
+            'mode': bot.mode,
+            'feed': 'Demo' if bot.account and bot.account.environment == 'DEMO' else (
+                'Testnet' if bot.account and bot.account.environment == 'TESTNET' else (
+                    'Paper' if bot.account and bot.account.environment == 'PAPER' else 'Live'
+                )
+            ),
+            'account_id': bot.account_id,
+        },
+        'candles': [],
+        'markers': [],
+        'trades': trade_rows,
+        'generated_at': timezone.localtime().strftime('%m-%d %H:%M:%S'),
+        'stats': {
+            'total': len(trades),
+            'closed': len(closed),
+            'open': len(trades) - len(closed),
+            'wins': wins,
+            'losses': losses,
+            'win_rate': round(wins / len(closed) * 100, 1) if closed else 0,
+            'net_pnl': round(net_pnl, 2),
+            'max_drawdown': round(max_dd, 2),
+            'avg_win': round(gross_win / wins, 2) if wins else 0.0,
+            'avg_loss': round(gross_loss / losses, 2) if losses else 0.0,
+            'gross_win': round(gross_win, 2),
+            'gross_loss': round(gross_loss, 2),
+            'profit_factor': round(gross_win / abs(gross_loss), 2) if gross_loss else None,
+        },
+        'window': None,
+        'error': None,
+    }
+
+    try:
+        client = BinanceService.for_bot(bot)
+        df = client.fetch_klines_history(symbol=bot.symbol, interval=bot.interval, limit=3000)
+        if client.is_demo:
+            payload['bot']['feed'] = 'Demo'
+        elif client.testnet:
+            payload['bot']['feed'] = 'Testnet'
+    except Exception as exc:
+        payload['error'] = str(exc)
+        return render(request, 'trading/bot_trades_chart.html', {'bot': bot, 'payload': payload, 'trade_rows': trade_rows})
+
+    times = [int(ts.timestamp()) for ts in df.index]
+    payload['candles'] = [
+        {'time': t, 'open': float(o), 'high': float(h), 'low': float(l), 'close': float(c)}
+        for t, o, h, l, c in zip(times, df['open'], df['high'], df['low'], df['close'])
+    ]
+    if times:
+        spacing = (times[1] - times[0]) if len(times) > 1 else 300
+
+        def _snap(dt):
+            u = int(dt.timestamp())
+            i = bisect.bisect_left(times, u)
+            best = None
+            for j in (i - 1, i):
+                if 0 <= j < len(times) and (best is None or abs(times[j] - u) < abs(times[best] - u)):
+                    best = j
+            if best is None or abs(times[best] - u) > spacing * 1.5:
+                return None
+            return times[best]
+
+        markers = []
+        for t in trades:
+            is_short = t.side == 'SHORT'
+            entry_t = _snap(t.entry_time) if t.entry_time else None
+            if entry_t is not None:
+                markers.append({
+                    'time': entry_t,
+                    'position': 'aboveBar' if is_short else 'belowBar',
+                    'color': '#f43f5e' if is_short else '#10b981',
+                    'shape': 'arrowDown' if is_short else 'arrowUp',
+                    'text': f"{'SELL' if is_short else 'BUY'} #{t.id}",
+                    'trade_id': t.id,
+                    'kind': 'entry',
+                    'price': float(t.entry_price),
+                })
+            if t.exit_time is not None and t.exit_price is not None:
+                exit_t = _snap(t.exit_time)
+                if exit_t is not None:
+                    pnl = float(t.pnl) if t.pnl is not None else None
+                    pnl_txt = ''
+                    if pnl is not None:
+                        pnl_txt = f" {'+' if pnl >= 0 else '-'}${abs(pnl):,.2f}"
+                    markers.append({
+                        'time': exit_t,
+                        'position': 'belowBar' if is_short else 'aboveBar',
+                        'color': '#f59e0b',
+                        'shape': 'arrowUp' if is_short else 'arrowDown',
+                        'text': f"{'SELLCLOSE' if is_short else 'BUYCLOSE'} #{t.id}{pnl_txt}",
+                        'trade_id': t.id,
+                        'kind': 'exit',
+                        'price': float(t.exit_price),
+                    })
+        markers.sort(key=lambda m: m['time'])
+        payload['markers'] = markers
+        payload['window'] = {'from': times[0], 'to': times[-1]}
+
+    return render(request, 'trading/bot_trades_chart.html', {'bot': bot, 'payload': payload, 'trade_rows': trade_rows})
+
+
+@_superadmin_required(api=False)
 def binance_setup_view(request):
     """Step-by-step guide for creating a Binance Demo account, API keys, and activating Futures."""
     return render(request, 'trading/binance_setup.html')
@@ -460,10 +616,10 @@ def api_status_view(request):
                 from trading.services.std_dev_strategy_service import StdDevStrategyService
                 df = StdDevStrategyService.prepare_dataframe(
                     raw_df,
-                    deviation_factor=float(s_params.get('deviation_factor', 0.7)),
+                    deviation_factor=float(s_params.get('deviation_factor', 1.4)),
                     chunk_size=int(s_params.get('chunk_size', 500)),
                     rolling=bool(s_params.get('rolling', True)),
-                    min_degree=float(s_params.get('min_degree', 20.0)),
+                    min_degree=float(s_params.get('min_degree', 35.0)),
                     use_slope=bool(s_params.get('use_slope', True)),
                 ).tail(120)
                 chart_data = {
@@ -476,7 +632,7 @@ def api_status_view(request):
                     'fast_period': int(s_params.get('chunk_size', 500)),
                     'slow_period': int(s_params.get('chunk_size', 500)),
                     'vslow_period': int(s_params.get('chunk_size', 500)),
-                    'deviation_factor': float(s_params.get('deviation_factor', 0.7)),
+                    'deviation_factor': float(s_params.get('deviation_factor', 1.4)),
                     'timestamps': [ts.isoformat() for ts in df.index],
                     'unix_times': [int(ts.timestamp()) for ts in df.index],
                     'open': [float(v) for v in df['open']],
@@ -505,6 +661,7 @@ def api_status_view(request):
                         'degree': round(float(df['degree'].iloc[-1]), 1) if len(df) > 0 else 0.0,
                     },
                     'stddev_diff': [float(c - m) for c, m in zip(df['close'], df['middle'])],
+                    'slope_series': [str(v) for v in df['slope']],
                     'trade_markers': markers,
                 }
             elif strat in ('vwap', 'vwap_both') and len(raw_df) >= 31:
@@ -690,7 +847,14 @@ def api_backtest_view(request):
         from trading.services.vwap_strategy_service import VwapStrategyService
         from trading.services.std_dev_strategy_service import StdDevStrategyService
         strategy = str(payload.get('strategy', 'ema')).strip().lower()
-        raw_df = BinanceService().fetch_klines(symbol=symbol, interval=interval)
+        # Backtests must use real market data, not the demo/testnet execution feed.
+        analysis_client = BinanceService(
+            allow_env_credentials=False,
+            demo=False,
+            testnet=False,
+            market='futures',
+        )
+        raw_df = analysis_client.fetch_klines(symbol=symbol, interval=interval)
         chart_len = max(120, len(raw_df))
         if strategy in ('vwap', 'vwap_both'):
             vwap_window = max(2, int(payload.get('vwap_window', 21)))
@@ -711,12 +875,15 @@ def api_backtest_view(request):
             )
         elif strategy == 'stddev':
             chunk_size = max(20, int(payload.get('chunk_size', 500)))
-            dev_factor = float(payload.get('deviation_factor', 0.7))
-            min_degree = float(payload.get('min_degree', 20.0))
+            dev_factor = float(payload.get('deviation_factor', 1.4))
+            min_degree = float(payload.get('min_degree', 35.0))
             raw_use_slope = payload.get('use_slope', True)
             use_slope = raw_use_slope if isinstance(raw_use_slope, bool) else str(raw_use_slope).strip().lower() in ('1', 'true', 'yes')
             raw_rolling = payload.get('rolling', True)
             rolling = raw_rolling if isinstance(raw_rolling, bool) else str(raw_rolling).strip().lower() in ('1', 'true', 'yes', 'rolling')
+            profit_lock_sigma = max(0.0, float(payload.get('profit_lock_sigma', 0.9)))
+            profit_lock_gap_sigma = max(0.0, float(payload.get('profit_lock_gap_sigma', 0.05)))
+            stop_loss_sigma = max(0.0, float(payload.get('stop_loss_sigma', 1.25)))
             result = StdDevStrategyService.run_backtest(
                 raw_df,
                 symbol=symbol,
@@ -725,6 +892,9 @@ def api_backtest_view(request):
                 rolling=rolling,
                 min_degree=min_degree,
                 use_slope=use_slope,
+                profit_lock_sigma=profit_lock_sigma,
+                profit_lock_gap_sigma=profit_lock_gap_sigma,
+                stop_loss_sigma=stop_loss_sigma,
                 qty=qty,
                 fee_pct=max(0.0, fee_pct),
                 chart_tail_n=chart_len,
