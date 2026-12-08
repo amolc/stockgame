@@ -254,7 +254,7 @@
                                     <span>Demo</span>
                                 </label>
                                 <label class="inline-flex items-center gap-1 cursor-pointer text-emerald-300">
-                                    <input type="checkbox" id="bot-exec-live-{{ bot.id }}" {% if bot.mode == 'LIVE' %}checked{% endif %} onchange="selectExecType({{ bot.id }}, 'live')" class="accent-emerald-500 cursor-pointer">
+                                    <input type="checkbox" id="bot-exec-live-{{ bot.id }}" {% if bot.mode == 'LIVE' or bot.execute_live %}checked{% endif %} onchange="selectExecType({{ bot.id }}, 'live')" class="accent-emerald-500 cursor-pointer">
                                     <span>Live</span>
                                 </label>
                             </div>
@@ -726,13 +726,8 @@
         }
 
         function selectExecType(botId, choice) {
-            const demoEl = document.getElementById(`bot-exec-demo-${botId}`);
-            const liveEl = document.getElementById(`bot-exec-live-${botId}`);
-            if (choice === 'demo' && demoEl.checked) {
-                liveEl.checked = false;
-            } else if (choice === 'live' && liveEl.checked) {
-                demoEl.checked = false;
-            }
+            // Demo and Live are independent layers: paper always runs, and either
+            // or both mirrors can be enabled.
             saveBotConfig(botId);
         }
 
@@ -784,7 +779,8 @@
                 vslow_ema_period: document.getElementById(`bot-vslow-${botId}`).value,
                 order_qty: qtyVal === '' ? null : qtyVal,
                 mode: mode,
-                mirror_to_demo: false
+                mirror_to_demo: isDemo,
+                execute_live: isLive
             };
             try {
                 const res = await fetch(`/api/bot/${botId}/update/`, {

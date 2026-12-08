@@ -36,6 +36,10 @@ class TradingAccount(models.Model):
     slug = models.SlugField(max_length=100, unique=True, blank=True)
     api_key = models.CharField(max_length=255, blank=True, default="")
     api_secret_encrypted = models.TextField(blank=True, default="")
+    demo_api_key = models.CharField(max_length=255, blank=True, default="")
+    demo_api_secret_encrypted = models.TextField(blank=True, default="")
+    live_api_key = models.CharField(max_length=255, blank=True, default="")
+    live_api_secret_encrypted = models.TextField(blank=True, default="")
 
     environment = models.CharField(max_length=16, choices=ENVIRONMENT_CHOICES, default='DEMO')
     market = models.CharField(max_length=16, choices=MARKET_CHOICES, default='futures')
@@ -66,17 +70,79 @@ class TradingAccount(models.Model):
     def get_api_secret(self) -> str:
         return decrypt_secret(self.api_secret_encrypted)
 
+    def set_demo_api_secret(self, raw_secret: str) -> None:
+        self.demo_api_secret_encrypted = encrypt_secret((raw_secret or "").strip())
+
+    def get_demo_api_secret(self) -> str:
+        return decrypt_secret(self.demo_api_secret_encrypted)
+
+    def set_live_api_secret(self, raw_secret: str) -> None:
+        self.live_api_secret_encrypted = encrypt_secret((raw_secret or "").strip())
+
+    def get_live_api_secret(self) -> str:
+        return decrypt_secret(self.live_api_secret_encrypted)
+
+    def credentials_for(self, env: str) -> tuple[str, str]:
+        """Return the (api_key, api_secret) pair for a DEMO/TESTNET vs LIVE environment.
+
+        The legacy single credential pair is only used for the account's own
+        environment, so demo keys can never accidentally be used for live orders.
+        """
+        env = (env or self.environment or "").upper()
+        if env == "LIVE":
+            if self.live_api_key and self.get_live_api_secret():
+                return self.live_api_key, self.get_live_api_secret()
+        else:
+            if self.demo_api_key and self.get_demo_api_secret():
+                return self.demo_api_key, self.get_demo_api_secret()
+        if env == (self.environment or "").upper():
+            return self.api_key, self.get_api_secret()
+        return "", ""
+
+    @property
+    def has_demo_credentials(self) -> bool:
+        if self.demo_api_key and self.get_demo_api_secret():
+            return True
+        if (self.environment or "").upper() in ("DEMO", "TESTNET", "PAPER"):
+            return bool(self.api_key and self.get_api_secret())
+        return False
+
+    @property
+    def has_live_credentials(self) -> bool:
+        if self.live_api_key and self.get_live_api_secret():
+            return True
+        if (self.environment or "").upper() == "LIVE":
+            return bool(self.api_key and self.get_api_secret())
+        return False
+
     @property
     def has_credentials(self) -> bool:
-        return bool(self.api_key and self.get_api_secret())
+        return self.has_demo_credentials or self.has_live_credentials
 
     @property
     def masked_api_key(self) -> str:
-        if not self.api_key:
+        key = self.live_api_key or self.demo_api_key or self.api_key
+        if not key:
             return "Not configured"
-        if len(self.api_key) <= 10:
-            return self.api_key[:2] + "..." + self.api_key[-2:]
-        return f"{self.api_key[:4]}...{self.api_key[-4:]}"
+        if len(key) <= 10:
+            return key[:2] + "..." + key[-2:]
+        return f"{key[:4]}...{key[-4:]}"
+
+    @staticmethod
+    def _mask_key(key: str) -> str:
+        if not key:
+            return "Not configured"
+        if len(key) <= 10:
+            return key[:2] + "..." + key[-2:]
+        return f"{key[:4]}...{key[-4:]}"
+
+    @property
+    def masked_demo_api_key(self) -> str:
+        return self._mask_key(self.demo_api_key or "")
+
+    @property
+    def masked_live_api_key(self) -> str:
+        return self._mask_key(self.live_api_key or "")
 
     def ensure_default_bots(self, symbols=DEFAULT_BOT_SYMBOLS) -> list["BotConfig"]:
         """Create missing BotConfig rows for all standard symbols using BTCUSDT defaults."""
@@ -187,7 +253,11 @@ class BotConfig(models.Model):
     mode = models.CharField(max_length=10, choices=MODE_CHOICES, default='PAPER')
     mirror_to_demo = models.BooleanField(
         default=True,
-        help_text="In PAPER mode, mirror signals to the Binance Demo/Testnet account (requires demo/testnet API keys)"
+        help_text="Mirror every signal to the Binance Demo/Testnet account (requires demo API keys)"
+    )
+    execute_live = models.BooleanField(
+        default=False,
+        help_text="Also place REAL orders on the Binance Live account (requires live API keys). Paper and demo still run."
     )
 
     last_run_at = models.DateTimeField(null=True, blank=True)

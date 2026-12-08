@@ -69,7 +69,9 @@
                             </span>
                         </div>
                         <div class="text-xs font-mono text-gray-400 mt-1.5 flex flex-wrap items-center gap-2">
-                            <span>API Key: <span class="text-gray-200">{{ acct.masked_api_key }}</span></span>
+                            <span>Demo Key: <span class="text-gray-200">{{ acct.masked_demo_api_key }}</span></span>
+                            <span>•</span>
+                            <span>Live Key: <span class="text-gray-200">{{ acct.masked_live_api_key }}</span></span>
                             <span>•</span>
                             <span>Binance USDT: <span id="acct-usdt-{{ acct.id }}" class="text-emerald-400 font-semibold">--</span></span>
                             <span>•</span>
@@ -262,13 +264,27 @@
                         <input type="number" id="acct-form-leverage" min="1" max="125" value="5" class="form-input font-mono">
                     </div>
                 </div>
-                <div>
-                    <label class="block text-[11px] text-gray-400 mb-1">Binance API Key</label>
-                    <input type="text" id="acct-form-apikey" class="form-input font-mono" placeholder="Paste API Key">
+                <div class="text-[11px] font-semibold text-cyan-300 pt-1">Demo / Testnet API</div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Demo API Key</label>
+                        <input type="text" id="acct-form-demo-key" class="form-input font-mono" placeholder="Paste Demo API Key">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Demo API Secret <span id="acct-demo-secret-hint" class="text-gray-500"></span></label>
+                        <input type="password" id="acct-form-demo-secret" class="form-input font-mono" autocomplete="new-password" placeholder="Paste Demo API Secret">
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-[11px] text-gray-400 mb-1">Binance API Secret <span id="acct-secret-hint" class="text-gray-500"></span></label>
-                    <input type="password" id="acct-form-secret" class="form-input font-mono" autocomplete="new-password" placeholder="Paste API Secret">
+                <div class="text-[11px] font-semibold text-emerald-300 pt-1">Live API</div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Live API Key</label>
+                        <input type="text" id="acct-form-live-key" class="form-input font-mono" placeholder="Paste Live API Key">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Live API Secret <span id="acct-live-secret-hint" class="text-gray-500"></span></label>
+                        <input type="password" id="acct-form-live-secret" class="form-input font-mono" autocomplete="new-password" placeholder="Paste Live API Secret">
+                    </div>
                 </div>
                 <div id="acct-seed-row" class="flex items-center gap-2 pt-1">
                     <input type="checkbox" id="acct-form-seed" checked class="accent-emerald-500">
@@ -409,6 +425,13 @@
             }
         }
 
+        function clearAccountKeyFields() {
+            for (const id of ['acct-form-demo-key', 'acct-form-demo-secret', 'acct-form-live-key', 'acct-form-live-secret']) {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            }
+        }
+
         function openAccountModal() {
             document.getElementById('account-modal-title').textContent = 'Add Trading Account';
             document.getElementById('acct-form-id').value = '';
@@ -416,10 +439,11 @@
             document.getElementById('acct-form-env').value = 'DEMO';
             document.getElementById('acct-form-market').value = 'futures';
             document.getElementById('acct-form-leverage').value = '5';
-            document.getElementById('acct-form-apikey').value = '';
-            document.getElementById('acct-form-apikey').placeholder = 'Paste API Key';
-            document.getElementById('acct-form-secret').value = '';
-            document.getElementById('acct-secret-hint').textContent = '';
+            clearAccountKeyFields();
+            document.getElementById('acct-form-demo-key').placeholder = 'Paste Demo API Key';
+            document.getElementById('acct-form-live-key').placeholder = 'Paste Live API Key';
+            document.getElementById('acct-demo-secret-hint').textContent = '';
+            document.getElementById('acct-live-secret-hint').textContent = '';
             document.getElementById('acct-seed-row').classList.remove('hidden');
             document.getElementById('account-modal').classList.remove('hidden');
         }
@@ -432,10 +456,11 @@
             document.getElementById('acct-form-env').value = acct ? acct.environment : 'DEMO';
             document.getElementById('acct-form-market').value = acct ? acct.market : 'futures';
             document.getElementById('acct-form-leverage').value = acct ? String(acct.leverage) : '5';
-            document.getElementById('acct-form-apikey').value = '';
-            document.getElementById('acct-form-apikey').placeholder = acct ? `Current: ${acct.masked_api_key} (leave blank to keep)` : 'API Key';
-            document.getElementById('acct-form-secret').value = '';
-            document.getElementById('acct-secret-hint').textContent = '(leave blank to keep existing)';
+            clearAccountKeyFields();
+            document.getElementById('acct-form-demo-key').placeholder = acct ? `Current demo: ${acct.masked_demo_api_key || 'Not configured'} (blank = keep)` : 'Demo API Key';
+            document.getElementById('acct-form-live-key').placeholder = acct ? `Current live: ${acct.masked_live_api_key || 'Not configured'} (blank = keep)` : 'Live API Key';
+            document.getElementById('acct-demo-secret-hint').textContent = '(blank = keep)';
+            document.getElementById('acct-live-secret-hint').textContent = '(blank = keep)';
             document.getElementById('acct-seed-row').classList.add('hidden');
             document.getElementById('account-modal').classList.remove('hidden');
         }
@@ -454,10 +479,14 @@
                 leverage: document.getElementById('acct-form-leverage').value,
                 seed_symbols: document.getElementById('acct-form-seed').checked,
             };
-            const apiKeyVal = document.getElementById('acct-form-apikey').value.trim();
-            const secretVal = document.getElementById('acct-form-secret').value.trim();
-            if (!acctId || apiKeyVal) payload.api_key = apiKeyVal;
-            if (secretVal) payload.api_secret = secretVal;
+            const demoKeyVal = document.getElementById('acct-form-demo-key').value.trim();
+            const demoSecretVal = document.getElementById('acct-form-demo-secret').value.trim();
+            const liveKeyVal = document.getElementById('acct-form-live-key').value.trim();
+            const liveSecretVal = document.getElementById('acct-form-live-secret').value.trim();
+            if (!acctId || demoKeyVal) payload.demo_api_key = demoKeyVal;
+            if (demoSecretVal) payload.demo_api_secret = demoSecretVal;
+            if (!acctId || liveKeyVal) payload.live_api_key = liveKeyVal;
+            if (liveSecretVal) payload.live_api_secret = liveSecretVal;
 
             const url = acctId ? `/api/accounts/${acctId}/update/` : '/api/accounts/create/';
             const res = await fetch(url, {

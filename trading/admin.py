@@ -8,9 +8,21 @@ from trading.services.binance_service import BinanceService
 class TradingAccountAdminForm(forms.ModelForm):
     new_api_secret = forms.CharField(
         required=False,
-        label="API Secret (update)",
+        label="Legacy API Secret (update)",
         widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "new-password"}),
         help_text="Stored AES-GCM encrypted. Leave blank to keep existing secret.",
+    )
+    new_demo_secret = forms.CharField(
+        required=False,
+        label="Demo API Secret (update)",
+        widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "new-password"}),
+        help_text="Stored AES-GCM encrypted. Leave blank to keep existing demo secret.",
+    )
+    new_live_secret = forms.CharField(
+        required=False,
+        label="Live API Secret (update)",
+        widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "new-password"}),
+        help_text="Stored AES-GCM encrypted. Leave blank to keep existing live secret.",
     )
 
     class Meta:
@@ -22,7 +34,11 @@ class TradingAccountAdminForm(forms.ModelForm):
             'market',
             'leverage',
             'api_key',
+            'demo_api_key',
+            'live_api_key',
             'new_api_secret',
+            'new_demo_secret',
+            'new_live_secret',
             'is_active',
         )
 
@@ -31,6 +47,12 @@ class TradingAccountAdminForm(forms.ModelForm):
         raw_secret = self.cleaned_data.get("new_api_secret")
         if raw_secret:
             instance.set_api_secret(raw_secret)
+        demo_secret = self.cleaned_data.get("new_demo_secret")
+        if demo_secret:
+            instance.set_demo_api_secret(demo_secret)
+        live_secret = self.cleaned_data.get("new_live_secret")
+        if live_secret:
+            instance.set_live_api_secret(live_secret)
         if commit:
             instance.save()
         return instance
@@ -41,7 +63,7 @@ class BotConfigInline(admin.TabularInline):
     extra = 0
     fields = (
         'symbol', 'interval', 'fast_ema_period', 'slow_ema_period',
-        'order_amount_usdt', 'current_cash', 'mode', 'mirror_to_demo', 'is_active',
+        'order_amount_usdt', 'current_cash', 'mode', 'mirror_to_demo', 'execute_live', 'is_active',
     )
 
 
@@ -107,9 +129,9 @@ class TradingAccountAdmin(admin.ModelAdmin):
 class BotConfigAdmin(admin.ModelAdmin):
     list_display = (
         'name', 'account', 'symbol', 'interval', 'fast_ema_period', 'slow_ema_period',
-        'order_amount_usdt', 'current_cash', 'mode', 'mirror_to_demo', 'is_active', 'last_run_at'
+        'order_amount_usdt', 'current_cash', 'mode', 'mirror_to_demo', 'execute_live', 'is_active', 'last_run_at'
     )
-    list_filter = ('account', 'is_active', 'mode', 'mirror_to_demo', 'interval', 'symbol')
+    list_filter = ('account', 'is_active', 'mode', 'mirror_to_demo', 'execute_live', 'interval', 'symbol')
     search_fields = ('name', 'symbol', 'account__name')
     readonly_fields = ('created_at', 'updated_at', 'last_run_at')
     list_select_related = ('account',)

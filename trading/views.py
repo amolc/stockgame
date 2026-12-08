@@ -706,6 +706,7 @@ def api_status_view(request):
             'current_cash': float(bot.current_cash),
             'mode': bot.mode,
             'mirror_to_demo': bot.mirror_to_demo,
+            'execute_live': bot.execute_live,
             'is_active': bot.is_active,
             'live_price': live_price,
             'real_usdt_balance': balances['usdt'],
@@ -743,7 +744,11 @@ def api_status_view(request):
             'leverage': acct.leverage,
             'is_active': acct.is_active,
             'masked_api_key': acct.masked_api_key,
+            'masked_demo_api_key': acct.masked_demo_api_key,
+            'masked_live_api_key': acct.masked_live_api_key,
             'has_credentials': acct.has_credentials,
+            'has_demo_credentials': acct.has_demo_credentials,
+            'has_live_credentials': acct.has_live_credentials,
             'usdt_balance': account_usdt_cache.get(acct.id),
             'bots_active': acct.bots.filter(is_active=True).count(),
             'bots_total': acct.bots.count(),
@@ -1160,11 +1165,19 @@ def create_account_view(request):
         market=market,
         leverage=leverage,
         api_key=str(payload.get('api_key', '')).strip(),
+        demo_api_key=str(payload.get('demo_api_key', '') or '').strip(),
+        live_api_key=str(payload.get('live_api_key', '') or '').strip(),
         is_active=_parse_bool(payload.get('is_active'), True),
     )
-    raw_secret = str(payload.get('api_secret', '')).strip()
+    raw_secret = str(payload.get('api_secret', '') or '').strip()
     if raw_secret:
         account.set_api_secret(raw_secret)
+    demo_secret = str(payload.get('demo_api_secret', '') or '').strip()
+    if demo_secret:
+        account.set_demo_api_secret(demo_secret)
+    live_secret = str(payload.get('live_api_secret', '') or '').strip()
+    if live_secret:
+        account.set_live_api_secret(live_secret)
     account.save()
 
     created_bots = []
@@ -1225,6 +1238,16 @@ def update_account_view(request, account_id: int):
     raw_secret = str(payload.get('api_secret') or '').strip()
     if raw_secret:
         account.set_api_secret(raw_secret)
+    if 'demo_api_key' in payload:
+        account.demo_api_key = str(payload.get('demo_api_key') or '').strip()
+    demo_secret = str(payload.get('demo_api_secret') or '').strip()
+    if demo_secret:
+        account.set_demo_api_secret(demo_secret)
+    if 'live_api_key' in payload:
+        account.live_api_key = str(payload.get('live_api_key') or '').strip()
+    live_secret = str(payload.get('live_api_secret') or '').strip()
+    if live_secret:
+        account.set_live_api_secret(live_secret)
     if 'is_active' in payload:
         account.is_active = _parse_bool(payload.get('is_active'), account.is_active)
 
@@ -1239,6 +1262,10 @@ def update_account_view(request, account_id: int):
             'market': account.market,
             'leverage': account.leverage,
             'masked_api_key': account.masked_api_key,
+            'masked_demo_api_key': account.masked_demo_api_key,
+            'masked_live_api_key': account.masked_live_api_key,
+            'has_demo_credentials': account.has_demo_credentials,
+            'has_live_credentials': account.has_live_credentials,
             'is_active': account.is_active,
         },
     })
@@ -1364,6 +1391,7 @@ def create_bot_view(request):
         order_qty=order_qty,
         mode=mode,
         mirror_to_demo=_parse_bool(payload.get('mirror_to_demo'), account.environment in ('DEMO', 'TESTNET')),
+        execute_live=_parse_bool(payload.get('execute_live'), mode == 'LIVE'),
         is_active=_parse_bool(payload.get('is_active'), True),
     )
     return JsonResponse({'ok': True, 'bot_id': bot.id, 'symbol': bot.symbol})
@@ -1435,6 +1463,7 @@ def update_bot_view(request, bot_id: int):
     bot.order_qty = order_qty
     bot.mode = mode
     bot.mirror_to_demo = _parse_bool(payload.get('mirror_to_demo'), bot.mirror_to_demo)
+    bot.execute_live = _parse_bool(payload.get('execute_live'), bot.execute_live)
     bot.is_active = _parse_bool(payload.get('is_active'), bot.is_active)
     bot.save()
 
@@ -1453,6 +1482,7 @@ def update_bot_view(request, bot_id: int):
             'order_qty': float(bot.order_qty) if bot.order_qty is not None else None,
             'mode': bot.mode,
             'mirror_to_demo': bot.mirror_to_demo,
+            'execute_live': bot.execute_live,
             'is_active': bot.is_active,
         }
     })

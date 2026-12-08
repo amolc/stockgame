@@ -11,6 +11,10 @@ from trading.services.binance_service import BinanceService
 logger = logging.getLogger(__name__)
 
 
+def _append_error(existing: str, new: str) -> str:
+    return f"{existing} | {new}" if existing else new
+
+
 def _resolve_code_version() -> str:
     """Resolve a short code version tag (strategy version + git SHA) once at import time."""
     tag = "v3.2"
@@ -219,6 +223,16 @@ class ExecutionService:
         open_trade.save(update_fields=["notes"])
 
     @staticmethod
+    def _env_client(bot_config: BotConfig, env: str) -> Optional[BinanceService]:
+        """Build a client for a specific environment of the bot's account, if configured."""
+        account = getattr(bot_config, "account", None)
+        if account is None:
+            return None
+        if env == "LIVE":
+            return BinanceService.for_account_env(account, "LIVE") if account.has_live_credentials else None
+        return BinanceService.for_account_env(account, "DEMO") if account.has_demo_credentials else None
+
+    @staticmethod
     def _open_position(
         bot_config: BotConfig,
         binance: Optional[BinanceService],
@@ -229,11 +243,13 @@ class ExecutionService:
         candle_time,
         mirror: bool = False,
         reason: str = "",
+        execute_live: bool = False,
     ) -> tuple[bool, str]:
         is_live = bot_config.mode == "LIVE"
         order_side = Client.SIDE_BUY if side == "LONG" else Client.SIDE_SELL
         binance_order_id = None
         demo_order_id = None
+        live_order_id = None
         mirror_error = ""
 
         if is_live:
@@ -255,13 +271,14 @@ class ExecutionService:
                 spend = Decimal(str(res["cummulativeQuoteQty"]))
                 price = spend / quantity if quantity else price
 
-        if mirror and binance is not None and binance.is_authenticated and binance.is_demo:
-            binance.set_leverage(bot_config.symbol)
-            mirror_qty = binance.round_quantity(bot_config.symbol, quantity)
+        demo_client = binance if (binance is not None and binance.is_authenticated and binance.is_demo) else ExecutionService._env_client(bot_config, "DEMO")
+        if mirror and demo_client is not None:
+            demo_client.set_leverage(bot_config.symbol)
+            mirror_qty = demo_client.round_quantity(bot_config.symbol, quantity)
             if mirror_qty <= 0:
                 mirror_error = f"Demo mirror skipped: rounded quantity is 0 for {bot_config.symbol}."
             else:
-                filter_res = binance.validate_futures_order(bot_config.symbol, mirror_qty, price)
+                filter_res = demo_client.validate_futures_order(bot_config.symbol, mirror_qty, price)
                 if isinstance(filter_res, tuple) and len(filter_res) == 2:
                     ok_filter, filter_err = filter_res
                 else:
@@ -270,16 +287,43 @@ class ExecutionService:
                     mirror_error = f"Demo mirror skipped: {filter_err}"
                 else:
                     try:
-                        res = binance.place_market_order(bot_config.symbol, order_side, mirror_qty)
+                        res = demo_client.place_market_order(bot_config.symbol, order_side, mirror_qty)
                         demo_order_id = res.get("orderId")
                     except Exception as exc:
                         logger.exception("Failed to mirror %s %s open to demo", bot_config.symbol, side)
                         mirror_error = f"Demo mirror failed: {exc}"
 
+        if execute_live and not is_live:
+            live_client = ExecutionService._env_client(bot_config, "LIVE")
+            if live_client is not None:
+                try:
+                    live_client.set_leverage(bot_config.symbol)
+                    live_qty = live_client.round_quantity(bot_config.symbol, quantity)
+                    if live_qty <= 0:
+                        mirror_error = _append_error(mirror_error, "Live mirror skipped: rounded quantity is 0.")
+                    else:
+                        filter_res = live_client.validate_futures_order(bot_config.symbol, live_qty, price)
+                        ok_filter, filter_err = filter_res if isinstance(filter_res, tuple) and len(filter_res) == 2 else (True, "")
+                        if not ok_filter:
+                            mirror_error = _append_error(mirror_error, f"Live mirror skipped: {filter_err}")
+                        else:
+                            res = live_client.place_market_order(bot_config.symbol, order_side, live_qty)
+                            live_order_id = res.get("orderId")
+                except Exception as exc:
+                    logger.exception("Failed to mirror %s %s open to live", bot_config.symbol, side)
+                    mirror_error = _append_error(mirror_error, f"Live mirror failed: {exc}")
+
+        tags: list[str] = []
         if binance_order_id:
-            mode_tag = f"Binance #{binance_order_id}"
-        elif demo_order_id:
-            mode_tag = f"Paper | Demo #{demo_order_id}"
+            tags.append(f"Binance #{binance_order_id}")
+        if demo_order_id:
+            tags.append(f"Demo #{demo_order_id}")
+        if live_order_id:
+            tags.append(f"Binance #{live_order_id}")
+        if binance_order_id:
+            mode_tag = " | ".join(tags)
+        elif tags:
+            mode_tag = "Paper | " + " | ".join(tags)
         else:
             mode_tag = "Paper"
         strat_lbl = ExecutionService._strategy_label(bot_config)
@@ -315,6 +359,7 @@ class ExecutionService:
         candle_time,
         price: Decimal,
         mirror: bool = False,
+        execute_live: bool = False,
     ) -> tuple[bool, str]:
         is_live = bot_config.mode == "LIVE"
         fee_pct = bot_config.fee_pct
@@ -326,6 +371,7 @@ class ExecutionService:
         exit_price = price
         binance_order_id = None
         demo_order_id = None
+        live_order_id = None
         mirror_error = ""
 
         if is_live:
@@ -347,25 +393,40 @@ class ExecutionService:
                 exit_price = quote_qty / qty if qty else exit_price
 
         close_side = Client.SIDE_SELL if is_long else Client.SIDE_BUY
+        demo_client = binance if (binance is not None and binance.is_authenticated and binance.is_demo) else ExecutionService._env_client(bot_config, "DEMO")
         if (
             mirror
             and ExecutionService._is_demo_mirrored(open_trade)
-            and binance is not None
-            and binance.is_authenticated
-            and binance.is_demo
+            and demo_client is not None
         ):
-            close_qty = binance.round_quantity(bot_config.symbol, qty)
+            close_qty = demo_client.round_quantity(bot_config.symbol, qty)
             if close_qty <= 0:
                 mirror_error = f"Demo mirror skipped: rounded quantity is 0 for {bot_config.symbol}."
             else:
                 try:
-                    res = binance.place_market_order(
+                    res = demo_client.place_market_order(
                         bot_config.symbol, close_side, close_qty, reduce_only=True
                     )
                     demo_order_id = res.get("orderId")
                 except Exception as exc:
                     logger.exception("Failed to mirror %s close to demo", bot_config.symbol)
                     mirror_error = f"Demo mirror failed: {exc}"
+
+        if execute_live and not is_live and "Binance #" in (open_trade.notes or ""):
+            live_client = ExecutionService._env_client(bot_config, "LIVE")
+            if live_client is not None:
+                try:
+                    close_qty = live_client.round_quantity(bot_config.symbol, qty)
+                    if close_qty <= 0:
+                        mirror_error = _append_error(mirror_error, "Live close skipped: rounded quantity is 0.")
+                    else:
+                        res = live_client.place_market_order(
+                            bot_config.symbol, close_side, close_qty, reduce_only=True
+                        )
+                        live_order_id = res.get("orderId")
+                except Exception as exc:
+                    logger.exception("Failed to mirror %s close to live", bot_config.symbol)
+                    mirror_error = _append_error(mirror_error, f"Live close failed: {exc}")
 
         entry_fee = cost * fee_pct
         exit_fee = qty * exit_price * fee_pct
@@ -377,10 +438,17 @@ class ExecutionService:
             net_revenue = cost + pnl
 
         pnl_pct = (pnl / cost) * Decimal("100.0") if cost else Decimal("0.00")
+        tags: list[str] = []
         if binance_order_id:
-            mode_tag = f"Binance #{binance_order_id}"
-        elif demo_order_id:
-            mode_tag = f"Paper | Demo #{demo_order_id}"
+            tags.append(f"Binance #{binance_order_id}")
+        if demo_order_id:
+            tags.append(f"Demo #{demo_order_id}")
+        if live_order_id:
+            tags.append(f"Binance #{live_order_id}")
+        if binance_order_id:
+            mode_tag = " | ".join(tags)
+        elif tags:
+            mode_tag = "Paper | " + " | ".join(tags)
         else:
             mode_tag = "Paper"
 
@@ -436,16 +504,21 @@ class ExecutionService:
 
         is_live = bot_config.mode == "LIVE"
         is_demo_mode = bot_config.mode == "DEMO"
+        execute_live = bool(getattr(bot_config, "execute_live", False))
+        account = getattr(bot_config, "account", None)
         if (is_live or is_demo_mode) and binance is None:
             binance = BinanceService.for_bot(bot_config)
 
-        mirror = (
-            not is_live
-            and (is_demo_mode or getattr(bot_config, "mirror_to_demo", False))
-            and binance is not None
-            and binance.is_authenticated
-            and binance.is_demo
-        )
+        demo_requested = is_demo_mode or bool(getattr(bot_config, "mirror_to_demo", False))
+        if account is not None:
+            has_demo_creds = account.has_demo_credentials
+        else:
+            has_demo_creds = bool(
+                binance is not None
+                and getattr(binance, "is_authenticated", False)
+                and getattr(binance, "is_demo", False)
+            )
+        mirror = bool(not is_live and demo_requested and has_demo_creds)
 
         # If the bot was switched to LIVE with a paper position still open, mirror
         # it onto Binance now so the local and exchange state stay in sync. PAPER
@@ -508,7 +581,7 @@ class ExecutionService:
             expected_side = "LONG" if signal_type == "BUYCLOSE" else "SHORT"
             if open_trade is not None and open_trade.side == expected_side:
                 closed, close_msg = cls._close_position(
-                    bot_config, open_trade, binance, candle_time, price, mirror=mirror
+                    bot_config, open_trade, binance, candle_time, price, mirror=mirror, execute_live=execute_live
                 )
                 messages.append(close_msg)
                 executed = closed
@@ -527,7 +600,7 @@ class ExecutionService:
             else:
                 if open_trade is not None:
                     closed, close_msg = cls._close_position(
-                        bot_config, open_trade, binance, candle_time, price, mirror=mirror
+                        bot_config, open_trade, binance, candle_time, price, mirror=mirror, execute_live=execute_live
                     )
                     messages.append(close_msg)
                     executed = closed
@@ -554,7 +627,7 @@ class ExecutionService:
                         else:
                             opened, open_msg = cls._open_position(
                                 bot_config, binance, target_side, price, raw_qty, spend, candle_time,
-                                mirror=mirror, reason=signal_reason or "",
+                                mirror=mirror, reason=signal_reason or "", execute_live=execute_live,
                             )
                             messages.append(open_msg)
                             executed = executed or opened
@@ -579,7 +652,7 @@ class ExecutionService:
                             raw_qty = investable / price
                             opened, open_msg = cls._open_position(
                                 bot_config, binance, target_side, price, raw_qty, spend, candle_time,
-                                mirror=mirror, reason=signal_reason or "",
+                                mirror=mirror, reason=signal_reason or "", execute_live=execute_live,
                             )
                             messages.append(open_msg)
                             executed = executed or opened

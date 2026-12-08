@@ -64,13 +64,22 @@ class BinanceService:
         )
 
     @classmethod
-    def from_account(cls, account) -> "BinanceService":
-        """Build a BinanceService bound to a specific TradingAccount."""
-        env = getattr(account, "environment", "PAPER")
-        is_paper = env == "PAPER"
+    def from_account(cls, account, environment: Optional[str] = None) -> "BinanceService":
+        """Build a BinanceService bound to a specific TradingAccount.
+
+        Pass ``environment`` to override the account's default environment so the
+        same account can expose both Demo and Live credentials.
+        """
+        env = (environment or getattr(account, "environment", "PAPER") or "PAPER").upper()
+        if env == "PAPER":
+            api_key, api_secret = "", ""
+        elif env in ("DEMO", "TESTNET"):
+            api_key, api_secret = account.credentials_for("DEMO")
+        else:
+            api_key, api_secret = account.credentials_for("LIVE")
         return cls(
-            api_key="" if is_paper else (account.api_key or ""),
-            api_secret="" if is_paper else account.get_api_secret(),
+            api_key=api_key or "",
+            api_secret=api_secret or "",
             demo=(env == "DEMO"),
             testnet=(env == "TESTNET"),
             market=getattr(account, "market", "futures"),
@@ -79,10 +88,22 @@ class BinanceService:
         )
 
     @classmethod
+    def for_account_env(cls, account, environment: str) -> "BinanceService":
+        """Build a client for a specific environment (DEMO/TESTNET/LIVE) of an account."""
+        return cls.from_account(account, environment=environment)
+
+    @classmethod
     def for_bot(cls, bot_config) -> "BinanceService":
-        """Build a BinanceService for a BotConfig, using its TradingAccount if attached."""
+        """Build a BinanceService for a BotConfig, using its TradingAccount if attached.
+
+        When the account has live credentials, market data/primary client use
+        mainnet so every symbol (including mainnet-only ones) is available.
+        Demo/Live order mirrors are built explicitly from their own key pairs.
+        """
         account = getattr(bot_config, "account", None)
         if account is not None:
+            if account.has_live_credentials:
+                return cls.from_account(account, environment="LIVE")
             return cls.from_account(account)
         return cls()
 
