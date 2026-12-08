@@ -36,6 +36,7 @@
                 <span id="bots-header-count" class="text-gray-300">{{ active_bots_count }} Active / {{ total_bots_count }} Total</span>
             </p>
         </div>
+        <div class="flex flex-col items-start lg:items-end gap-2">
         <div class="flex flex-wrap items-center gap-2">
             <a href="{% url 'trading:accounts' %}" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium text-xs rounded-lg border border-gray-700 flex items-center gap-1.5">
                 <i class="fa-solid fa-arrow-left"></i> Accounts
@@ -55,6 +56,17 @@
             <button onclick="bulkToggleAccountBots({{ account.id }}, 'pause')" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-amber-300 font-medium text-xs rounded-lg border border-gray-700">
                 Pause All
             </button>
+        </div>
+        <div class="flex flex-wrap items-center justify-start lg:justify-end gap-2 text-[11px] font-mono text-gray-400">
+            <span class="text-gray-500">PM2 ({{ code_version }}):</span>
+            {% for svc in pm2_services %}
+            <span class="px-2 py-0.5 rounded bg-gray-900 border border-gray-800">
+                <span class="{% if svc.status == 'online' %}text-emerald-400{% elif svc.status == 'offline' %}text-rose-400{% else %}text-gray-400{% endif %}">●</span>
+                <span class="text-gray-200">{{ svc.name }}</span>:
+                <span class="text-cyan-300">{{ svc.restarted_at }}</span>
+            </span>
+            {% endfor %}
+        </div>
         </div>
     </header>
 

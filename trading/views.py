@@ -227,9 +227,54 @@ def accounts_view(request):
     return render(request, 'trading/accounts.html', context)
 
 
+def _get_pm2_services_status():
+    """Return PM2 status and last restart time (IST) for the 4 StockGame services."""
+    import json
+    import subprocess
+    from datetime import datetime, timezone as dt_tz
+
+    targets = ['stockgame', 'stockgame-ws-hub', 'stockgame-celery', 'stockgame-celery-beat']
+    by_name = {}
+    pm2_available = False
+    try:
+        out = subprocess.check_output(['pm2', 'jlist'], stderr=subprocess.DEVNULL, timeout=2).decode()
+        procs = json.loads(out or '[]')
+        pm2_available = True
+        for p in procs:
+            name = p.get('name')
+            if name not in targets:
+                continue
+            env = p.get('pm2_env') or {}
+            status = env.get('status') or 'unknown'
+            uptime_ms = env.get('pm_uptime')
+            restarted_str = '--'
+            if uptime_ms:
+                dt = datetime.fromtimestamp(uptime_ms / 1000.0, tz=dt_tz.utc)
+                restarted_str = timezone.localtime(dt).strftime('%d %b %H:%M:%S IST')
+            by_name[name] = {
+                'name': name,
+                'status': status,
+                'restarted_at': restarted_str,
+                'restarts': env.get('restart_time', 0),
+            }
+    except Exception:
+        pass
+
+    rows = []
+    for name in targets:
+        rows.append(by_name.get(name, {
+            'name': name,
+            'status': 'offline' if pm2_available else 'n/a',
+            'restarted_at': '--',
+            'restarts': 0,
+        }))
+    return rows
+
+
 @_superadmin_required(api=False)
 def account_detail_view(request, account_id: int):
     """Super Admin detail page showing a single TradingAccount, its bots, trades, and signals."""
+    from trading.services.execution_service import ExecutionService
     account = get_object_or_404(TradingAccount, id=account_id)
     bots = list(BotConfig.objects.filter(account=account).select_related('account').order_by('id'))
     trade_qs = Trade.objects.filter(bot_config__account=account).select_related('bot_config', 'bot_config__account').order_by('-entry_time')
@@ -250,6 +295,8 @@ def account_detail_view(request, account_id: int):
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
         'market_choices': TradingAccount.MARKET_CHOICES,
         'default_symbols': DEFAULT_BOT_SYMBOLS,
+        'pm2_services': _get_pm2_services_status(),
+        'code_version': ExecutionService._CODE_VERSION,
     }
     return render(request, 'trading/account_detail.html', context)
 
