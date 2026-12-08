@@ -242,7 +242,7 @@ class Trade(models.Model):
     pnl_pct = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     is_win = models.BooleanField(null=True, blank=True)
 
-    notes = models.CharField(max_length=255, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

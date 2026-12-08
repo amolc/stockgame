@@ -732,7 +732,7 @@
                         <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${t.exit_time ? escapeHtml(formatIST(t.exit_time)) : '-'}</td>
                         <td class="py-2.5 pr-3 font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
                         <td class="py-2.5 pr-3 whitespace-nowrap">${badge}</td>
-                        <td class="py-2.5 pr-4 text-[11px] text-gray-300 whitespace-nowrap">${escapeHtml(t.notes)}</td>
+                        <td class="py-2.5 pr-4 text-[11px] text-gray-300 truncate max-w-[240px]" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</td>
                     </tr>`;
                 }).join('');
 

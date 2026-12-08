@@ -111,7 +111,8 @@ class ExecutionService:
             open_trade.quantity = quantity
             open_trade.cost = new_cost
             open_trade.entry_price = fill_price
-            open_trade.notes += f" | Synced to Binance #{order_ref} @ ${fill_price:,.2f}"
+            sync_note = f"Synced to Binance #{order_ref} @ ${fill_price:,.2f}"
+            open_trade.notes = f"{open_trade.notes}\n{sync_note}" if open_trade.notes else sync_note
             open_trade.save()
 
             # The paper entry deducted old_cost from cash; reconcile to the real fill.
@@ -167,7 +168,8 @@ class ExecutionService:
         order_id = res.get("orderId")
         order_ref = order_id if order_id is not None else "unknown"
 
-        open_trade.notes += f" | Mirrored to Demo #{order_ref}"
+        mirror_note = f"Mirrored to Demo #{order_ref}"
+        open_trade.notes = f"{open_trade.notes}\n{mirror_note}" if open_trade.notes else mirror_note
         open_trade.save(update_fields=["notes"])
 
         return True, (
@@ -185,6 +187,36 @@ class ExecutionService:
         if strat == "vwap_both":
             return "VWAP L+S"
         return f"EMA {bot_config.fast_ema_period}>{bot_config.slow_ema_period}"
+
+    @staticmethod
+    def _apply_trailing_note(
+        open_trade: Trade,
+        trailing_note: str,
+        max_entries: int = 8,
+        max_len: int = 4000,
+    ) -> None:
+        """Append a changed trailing/stop decision to the trade notes.
+
+        Only real state changes are recorded (identical consecutive summaries are
+        skipped) so the notes become a compact audit trail of trailing decisions
+        rather than a log that grows on every poll.
+        """
+        trailing_note = (trailing_note or "").strip()
+        if not trailing_note:
+            return
+        notes = open_trade.notes or ""
+        lines = notes.split("\n") if notes else []
+        trail_lines = [line for line in lines if line.startswith("Trail:")]
+        if trail_lines and trail_lines[-1] == trailing_note:
+            return
+        base_lines = [line for line in lines if not line.startswith("Trail:") and line.strip()]
+        trail_lines.append(trailing_note)
+        trail_lines = trail_lines[-max_entries:]
+        new_notes = "\n".join(base_lines + trail_lines)
+        if len(new_notes) > max_len:
+            new_notes = new_notes[-max_len:]
+        open_trade.notes = new_notes
+        open_trade.save(update_fields=["notes"])
 
     @staticmethod
     def _open_position(
@@ -362,7 +394,11 @@ class ExecutionService:
             open_trade.pnl = pnl
             open_trade.pnl_pct = pnl_pct
             open_trade.is_win = pnl > 0
-            open_trade.notes += f" | [{outcome_tag} | ${pnl:+,.2f}] Auto {open_trade.side} CLOSE ({mode_tag} @ ${exit_price:,.2f}) [{strat_lbl}]"
+            close_note = (
+                f"[{outcome_tag} | ${pnl:+,.2f}] Auto {open_trade.side} CLOSE "
+                f"({mode_tag} @ ${exit_price:,.2f}) [{strat_lbl}]"
+            )
+            open_trade.notes = f"{open_trade.notes}\n{close_note}" if open_trade.notes else close_note
             open_trade.save()
 
             bot_config.current_cash += net_revenue
@@ -458,6 +494,9 @@ class ExecutionService:
             }
 
         open_trade = Trade.objects.filter(bot_config=bot_config, status='OPEN').first()
+
+        if open_trade is not None and signal_data.get("trailing_note"):
+            cls._apply_trailing_note(open_trade, signal_data.get("trailing_note", ""))
 
         executed = False
         messages = [sync_message] if sync_message else []

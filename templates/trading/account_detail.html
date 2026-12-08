@@ -383,7 +383,7 @@
                                 <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>
                                 {% endif %}
                             </td>
-                            <td class="py-2.5 text-[11px] text-gray-400" title="{{ t.notes }}">{{ t.notes }}</td>
+                            <td class="py-2.5 text-[11px] text-gray-400 truncate max-w-[240px]" title="{{ t.notes }}">{{ t.notes }}</td>
                         </tr>
                         {% empty %}
                         <tr>
@@ -529,7 +529,7 @@
                             <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(exitTimeStr)}</td>
                             <td class="py-2.5 pr-3 font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
                             <td class="py-2.5 pr-3 whitespace-nowrap">${badge}</td>
-                            <td class="py-2.5 pr-4 text-[11px] text-gray-300 whitespace-nowrap">${escapeHtml(t.notes)}</td>
+                            <td class="py-2.5 pr-4 text-[11px] text-gray-300 truncate max-w-[240px]" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</td>
                         </tr>`;
                     }).join('');
                 }
