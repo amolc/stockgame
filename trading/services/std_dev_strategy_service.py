@@ -56,6 +56,7 @@ class StdDevStrategyService:
         rolling: bool = True,
         min_degree: float = 35.0,
         use_slope: bool = True,
+        slope_lookback: int = 50,
     ) -> pd.DataFrame:
         """Compute rolling or static regression bands (±1σ/±2σ/±3σ), rolling VWAP, and open/close crossovers."""
         n = len(df)
@@ -82,7 +83,7 @@ class StdDevStrategyService:
             sentiments: List[str] = []
             zscore = 0
 
-            slope_win = min(chunk_size, 50)
+            slope_win = max(2, int(slope_lookback or 50))
             for i in range(n):
                 start = max(0, i - chunk_size + 1)
                 y_spread = spread_arr[start : i + 1]
@@ -92,17 +93,17 @@ class StdDevStrategyService:
                     dev_val = 0.0
 
                 s_start = max(0, i - slope_win + 1)
-                y_vwap = vwap_arr[s_start : i + 1]
-                w = len(y_vwap)
+                y_price = closes[s_start : i + 1]
+                w = len(y_price)
                 if w >= 2:
                     x = np.arange(1, w + 1, dtype=float)
                     mean_x = (w + 1) * 0.5
                     denom = w * (w * w - 1.0) / 12.0
-                    mean_y = float(y_vwap.mean())
-                    slope = float(np.dot(x - mean_x, y_vwap - mean_y) / denom) if denom > 0 else 0.0
+                    mean_y = float(y_price.mean())
+                    slope = float(np.dot(x - mean_x, y_price - mean_y) / denom) if denom > 0 else 0.0
                 else:
                     slope = 0.0
-                    mean_y = float(y_vwap[0])
+                    mean_y = float(y_price[0]) if w else 0.0
 
                 dev_arr[i] = dev_val
                 norm_slope = (slope / mean_y) * 10000.0 if (w >= 2 and mean_y > 0) else 0.0
@@ -303,6 +304,7 @@ class StdDevStrategyService:
         rolling: bool = True,
         min_degree: float = 35.0,
         use_slope: bool = True,
+        slope_lookback: int = 50,
         profit_lock_sigma: float = 0.9,
         profit_lock_gap_sigma: float = 0.05,
         stop_loss_sigma: float = 1.25,
@@ -321,6 +323,7 @@ class StdDevStrategyService:
             rolling=rolling,
             min_degree=min_degree,
             use_slope=use_slope,
+            slope_lookback=slope_lookback,
         )
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
@@ -485,6 +488,7 @@ class StdDevStrategyService:
         rolling: bool = True,
         min_degree: float = 35.0,
         use_slope: bool = True,
+        slope_lookback: int = 50,
         profit_lock_sigma: float = 0.9,
         profit_lock_gap_sigma: float = 0.05,
         stop_loss_sigma: float = 1.25,
@@ -503,6 +507,7 @@ class StdDevStrategyService:
             rolling=rolling,
             min_degree=min_degree,
             use_slope=use_slope,
+            slope_lookback=slope_lookback,
         )
 
         open_pos: Optional[Dict[str, Any]] = None

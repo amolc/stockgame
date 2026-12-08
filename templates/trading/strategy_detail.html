@@ -241,6 +241,10 @@
                         <input type="number" id="bt-stddev-deg" min="0" step="1" value="{{ params.min_degree|default:35 }}" class="form-input font-mono !w-20">
                     </div>
                     <div>
+                        <label class="block text-[11px] text-gray-400 mb-1" title="Candles used to compute the close-price slope/degree">Slope Bars</label>
+                        <input type="number" id="bt-stddev-slope" min="10" max="500" step="1" value="{{ params.slope_lookback|default:50 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
                         <label class="block text-[11px] text-gray-400 mb-1" title="Hard stop distance from entry, in σ">Stop σ</label>
                         <input type="number" id="bt-stddev-stop" min="0" step="0.05" value="{{ params.stop_loss_sigma|default:1.25 }}" class="form-input font-mono !w-20">
                     </div>
@@ -824,6 +828,7 @@
                     payload.chunk_size = document.getElementById('bt-stddev-chunk').value;
                     payload.deviation_factor = document.getElementById('bt-stddev-dev').value;
                     payload.min_degree = document.getElementById('bt-stddev-deg').value;
+                    payload.slope_lookback = document.getElementById('bt-stddev-slope').value;
                     payload.use_slope = document.getElementById('bt-stddev-useslope').checked;
                     payload.stop_loss_sigma = document.getElementById('bt-stddev-stop').value;
                     payload.profit_lock_sigma = document.getElementById('bt-stddev-lock').value;

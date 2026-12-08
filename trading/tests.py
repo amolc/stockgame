@@ -4,6 +4,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import numpy as np
 from django.contrib.auth import get_user_model
 from django.test import Client as DjangoClient, TestCase
 from django.urls import reverse
@@ -990,7 +991,7 @@ class OptimizedArchitectureTests(TestCase):
         lows = [min(o, c) - 30.0 for o, c in zip(opens, closes)]
         df = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes, "volume": [100.0] * 160}, index=idx)
 
-        res = StdDevStrategyService.run_backtest(df, symbol="BTCUSDT", deviation_factor=0.3, rolling=True, qty=1.0, fee_pct=0.001)
+        res = StdDevStrategyService.run_backtest(df, symbol="BTCUSDT", deviation_factor=0.3, rolling=True, use_slope=False, qty=1.0, fee_pct=0.001)
         self.assertIn("summary", res)
         self.assertEqual(res["chart"]["strategy"], "stddev")
         self.assertGreaterEqual(res["summary"]["total_trades"], 1)
@@ -998,4 +999,30 @@ class OptimizedArchitectureTests(TestCase):
         res_static = StdDevStrategyService.run_backtest(df, symbol="BTCUSDT", deviation_factor=0.3, rolling=False, use_slope=False, qty=1.0, fee_pct=0.0005)
         self.assertIn("summary", res_static)
         self.assertEqual(res_static["chart"]["strategy"], "stddev")
+
+    def test_stddev_slope_uses_recent_close_window(self):
+        """Slope/degree must follow the last N closes, not the full history."""
+        from trading.services.std_dev_strategy_service import StdDevStrategyService
+
+        n = 120
+        idx = pd.date_range("2026-11-28", periods=n, freq="5min", tz="UTC")
+        close = np.concatenate([np.linspace(70000, 65000, 70), np.linspace(65000, 68000, 50)])
+        open_ = close - 10.0
+        high = np.maximum(open_, close) + 20.0
+        low = np.minimum(open_, close) - 20.0
+        df = pd.DataFrame(
+            {"open": open_, "high": high, "low": low, "close": close, "volume": [100.0] * n},
+            index=idx,
+        )
+
+        recent = StdDevStrategyService.prepare_dataframe(
+            df, deviation_factor=1.4, rolling=True, slope_lookback=50
+        )
+        self.assertEqual(recent["slope"].iloc[-1], "positive")
+        self.assertGreater(float(recent["degree"].iloc[-1]), 35.0)
+
+        long_window = StdDevStrategyService.prepare_dataframe(
+            df, deviation_factor=1.4, rolling=True, slope_lookback=100
+        )
+        self.assertEqual(long_window["slope"].iloc[-1], "negative")
 

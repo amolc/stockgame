@@ -66,6 +66,7 @@ def run_trading_cycle_for_bot(
             rolling=bool(params.get('rolling', True)),
             min_degree=float(params.get('min_degree', 35.0)),
             use_slope=bool(params.get('use_slope', True)),
+            slope_lookback=int(params.get('slope_lookback', 50)),
             profit_lock_sigma=float(params.get('profit_lock_sigma', 0.9)),
             profit_lock_gap_sigma=float(params.get('profit_lock_gap_sigma', 0.05)),
             stop_loss_sigma=float(params.get('stop_loss_sigma', 1.25)),
