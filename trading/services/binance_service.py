@@ -471,9 +471,11 @@ class BinanceService:
     def set_leverage(self, symbol: str = "BTCUSDT") -> Optional[dict]:
         """Set configured futures leverage (no-op for spot or unauthenticated clients)."""
         if self.is_futures and self.is_authenticated:
+            if self.portfolio_margin:
+                # Never alter leverage on a shared Portfolio Margin account: the
+                # user may have manual positions at a different leverage.
+                return None
             try:
-                if self.portfolio_margin:
-                    return self.client.papi_set_um_leverage(symbol=symbol, leverage=self.leverage)
                 return self.client.futures_change_leverage(symbol=symbol, leverage=self.leverage)
             except Exception:
                 return None
