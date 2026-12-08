@@ -200,15 +200,21 @@ class StdDevStrategyService:
         profit_lock_sigma: float = 0.9,
         profit_lock_gap_sigma: float = 0.05,
         stop_loss_sigma: float = 1.25,
+        trail_sigma: float = 1.0,
     ) -> Tuple[Optional[str], str]:
         """Update trailing / profit-lock state and check exit for one closed candle.
 
-        Profit lock: once price moves ``profit_lock_sigma`` standard deviations in
-        favour of the entry, the stop ratchets to ``peak - gap`` (never below/above
-        entry), so a trade that fails to reach the ±2σ target still exits in profit.
+        Trend-ride trailing: trailing arms only when a candle *closes* beyond the
+        ±2σ target, then follows the highest (LONG) / lowest (SHORT) close at
+        ``trail_sigma`` σ behind it. The trail is never floored at breakeven, so a
+        wick to the target followed by a small pullback no longer stops the trade
+        out for fees — it exits only when price actually gives back the trail.
+
+        Profit lock: once price moves ``profit_lock_sigma`` σ in favour of the
+        entry, the stop ratchets to ``peak - gap``.
 
         Stop loss: a fixed ``stop_loss_sigma`` multiple of the entry-time deviation
-        from the entry price, so losing trades are cut before the old ±1σ band.
+        from the entry price, used until the trailing stop overtakes it.
         """
         high_p = float(row["high"])
         low_p = float(row["low"])
@@ -228,6 +234,7 @@ class StdDevStrategyService:
         lock_gap = float(profit_lock_gap_sigma or 0.0)
         stop_size = float(stop_loss_sigma or 0.0)
         stop_seg = f" [SL {stop_size:.2f}σ]" if entry_p is not None and stop_size > 0 and entry_dev > 0 else ""
+        trail_mult = float(trail_sigma if trail_sigma and trail_sigma > 0 else 1.0)
 
         def _entry_stop(default_band: float) -> float:
             if entry_p is None or stop_size <= 0 or entry_dev <= 0:
@@ -235,10 +242,10 @@ class StdDevStrategyService:
             return (float(entry_p) - stop_size * entry_dev) if side == "LONG" else (float(entry_p) + stop_size * entry_dev)
 
         if side == "LONG":
-            if high_p >= u2 or close_p >= u2 or state.get("trailing_active"):
+            if close_p >= u2 or state.get("trailing_active"):
                 state["trailing_active"] = True
-                state["peak_price"] = max(state.get("peak_price", high_p), high_p)
-                candidate = max(u1, float(entry_p) if entry_p is not None else u1, state["peak_price"] - dev)
+                state["peak_close"] = max(state.get("peak_close", close_p), close_p)
+                candidate = state["peak_close"] - trail_mult * dev
                 state["trail_stop"] = max(state.get("trail_stop", candidate), candidate)
             if entry_p is not None and lock_size > 0 and dev > 0:
                 peak = max(state.get("profit_peak", float(entry_p)), high_p)
@@ -269,17 +276,17 @@ class StdDevStrategyService:
                 if label == "trail":
                     return (
                         "BUYCLOSE",
-                        f"StdDev Buy Trailing TP (+2σ): {slope_seg} | Close (${close_p:,.2f}) <= Trail (${effective:,.2f})",
+                        f"StdDev Buy Trailing ({trail_mult:.2f}σ behind peak): {slope_seg} | Close (${close_p:,.2f}) <= Trail (${effective:,.2f})",
                     )
                 return (
                     "BUYCLOSE",
                     f"StdDev Buy Loss{stop_seg}: {slope_seg} | Close (${close_p:,.2f}) <= Stop (${effective:,.2f})",
                 )
         elif side == "SHORT":
-            if low_p <= l2 or close_p <= l2 or state.get("trailing_active"):
+            if close_p <= l2 or state.get("trailing_active"):
                 state["trailing_active"] = True
-                state["peak_price"] = min(state.get("peak_price", low_p), low_p)
-                candidate = min(l1, float(entry_p) if entry_p is not None else l1, state["peak_price"] + dev)
+                state["peak_close"] = min(state.get("peak_close", close_p), close_p)
+                candidate = state["peak_close"] + trail_mult * dev
                 state["trail_stop"] = min(state.get("trail_stop", candidate), candidate)
             if entry_p is not None and lock_size > 0 and dev > 0:
                 trough = min(state.get("profit_trough", float(entry_p)), low_p)
@@ -310,7 +317,7 @@ class StdDevStrategyService:
                 if label == "trail":
                     return (
                         "SELLCLOSE",
-                        f"StdDev Sell Trailing TP (-2σ): {slope_seg} | Close (${close_p:,.2f}) >= Trail (${effective:,.2f})",
+                        f"StdDev Sell Trailing ({trail_mult:.2f}σ behind trough): {slope_seg} | Close (${close_p:,.2f}) >= Trail (${effective:,.2f})",
                     )
                 return (
                     "SELLCLOSE",
@@ -331,6 +338,7 @@ class StdDevStrategyService:
         profit_lock_sigma: float = 0.9,
         profit_lock_gap_sigma: float = 0.05,
         stop_loss_sigma: float = 1.25,
+        trail_sigma: float = 1.0,
         open_side: Optional[str] = None,
         open_notes: str = "",
         open_entry_time: Optional[Any] = None,
@@ -398,6 +406,7 @@ class StdDevStrategyService:
                     profit_lock_sigma=profit_lock_sigma,
                     profit_lock_gap_sigma=profit_lock_gap_sigma,
                     stop_loss_sigma=stop_loss_sigma,
+                    trail_sigma=trail_sigma,
                 )
                 if exit_sig is not None:
                     signal = exit_sig
@@ -412,6 +421,7 @@ class StdDevStrategyService:
                     profit_lock_sigma=profit_lock_sigma,
                     profit_lock_gap_sigma=profit_lock_gap_sigma,
                     stop_loss_sigma=stop_loss_sigma,
+                    trail_sigma=trail_sigma,
                 )
                 if live_sig is not None:
                     signal = live_sig
@@ -498,6 +508,7 @@ class StdDevStrategyService:
         profit_lock_sigma: float = 0.9,
         profit_lock_gap_sigma: float = 0.05,
         stop_loss_sigma: float = 1.25,
+        trail_sigma: float = 1.0,
         qty: float = 1.0,
         fee_pct: float = 0.0005,
         chart_tail_n: int = 240,
@@ -604,6 +615,7 @@ class StdDevStrategyService:
                     profit_lock_sigma=profit_lock_sigma,
                     profit_lock_gap_sigma=profit_lock_gap_sigma,
                     stop_loss_sigma=stop_loss_sigma,
+                    trail_sigma=trail_sigma,
                 )
 
                 if exit_sig is not None:

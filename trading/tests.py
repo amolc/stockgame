@@ -1041,3 +1041,55 @@ class OptimizedArchitectureTests(TestCase):
         self.assertIn("S+ 55.2°", html)
         self.assertLess(html.index("Mid"), html.index("Close"))
         self.assertLess(html.index("Close"), html.index("+1σ"))
+    def test_stddev_trailing_ignores_wick_and_rides_trend(self):
+        """A wick to +2σ must not arm a breakeven stop; trailing should ride closes."""
+        from trading.services.std_dev_strategy_service import StdDevStrategyService as S
+
+        def row(close, high=None, low=None):
+            return pd.Series({
+                "high": high if high is not None else close,
+                "low": low if low is not None else close,
+                "close": close,
+                "middle": 47175.40,
+                "upper": 47418.38,
+                "lower": 46932.41,
+                "uppertwo": 47661.36,
+                "lowertwo": 46689.43,
+                "deviation": 242.98,
+                "slope": "positive",
+                "degree": 60.0,
+            })
+
+        # Wick above +2σ but a close below entry: must NOT arm/exit (old bug: -$0.49 fee stop).
+        state = {"entry_price": 47584.0, "entry_dev": 242.98}
+        sig, _ = S._step_trailing_exit(
+            "LONG", row(close=47582.0, high=47680.0, low=47530.0), state,
+            stop_loss_sigma=1.25, trail_sigma=1.0,
+        )
+        self.assertIsNone(sig)
+        self.assertFalse(state.get("trailing_active", False))
+
+        # A close beyond +2σ arms the trail at peak_close - 1σ (not breakeven).
+        state = {"entry_price": 47584.0, "entry_dev": 242.98}
+        sig, _ = S._step_trailing_exit(
+            "LONG", row(close=47700.0, high=47710.0), state,
+            stop_loss_sigma=1.25, trail_sigma=1.0,
+        )
+        self.assertIsNone(sig)
+        self.assertTrue(state["trailing_active"])
+        self.assertAlmostEqual(state["trail_stop"], 47700.0 - 242.98, places=2)
+
+        # A higher close ratchets the trail up; only a real give-back exits.
+        sig, _ = S._step_trailing_exit(
+            "LONG", row(close=47780.0, high=47790.0), state,
+            stop_loss_sigma=1.25, trail_sigma=1.0,
+        )
+        self.assertIsNone(sig)
+        self.assertAlmostEqual(state["trail_stop"], 47780.0 - 242.98, places=2)
+
+        sig, reason = S._step_trailing_exit(
+            "LONG", row(close=47500.0, high=47510.0, low=47490.0), state,
+            stop_loss_sigma=1.25, trail_sigma=1.0,
+        )
+        self.assertEqual(sig, "BUYCLOSE")
+        self.assertIn("Trailing", reason)

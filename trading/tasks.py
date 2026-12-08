@@ -70,6 +70,7 @@ def run_trading_cycle_for_bot(
             profit_lock_sigma=float(params.get('profit_lock_sigma', 0.9)),
             profit_lock_gap_sigma=float(params.get('profit_lock_gap_sigma', 0.05)),
             stop_loss_sigma=float(params.get('stop_loss_sigma', 1.25)),
+            trail_sigma=float(params.get('trail_sigma', 1.0)),
             open_side=open_trade.side if open_trade else None,
             open_notes=open_trade.notes if open_trade else "",
             open_entry_time=open_trade.entry_time if open_trade else None,

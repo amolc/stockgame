@@ -471,6 +471,7 @@ def bot_trades_chart_view(request, bot_id: int):
             slope_lb = int(params.get('slope_lookback', 50))
             lock_s = float(params.get('profit_lock_sigma', 0.9))
             sl_s = float(params.get('stop_loss_sigma', 1.25))
+            trail_s = float(params.get('trail_sigma', 1.0))
             df_ind = StdDevStrategyService.prepare_dataframe(
                 df,
                 deviation_factor=dev_f,
@@ -483,7 +484,7 @@ def bot_trades_chart_view(request, bot_id: int):
             payload['params_label'] = (
                 f"dev={dev_f}σ · chunk={chunk_sz} · {'rolling' if rolling else 'static'} · "
                 f"deg≥{min_deg}° ({'slope on' if use_slope else 'slope off'} · {slope_lb} bars) · "
-                f"lock={lock_s}σ · SL={sl_s}σ"
+                f"lock={lock_s}σ · SL={sl_s}σ · trail={trail_s}σ"
             )
             line_specs = [
                 ('Reg Middle', 'middle', '#38bdf8', 2, 0),
@@ -1066,6 +1067,7 @@ def api_backtest_view(request):
             profit_lock_sigma = max(0.0, float(payload.get('profit_lock_sigma', 0.9)))
             profit_lock_gap_sigma = max(0.0, float(payload.get('profit_lock_gap_sigma', 0.05)))
             stop_loss_sigma = max(0.0, float(payload.get('stop_loss_sigma', 1.25)))
+            trail_sigma = max(0.1, float(payload.get('trail_sigma', 1.0)))
             slope_lookback = max(10, min(500, int(payload.get('slope_lookback', 50))))
             result = StdDevStrategyService.run_backtest(
                 raw_df,
@@ -1079,6 +1081,7 @@ def api_backtest_view(request):
                 profit_lock_sigma=profit_lock_sigma,
                 profit_lock_gap_sigma=profit_lock_gap_sigma,
                 stop_loss_sigma=stop_loss_sigma,
+                trail_sigma=trail_sigma,
                 qty=qty,
                 fee_pct=max(0.0, fee_pct),
                 chart_tail_n=chart_len,
