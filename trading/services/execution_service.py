@@ -518,7 +518,9 @@ class ExecutionService:
                 and getattr(binance, "is_authenticated", False)
                 and getattr(binance, "is_demo", False)
             )
-        mirror = bool(not is_live and demo_requested and has_demo_creds)
+        # Demo mirroring is independent of the Live layer: a bot can run paper,
+        # demo and live together when both boxes are ticked.
+        mirror = bool(demo_requested and has_demo_creds)
 
         # If the bot was switched to LIVE with a paper position still open, mirror
         # it onto Binance now so the local and exchange state stay in sync. PAPER

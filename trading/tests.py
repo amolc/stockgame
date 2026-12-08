@@ -96,7 +96,8 @@ class ExecutionServiceTests(TestCase):
 
     def test_live_mode_executes_binance_orders_with_mock(self):
         self.bot.mode = "LIVE"
-        self.bot.save(update_fields=["mode"])
+        self.bot.mirror_to_demo = False  # live-only: no demo mirror
+        self.bot.save(update_fields=["mode", "mirror_to_demo"])
 
         mock_binance = MagicMock()
         mock_binance.is_authenticated = True
@@ -1146,3 +1147,49 @@ class LayeredExecutionTests(TestCase):
         self.assertIn("Binance #222", trade.notes)
         self.assertEqual(demo_client.place_market_order.call_count, 1)
         self.assertEqual(live_client.place_market_order.call_count, 1)
+
+    def test_live_and_demo_both_ticked_run_together(self):
+        """Mode LIVE + Demo ticked should still mirror to demo too."""
+        from trading.services.binance_service import BinanceService
+
+        acct = TradingAccount(name="dual2", environment="DEMO", market="futures", leverage=5)
+        acct.demo_api_key = "DEMOKEY12345"
+        acct.set_demo_api_secret("DEMOSECRET")
+        acct.live_api_key = "LIVEKEY12345"
+        acct.set_live_api_secret("LIVESECRET")
+        acct.save()
+        bot = BotConfig.objects.create(
+            account=acct, name="dual2 BTC", symbol="BTCUSDT", interval="15m",
+            strategy_type="ema", mode="LIVE", mirror_to_demo=True, execute_live=True,
+            initial_capital=Decimal("1000.00"), current_cash=Decimal("1000.00"),
+            order_amount_usdt=Decimal("15.00"), fee_pct=Decimal("0.0010"), is_active=True,
+        )
+
+        live_client = MagicMock()
+        live_client.is_authenticated = True
+        live_client.is_demo = False
+        live_client.round_quantity.side_effect = lambda sym, qty: Decimal("0.001")
+        live_client.validate_futures_order.return_value = (True, "")
+        live_client.place_market_order.return_value = {"orderId": 333}
+
+        demo_client = MagicMock()
+        demo_client.is_authenticated = True
+        demo_client.is_demo = True
+        demo_client.round_quantity.side_effect = lambda sym, qty: Decimal("0.001")
+        demo_client.validate_futures_order.return_value = (True, "")
+        demo_client.place_market_order.return_value = {"orderId": 111}
+
+        def fake_env_client(_acct, env):
+            return demo_client if env == "DEMO" else live_client
+
+        t1 = datetime(2026, 11, 25, 10, 0, tzinfo=dt_tz.utc)
+        with patch.object(BinanceService, "for_account_env", side_effect=fake_env_client):
+            res = ExecutionService.process_signal(
+                bot,
+                {"signal": "BUY", "timestamp": t1, "price": 50000.0, "fast_ema": 50100.0, "slow_ema": 50000.0},
+                binance=live_client,
+            )
+        self.assertTrue(res["executed"])
+        trade = Trade.objects.get(bot_config=bot, status="OPEN")
+        self.assertIn("Binance #333", trade.notes)
+        self.assertIn("Demo #111", trade.notes)
