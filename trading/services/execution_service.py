@@ -1,5 +1,7 @@
 import logging
+import subprocess
 from decimal import Decimal
+from pathlib import Path
 from typing import Optional
 from binance.client import Client
 from django.db import transaction
@@ -9,14 +11,34 @@ from trading.services.binance_service import BinanceService
 logger = logging.getLogger(__name__)
 
 
+def _resolve_code_version() -> str:
+    """Resolve a short code version tag (strategy version + git SHA) once at import time."""
+    tag = "v3.2"
+    try:
+        repo_root = Path(__file__).resolve().parents[2]
+        sha = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(repo_root),
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        ).decode().strip()
+        if sha:
+            return f"{tag}@{sha}"
+    except Exception:
+        pass
+    return tag
+
+
 class ExecutionService:
     """
-    Executes EMA-crossover signals as long/short futures positions.
+    Executes strategy signals as long/short futures positions.
 
-    - BUY  (golden cross): close any SHORT, then open LONG.
-    - SELL (death cross) : close any LONG, then open SHORT.
+    - BUY  : close any SHORT, then open LONG.
+    - SELL : close any LONG, then open SHORT.
     Repeated polls on the same closed candle are ignored.
     """
+
+    _CODE_VERSION = _resolve_code_version()
 
     @staticmethod
     def _is_binance_backed(trade: Trade) -> bool:
@@ -520,7 +542,8 @@ class ExecutionService:
 
         strat_lbl = cls._strategy_label(bot_config)
         raw_msg = " | ".join(m for m in messages if m)
-        message = f"[{strat_lbl}] {raw_msg}" if raw_msg else f"[{strat_lbl}]"
+        tag = f"{strat_lbl} · {cls._CODE_VERSION}"
+        message = f"[{tag}] {raw_msg}" if raw_msg else f"[{tag}]"
 
         # Record into SignalLog
         SignalLog.objects.create(

@@ -97,6 +97,7 @@
                 <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-rose-400 align-middle mr-1"></span>SELL</span>
                 <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-amber-400 align-middle mr-1"></span>CLOSE</span>
                 <span class="text-gray-600">Hover a marker for trade details</span>
+                <button type="button" onclick="focusLatest()" class="px-2.5 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/40">Latest</button>
                 <button type="button" onclick="if (mainChart) mainChart.timeScale().fitContent();" class="px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-gray-700">Fit</button>
             </div>
         </div>
@@ -143,7 +144,7 @@
                 </thead>
                 <tbody class="divide-y divide-gray-800 font-mono">
                     {% for t in trade_rows %}
-                    <tr class="hover:bg-gray-800/30">
+                    <tr class="hover:bg-gray-800/50 cursor-pointer" onclick="focusTrade({{ t.id }})" title="Click to focus chart on Trade #{{ t.id }}">
                         <td class="py-2 px-4 text-gray-400 whitespace-nowrap">#{{ t.id }}</td>
                         <td class="py-2 px-3 whitespace-nowrap">
                             <span class="px-1.5 py-0.5 rounded text-[10px] {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span>
@@ -186,6 +187,21 @@
         const tradeById = new Map((payload.trades || []).map(t => [t.id, t]));
         const candleByTime = new Map((payload.candles || []).map(c => [c.time, c]));
         let mainChart = null, pnlChart = null, candleSeries = null;
+        function focusLatest() {
+            if (!mainChart || !payload.candles || !payload.candles.length) return;
+            const n = payload.candles.length;
+            try { mainChart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 180), to: n + 6 }); } catch (_) { mainChart.timeScale().fitContent(); }
+        }
+        function focusTrade(tradeId) {
+            if (!mainChart || !payload.markers) return;
+            const ms = payload.markers.filter(m => m.trade_id === tradeId);
+            if (!ms.length) return;
+            const t0 = Math.min(...ms.map(m => m.time));
+            const t1 = Math.max(...ms.map(m => m.time));
+            const pad = Math.max(3600, Math.round((t1 - t0) * 0.5));
+            try { mainChart.timeScale().setVisibleRange({ from: t0 - pad, to: t1 + pad }); } catch (_) {}
+            document.getElementById('executed-chart')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
         const fmtNum = (v, digits = 2) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
         const fmtPrice = (v) => (v === null || v === undefined || isNaN(v)) ? '--' : '$' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const fmtPnl = (v) => (v === null || v === undefined || isNaN(v)) ? '--' : `${Number(v) >= 0 ? '+' : '-'}$${fmtNum(Math.abs(Number(v)))}`;
@@ -319,10 +335,7 @@
             const chartMarkers = (payload.markers || []).map(m => ({ time: m.time, position: m.position, color: m.color, shape: m.shape, text: m.text }));
             if (chartMarkers.length) candleSeries.setMarkers(chartMarkers);
             if (chartMarkers.length) {
-                const mtimes = chartMarkers.map(m => m.time);
-                const from = Math.min(...mtimes), to = Math.max(...mtimes);
-                const pad = Math.max(60, Math.round((to - from) * 0.08));
-                try { mainChart.timeScale().setVisibleRange({ from: from - pad, to: to + pad }); } catch (_) { mainChart.timeScale().fitContent(); }
+                focusLatest();
             } else {
                 mainChart.timeScale().fitContent();
             }

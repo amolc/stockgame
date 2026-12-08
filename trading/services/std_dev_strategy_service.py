@@ -214,7 +214,7 @@ class StdDevStrategyService:
             if high_p >= u2 or close_p >= u2 or state.get("trailing_active"):
                 state["trailing_active"] = True
                 state["peak_price"] = max(state.get("peak_price", high_p), high_p)
-                candidate = max(u1, state["peak_price"] - dev)
+                candidate = max(u1, float(entry_p) if entry_p is not None else u1, state["peak_price"] - dev)
                 state["trail_stop"] = max(state.get("trail_stop", candidate), candidate)
             if entry_p is not None and lock_size > 0 and dev > 0:
                 peak = max(state.get("profit_peak", float(entry_p)), high_p)
@@ -223,6 +223,9 @@ class StdDevStrategyService:
                     lock = max(float(entry_p), peak - lock_gap * dev)
                     state["lock_stop"] = max(state.get("lock_stop", lock), lock)
             lock_stop = state.get("lock_stop")
+            if lock_stop is not None and slope_lbl == "positive" and deg_val >= 30.0:
+                # Let profits run in strong uptrend (>= 30°): skip tight 0.05σ lock
+                lock_stop = None
             trail_stop = state.get("trail_stop") if state.get("trailing_active") else None
             loss_stop = _entry_stop(l1)
             options = [("loss", loss_stop)]
@@ -252,7 +255,7 @@ class StdDevStrategyService:
             if low_p <= l2 or close_p <= l2 or state.get("trailing_active"):
                 state["trailing_active"] = True
                 state["peak_price"] = min(state.get("peak_price", low_p), low_p)
-                candidate = min(l1, state["peak_price"] + dev)
+                candidate = min(l1, float(entry_p) if entry_p is not None else l1, state["peak_price"] + dev)
                 state["trail_stop"] = min(state.get("trail_stop", candidate), candidate)
             if entry_p is not None and lock_size > 0 and dev > 0:
                 trough = min(state.get("profit_trough", float(entry_p)), low_p)
@@ -261,6 +264,9 @@ class StdDevStrategyService:
                     lock = min(float(entry_p), trough + lock_gap * dev)
                     state["lock_stop"] = min(state.get("lock_stop", lock), lock)
             lock_stop = state.get("lock_stop")
+            if lock_stop is not None and slope_lbl == "negative" and deg_val <= -30.0:
+                # Let profits run in strong downtrend (<= -30°): skip tight 0.05σ lock
+                lock_stop = None
             trail_stop = state.get("trail_stop") if state.get("trailing_active") else None
             loss_stop = _entry_stop(u1)
             options = [("loss", loss_stop)]
