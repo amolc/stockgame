@@ -209,10 +209,10 @@
                                 {% elif s.signal_type == 'SELL' %}
                                 <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>
                                 {% else %}
-                                <span class="text-gray-500">HOLD</span>
+                                <span class="text-gray-500">WAIT</span>
                                 {% endif %}
                             </td>
-                            <td class="py-2 text-[11px] text-gray-400" title="{{ s.message }}">{{ s.message }}</td>
+                            <td class="py-2 text-[11px] text-gray-400 align-top" title="{{ s.message }}">{% if s.visual_html %}{{ s.visual_html|safe }}{% else %}{{ s.message }}{% endif %}</td>
                         </tr>
                         {% empty %}
                         <tr>
@@ -373,7 +373,7 @@
                     sigBody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-gray-500">No signals evaluated yet.</td></tr>';
                 } else {
                     sigBody.innerHTML = data.recent_signals.map(s => {
-                        let sigBadge = '<span class="text-gray-500">HOLD</span>';
+                        let sigBadge = '<span class="text-gray-500">WAIT</span>';
                         if (s.signal === 'BUY') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>';
                         else if (s.signal === 'SELL') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>';
                         else if (s.signal === 'BUYCLOSE' || s.signal === 'SELLCLOSE') sigBadge = `<span class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold">${escapeHtml(s.signal)}</span>`;
@@ -382,7 +382,7 @@
                             <td class="py-2 pr-3 text-white w-1 whitespace-nowrap"><span class="text-[10px] text-indigo-300">[${escapeHtml(s.account_name)}]</span> ${escapeHtml(s.symbol)}</td>
                             <td class="py-2 pr-3 text-gray-300 w-1 whitespace-nowrap">${fmtPrice(s.price)}</td>
                             <td class="py-2 pr-3 w-1 whitespace-nowrap">${sigBadge}</td>
-                            <td class="py-2 text-[11px] text-gray-400" title="${escapeHtml(s.message)}">${escapeHtml(s.message)}</td>
+                            <td class="py-2 text-[11px] text-gray-400 align-top" title="${escapeHtml(s.message)}">${s.visual_html ? s.visual_html : escapeHtml(s.message)}</td>
                         </tr>`;
                     }).join('');
                 }

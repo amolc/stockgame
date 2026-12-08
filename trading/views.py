@@ -8,9 +8,26 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from trading.models import DEFAULT_BOT_SYMBOLS, BotConfig, SignalLog, Trade, TradingAccount
+from trading.presentation import stddev_band_ladder_html
 from trading.services.binance_service import BinanceService
 from trading.services.strategy_service import StrategyService
 from trading.tasks import run_all_active_bots
+
+
+def _signal_visual_html(sig):
+    """Colored StdDev ladder for a SignalLog, or None for other strategies."""
+    bot = getattr(sig, "bot_config", None)
+    if bot is not None and getattr(bot, "strategy_type", "") == "stddev":
+        html = stddev_band_ladder_html(sig.price, sig.fast_ema, sig.slow_ema, sig.message)
+        if html:
+            return html
+    return None
+
+
+def _decorate_signals(signals):
+    for sig in signals:
+        sig.visual_html = _signal_visual_html(sig)
+    return signals
 
 
 def _superadmin_required(api: bool = False):
@@ -217,7 +234,7 @@ def accounts_view(request):
         'accounts': accounts,
         'account_rows': account_rows,
         'trades': list(trade_qs[:500]),
-        'signals': list(signal_qs[:500]),
+        'signals': _decorate_signals(list(signal_qs[:500])),
         'total_trades_count': trade_qs.count(),
         'total_signals_count': signal_qs.count(),
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
@@ -302,6 +319,7 @@ def account_detail_view(request, account_id: int):
     for s in signals_list:
         iv = s.bot_config.interval if s.bot_config else '5m'
         s.close_timestamp = s.timestamp + _interval_timedelta(iv)
+        s.visual_html = _signal_visual_html(s)
     active_count = sum(1 for b in bots if b.is_active)
     context = {
         'account': account,
@@ -935,11 +953,13 @@ def api_status_view(request):
             ).isoformat(),
             'symbol': s.symbol,
             'signal': s.signal_type,
+            'strategy': (s.bot_config.strategy_type if s.bot_config else 'ema'),
             'price': float(s.price),
             'fast_ema': float(s.fast_ema),
             'slow_ema': float(s.slow_ema),
             'executed': s.executed,
             'message': s.message,
+            'visual_html': _signal_visual_html(s),
         }
         for s in signal_qs[:500]
     ]

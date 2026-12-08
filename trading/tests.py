@@ -1026,3 +1026,18 @@ class OptimizedArchitectureTests(TestCase):
         )
         self.assertEqual(long_window["slope"].iloc[-1], "negative")
 
+    def test_stddev_signal_ladder_slots_close_and_colors(self):
+        """The Signal Stream ladder inserts Close in its band, with colored badges."""
+        from trading.presentation import stddev_band_ladder_html
+
+        html = str(stddev_band_ladder_html(
+            price=105.0,
+            fast_ema=100.0,   # middle
+            slow_ema=110.0,   # +1σ
+            message="[StdDev] S+ 55.2° | Wait (FLAT) | ...",
+        ))
+        self.assertIn("bg-emerald-500/20", html)   # positive slope = light green
+        self.assertIn("bg-amber-400/25", html)     # close highlighted amber
+        self.assertIn("S+ 55.2°", html)
+        self.assertLess(html.index("Mid"), html.index("Close"))
+        self.assertLess(html.index("Close"), html.index("+1σ"))

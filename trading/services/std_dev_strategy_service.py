@@ -170,6 +170,29 @@ class StdDevStrategyService:
         return out
 
     @staticmethod
+    def _band_ladder_text(
+        mid: float,
+        u1: float,
+        l1: float,
+        u2: float,
+        l2: float,
+        close: float,
+        sigma_pos: float,
+    ) -> str:
+        """Format the -2σ..+2σ ladder with the current close slotted into its band."""
+        levels = [("-2σ", l2), ("-1σ", l1), ("Mid", mid), ("+1σ", u1), ("+2σ", u2)]
+        parts: List[str] = []
+        placed = False
+        for label, value in levels:
+            if not placed and close < value:
+                parts.append(f"Close ${close:,.2f} ({sigma_pos:+.2f}σ)")
+                placed = True
+            parts.append(f"{label} ${value:,.2f}")
+        if not placed:
+            parts.append(f"Close ${close:,.2f} ({sigma_pos:+.2f}σ)")
+        return " | ".join(parts)
+
+    @staticmethod
     def _step_trailing_exit(
         side: str,
         row: pd.Series,
@@ -342,24 +365,10 @@ class StdDevStrategyService:
         eval_price = close_p
         is_intrabar_exit = False
         trailing_note = ""
-        slope_txt = f"Slope {slope_lbl} ({deg_val:+.1f}°)"
-        bands_txt = (
-            f"-2σ ${l2:,.2f} | -1σ ${l1:,.2f} | Mid ${mid_p:,.2f} | "
-            f"+1σ ${u1:,.2f} | +2σ ${u2:,.2f}"
-        )
-        long_sigma = ((u1 - close_p) / dev_p) if dev_p > 0 else 0.0
-        short_sigma = ((close_p - l1) / dev_p) if dev_p > 0 else 0.0
-        if close_p > u1:
-            zone_txt = f"{sigma_pos:+.2f}σ · past +1σ (LONG zone)"
-        elif close_p < l1:
-            zone_txt = f"{sigma_pos:+.2f}σ · past -1σ (SHORT zone)"
-        elif close_p >= mid_p:
-            zone_txt = f"{sigma_pos:+.2f}σ · {long_sigma:.2f}σ to +1σ (toward LONG)"
-        else:
-            zone_txt = f"{sigma_pos:+.2f}σ · {short_sigma:.2f}σ to -1σ (toward SHORT)"
+        slope_txt = f"S{'+' if slope_lbl == 'positive' else '-'} {abs(deg_val):.1f}°"
+        ladder_txt = cls._band_ladder_text(mid_p, u1, l1, u2, l2, close_p, sigma_pos)
         reason = (
-            f"{slope_txt} | Wait (FLAT) | {bands_txt} | "
-            f"Close ${close_p:,.2f} ({zone_txt}) | "
+            f"{slope_txt} | Wait (FLAT) | {ladder_txt} | "
             f"LONG if close crosses > +1σ ${u1:,.2f} | "
             f"SHORT if close crosses < -1σ ${l1:,.2f}"
         )
@@ -436,10 +445,7 @@ class StdDevStrategyService:
                     else (f"Target +2σ ${u2:,.2f}" if open_side == "LONG" else f"Target -2σ ${l2:,.2f}")
                 )
                 stop_txt = f"Stop ${eff_stop:,.2f} ({eff_lbl})" if eff_stop is not None else None
-                header = (
-                    f"{slope_txt} | In {open_side} | {bands_txt} | "
-                    f"Close ${close_p:,.2f} ({sigma_pos:+.2f}σ)"
-                )
+                header = f"{slope_txt} | In {open_side} | {ladder_txt}"
                 if pnl_parts:
                     header += f" | {pnl_parts[0]}"
                 parts = [header]
@@ -457,12 +463,12 @@ class StdDevStrategyService:
                 signal = "BUY"
                 entry_dev = float(row["deviation"])
                 stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p - stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL -1σ (${l1:,.2f})"
-                reason = f"{slope_txt} | BUY (+1σ Cross) | {bands_txt} | Close ${close_p:,.2f} > +1σ ${u1:,.2f} | {stop_txt}"
+                reason = f"{slope_txt} | BUY (+1σ Cross) | {ladder_txt} | {stop_txt}"
             elif not pd.isna(row["sell_signal"]):
                 signal = "SELL"
                 entry_dev = float(row["deviation"])
                 stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p + stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL +1σ (${u1:,.2f})"
-                reason = f"{slope_txt} | SELL (-1σ Cross) | {bands_txt} | Close ${close_p:,.2f} < -1σ ${l1:,.2f} | {stop_txt}"
+                reason = f"{slope_txt} | SELL (-1σ Cross) | {ladder_txt} | {stop_txt}"
 
         return {
             "signal": signal,
