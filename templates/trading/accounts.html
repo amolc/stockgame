@@ -264,6 +264,10 @@
                         <input type="number" id="acct-form-leverage" min="1" max="125" value="5" class="form-input font-mono">
                     </div>
                 </div>
+                <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+                    <input type="checkbox" id="acct-form-pm" class="accent-amber-500">
+                    <span>Portfolio Margin account (Live USDⓈ-M Futures via /papi)</span>
+                </label>
                 <div class="text-[11px] font-semibold text-cyan-300 pt-1">Demo / Testnet API</div>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
@@ -439,6 +443,7 @@
             document.getElementById('acct-form-env').value = 'DEMO';
             document.getElementById('acct-form-market').value = 'futures';
             document.getElementById('acct-form-leverage').value = '5';
+            document.getElementById('acct-form-pm').checked = false;
             clearAccountKeyFields();
             document.getElementById('acct-form-demo-key').placeholder = 'Paste Demo API Key';
             document.getElementById('acct-form-live-key').placeholder = 'Paste Live API Key';
@@ -456,6 +461,7 @@
             document.getElementById('acct-form-env').value = acct ? acct.environment : 'DEMO';
             document.getElementById('acct-form-market').value = acct ? acct.market : 'futures';
             document.getElementById('acct-form-leverage').value = acct ? String(acct.leverage) : '5';
+            document.getElementById('acct-form-pm').checked = !!(acct && acct.portfolio_margin);
             clearAccountKeyFields();
             document.getElementById('acct-form-demo-key').placeholder = acct ? `Current demo: ${acct.masked_demo_api_key || 'Not configured'} (blank = keep)` : 'Demo API Key';
             document.getElementById('acct-form-live-key').placeholder = acct ? `Current live: ${acct.masked_live_api_key || 'Not configured'} (blank = keep)` : 'Live API Key';
@@ -477,6 +483,7 @@
                 environment: document.getElementById('acct-form-env').value,
                 market: document.getElementById('acct-form-market').value,
                 leverage: document.getElementById('acct-form-leverage').value,
+                portfolio_margin: document.getElementById('acct-form-pm').checked,
                 seed_symbols: document.getElementById('acct-form-seed').checked,
             };
             const demoKeyVal = document.getElementById('acct-form-demo-key').value.trim();

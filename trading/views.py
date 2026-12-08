@@ -742,6 +742,7 @@ def api_status_view(request):
             'environment': acct.environment,
             'market': acct.market,
             'leverage': acct.leverage,
+            'portfolio_margin': acct.portfolio_margin,
             'is_active': acct.is_active,
             'masked_api_key': acct.masked_api_key,
             'masked_demo_api_key': acct.masked_demo_api_key,
@@ -1164,6 +1165,7 @@ def create_account_view(request):
         environment=environment,
         market=market,
         leverage=leverage,
+        portfolio_margin=_parse_bool(payload.get('portfolio_margin'), False),
         api_key=str(payload.get('api_key', '')).strip(),
         demo_api_key=str(payload.get('demo_api_key', '') or '').strip(),
         live_api_key=str(payload.get('live_api_key', '') or '').strip(),
@@ -1233,6 +1235,8 @@ def update_account_view(request, account_id: int):
     account.environment = environment
     account.market = market
     account.leverage = leverage
+    if 'portfolio_margin' in payload:
+        account.portfolio_margin = _parse_bool(payload.get('portfolio_margin'), account.portfolio_margin)
     if 'api_key' in payload:
         account.api_key = str(payload.get('api_key') or '').strip()
     raw_secret = str(payload.get('api_secret') or '').strip()

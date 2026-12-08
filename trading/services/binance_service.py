@@ -34,6 +34,7 @@ class BinanceService:
         market: Optional[str] = None,
         leverage: Optional[int] = None,
         allow_env_credentials: bool = True,
+        portfolio_margin: bool = False,
     ):
         if allow_env_credentials:
             self.api_key = api_key or os.getenv("BINANCE_API_KEY", "")
@@ -45,6 +46,8 @@ class BinanceService:
         self.demo = _env_true("BINANCE_DEMO") if demo is None else bool(demo)
         env_testnet = _env_true("BINANCE_TESTNET") if testnet is None else bool(testnet)
         self.testnet = env_testnet and not self.demo
+        self.portfolio_margin = bool(portfolio_margin) and not self.demo and not self.testnet
+        self._pm_hedge: Optional[bool] = None
         self.market = (market or os.getenv("BINANCE_MARKET", "futures")).lower()
         if leverage is not None:
             self.leverage = int(leverage)
@@ -85,6 +88,7 @@ class BinanceService:
             market=getattr(account, "market", "futures"),
             leverage=getattr(account, "leverage", 5),
             allow_env_credentials=False,
+            portfolio_margin=(env == "LIVE") and bool(getattr(account, "portfolio_margin", False)),
         )
 
     @classmethod
@@ -121,6 +125,16 @@ class BinanceService:
         """True when orders target a demo/testnet account instead of mainnet."""
         return self.demo or self.testnet
 
+    def _pm_is_hedge(self) -> bool:
+        """True when the Portfolio Margin account uses hedge (dual-side) position mode."""
+        if self._pm_hedge is None:
+            try:
+                r = self.client.papi_get_um_position_side_dual()
+                self._pm_hedge = bool(r.get("dualSidePosition"))
+            except Exception:
+                self._pm_hedge = False
+        return self._pm_hedge
+
     def test_connection(self) -> tuple[bool, str, Optional[float]]:
         """
         Verify credentials and exchange connectivity for this client.
@@ -130,6 +144,15 @@ class BinanceService:
             return False, "API Key or Secret is missing (Paper mode only).", None
 
         try:
+            if self.is_futures and self.portfolio_margin:
+                acc = self.client.papi_get_um_account()
+                usdt_bal = 0.0
+                for a in acc.get("assets", []):
+                    if a.get("asset") == "USDT":
+                        usdt_bal = float(a.get("crossWalletBalance", 0) or 0)
+                        break
+                return True, f"Live Portfolio-Margin Futures connected. USDT: ${usdt_bal:,.2f}", usdt_bal
+
             if self.is_futures:
                 balances = self.client.futures_account_balance()
                 usdt_bal = 0.0
@@ -268,11 +291,13 @@ class BinanceService:
 
         sym = symbol.upper()
         acct_key = (self.api_key, self.demo, self.testnet, self.market)
-        ws_manager.subscribe_user_stream(acct_key, self.api_secret)
+        if not self.portfolio_margin:
+            ws_manager.subscribe_user_stream(acct_key, self.api_secret)
 
-        cached_bal = ws_manager.get_account_balance_for_symbol(acct_key, sym, self.is_futures)
-        if cached_bal is not None:
-            return cached_bal
+        if not self.portfolio_margin:
+            cached_bal = ws_manager.get_account_balance_for_symbol(acct_key, sym, self.is_futures)
+            if cached_bal is not None:
+                return cached_bal
 
         err_key = ("balance", acct_key)
         cooldown_err = ws_manager.get_error_cooldown(err_key)
@@ -280,6 +305,37 @@ class BinanceService:
             raise RuntimeError(cooldown_err)
 
         try:
+            if self.is_futures and self.portfolio_margin:
+                usdt_bal = None
+                acc = self.client.papi_get_um_account()
+                for a in acc.get("assets", []):
+                    if a.get("asset") == "USDT":
+                        usdt_bal = float(a.get("crossWalletBalance", 0) or 0)
+                        break
+                positions: dict[str, float] = {}
+                position_details: list[dict] = []
+                try:
+                    for p in self.client.papi_get_um_position_risk():
+                        amt = float(p.get("positionAmt", 0) or 0)
+                        if amt:
+                            p_sym = (p.get("symbol") or "").upper()
+                            side = p.get("positionSide") or ("LONG" if amt > 0 else "SHORT")
+                            positions[p_sym] = abs(amt)
+                            position_details.append({
+                                "symbol": p_sym,
+                                "side": side,
+                                "qty": abs(amt),
+                                "entry_price": float(p.get("entryPrice", 0) or 0),
+                                "mark_price": float(p.get("markPrice", 0) or 0),
+                                "unrealized_pnl": float(p.get("unRealizedProfit", 0) or 0),
+                            })
+                except Exception:
+                    pass
+                ws_manager.set_account_snapshot(
+                    acct_key, usdt_bal, positions=positions, position_details=position_details
+                )
+                return {"usdt": usdt_bal, "asset": positions.get(sym)}
+
             if self.is_futures:
                 usdt_bal = None
                 for b in self.client.futures_account_balance():
@@ -327,9 +383,27 @@ class BinanceService:
             raise
 
     def get_exchange_positions(self) -> list[dict]:
-        """Return cached open exchange positions for this authenticated account."""
+        """Return open exchange positions for this authenticated account."""
         if not self.is_authenticated:
             return []
+        if self.portfolio_margin:
+            try:
+                details = []
+                for p in self.client.papi_get_um_position_risk():
+                    amt = float(p.get("positionAmt", 0) or 0)
+                    if amt:
+                        p_sym = (p.get("symbol") or "").upper()
+                        details.append({
+                            "symbol": p_sym,
+                            "side": p.get("positionSide") or ("LONG" if amt > 0 else "SHORT"),
+                            "qty": abs(amt),
+                            "entry_price": float(p.get("entryPrice", 0) or 0),
+                            "mark_price": float(p.get("markPrice", 0) or 0),
+                            "unrealized_pnl": float(p.get("unRealizedProfit", 0) or 0),
+                        })
+                return details
+            except Exception:
+                return []
         acct_key = (self.api_key, self.demo, self.testnet, self.market)
         return ws_manager.get_account_positions(acct_key)
 
@@ -398,6 +472,8 @@ class BinanceService:
         """Set configured futures leverage (no-op for spot or unauthenticated clients)."""
         if self.is_futures and self.is_authenticated:
             try:
+                if self.portfolio_margin:
+                    return self.client.papi_set_um_leverage(symbol=symbol, leverage=self.leverage)
                 return self.client.futures_change_leverage(symbol=symbol, leverage=self.leverage)
             except Exception:
                 return None
@@ -405,6 +481,22 @@ class BinanceService:
 
     def place_market_order(self, symbol: str, side: str, quantity: Decimal, reduce_only: bool = False) -> dict:
         """Execute a market order (futures or spot, depending on market setting)."""
+        if self.is_futures and self.portfolio_margin:
+            params = {
+                "symbol": symbol,
+                "side": side,
+                "type": Client.ORDER_TYPE_MARKET,
+                "quantity": float(quantity),
+                "newOrderRespType": "RESULT",
+            }
+            if self._pm_is_hedge():
+                is_buy = side == Client.SIDE_BUY
+                # Close = opposite side of the position; open = same side.
+                params["positionSide"] = "LONG" if (is_buy != reduce_only) else "SHORT"
+            elif reduce_only:
+                params["reduceOnly"] = "true"
+            return self.client.papi_create_um_order(**params)
+
         if self.is_futures:
             params = {
                 "symbol": symbol,

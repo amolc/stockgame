@@ -44,6 +44,10 @@ class TradingAccount(models.Model):
     environment = models.CharField(max_length=16, choices=ENVIRONMENT_CHOICES, default='DEMO')
     market = models.CharField(max_length=16, choices=MARKET_CHOICES, default='futures')
     leverage = models.PositiveIntegerField(default=5)
+    portfolio_margin = models.BooleanField(
+        default=False,
+        help_text="Live USDⓈ-M Futures are under Portfolio Margin (/papi) instead of classic futures (/fapi).",
+    )
     is_active = models.BooleanField(default=True, help_text="Master toggle for all bots in this account")
 
     last_health_status = models.CharField(max_length=32, blank=True, default="")
