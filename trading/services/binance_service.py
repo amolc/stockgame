@@ -102,7 +102,8 @@ class BinanceService:
         """
         account = getattr(bot_config, "account", None)
         if account is not None:
-            if account.has_live_credentials:
+            wants_live = bool(getattr(bot_config, "execute_live", False)) or (account.environment or "").upper() == "LIVE"
+            if account.has_live_credentials and wants_live:
                 return cls.from_account(account, environment="LIVE")
             return cls.from_account(account)
         return cls()
