@@ -335,6 +335,9 @@ class StdDevStrategyService:
         sigma_pos = ((close_p - mid_p) / dev_p) if dev_p > 0 else 0.0
 
         signal = "NONE"
+        eval_ts = row.name
+        eval_price = close_p
+        is_intrabar_exit = False
         bands_txt = f"Mid ${mid_p:,.2f} | +1σ ${u1:,.2f} / +2σ ${u2:,.2f} | -1σ ${l1:,.2f} / -2σ ${l2:,.2f}"
         reason = (
             f"Holding ({open_side or 'FLAT'}): Close ${close_p:,.2f} | "
@@ -372,6 +375,22 @@ class StdDevStrategyService:
                     signal = exit_sig
                     reason = exit_reason
                     break
+            if signal == "NONE":
+                live_row = df_calc.iloc[-1]
+                live_sig, live_reason = cls._step_trailing_exit(
+                    open_side,
+                    live_row,
+                    trail_state,
+                    profit_lock_sigma=profit_lock_sigma,
+                    profit_lock_gap_sigma=profit_lock_gap_sigma,
+                    stop_loss_sigma=stop_loss_sigma,
+                )
+                if live_sig is not None:
+                    signal = live_sig
+                    reason = f"[Intrabar] {live_reason}"
+                    eval_ts = live_row.name
+                    eval_price = float(live_row["close"])
+                    is_intrabar_exit = True
             if signal == "NONE":
                 eff_stop = trail_state.get("effective_stop")
                 eff_lbl = (trail_state.get("effective_label") or "loss").upper()
@@ -425,13 +444,14 @@ class StdDevStrategyService:
         return {
             "signal": signal,
             "reason": reason,
-            "timestamp": row.name,
-            "price": close_p,
+            "timestamp": eval_ts,
+            "price": eval_price,
             "fast_ema": float(row["middle"]),
             "slow_ema": u1,
             "active_price": float(df_calc.iloc[-1]["close"]),
             "slope": str(row["slope"]),
             "degree": round(float(row["degree"]), 1),
+            "is_intrabar_exit": is_intrabar_exit,
         }
 
     @classmethod

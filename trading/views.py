@@ -271,6 +271,25 @@ def _get_pm2_services_status():
     return rows
 
 
+def _interval_timedelta(interval: str):
+    """Convert a Binance kline interval string (e.g. '5m', '1h') to timedelta."""
+    from datetime import timedelta
+    mapping = {
+        '1m': timedelta(minutes=1),
+        '3m': timedelta(minutes=3),
+        '5m': timedelta(minutes=5),
+        '15m': timedelta(minutes=15),
+        '30m': timedelta(minutes=30),
+        '1h': timedelta(hours=1),
+        '2h': timedelta(hours=2),
+        '4h': timedelta(hours=4),
+        '6h': timedelta(hours=6),
+        '12h': timedelta(hours=12),
+        '1d': timedelta(days=1),
+    }
+    return mapping.get((interval or '5m').lower(), timedelta(minutes=5))
+
+
 @_superadmin_required(api=False)
 def account_detail_view(request, account_id: int):
     """Super Admin detail page showing a single TradingAccount, its bots, trades, and signals."""
@@ -279,12 +298,16 @@ def account_detail_view(request, account_id: int):
     bots = list(BotConfig.objects.filter(account=account).select_related('account').order_by('id'))
     trade_qs = Trade.objects.filter(bot_config__account=account).select_related('bot_config', 'bot_config__account').order_by('-entry_time')
     signal_qs = SignalLog.objects.filter(bot_config__account=account).select_related('bot_config', 'bot_config__account').order_by('-timestamp')
+    signals_list = list(signal_qs[:500])
+    for s in signals_list:
+        iv = s.bot_config.interval if s.bot_config else '5m'
+        s.close_timestamp = s.timestamp + _interval_timedelta(iv)
     active_count = sum(1 for b in bots if b.is_active)
     context = {
         'account': account,
         'bots': bots,
         'trades': list(trade_qs[:500]),
-        'signals': list(signal_qs[:500]),
+        'signals': signals_list,
         'total_trades_count': trade_qs.count(),
         'total_signals_count': signal_qs.count(),
         'active_bots_count': active_count,
@@ -903,6 +926,9 @@ def api_status_view(request):
             'id': s.id,
             'account_name': s.bot_config.account.name if s.bot_config and s.bot_config.account_id else "Default",
             'timestamp': timezone.localtime(s.timestamp).isoformat(),
+            'close_timestamp': timezone.localtime(
+                s.timestamp + _interval_timedelta(s.bot_config.interval if s.bot_config else '5m')
+            ).isoformat(),
             'symbol': s.symbol,
             'signal': s.signal_type,
             'price': float(s.price),

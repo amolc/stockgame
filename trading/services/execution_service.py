@@ -435,8 +435,15 @@ class ExecutionService:
             if not synced:
                 logger.warning(sync_message)
 
-        # Deduplicate repeated polls on the exact same closed candle
-        if SignalLog.objects.filter(bot_config=bot_config, timestamp=candle_time).exists():
+        # Deduplicate repeated polls on the exact same closed candle; intrabar exits
+        # bypass NONE-only deduplication so sudden SL/TP hits execute immediately.
+        is_intrabar_exit = bool(signal_data.get("is_intrabar_exit"))
+        already_logged = (
+            SignalLog.objects.filter(bot_config=bot_config, timestamp=candle_time, signal_type=signal_type).exists()
+            if is_intrabar_exit
+            else SignalLog.objects.filter(bot_config=bot_config, timestamp=candle_time).exists()
+        )
+        if already_logged:
             duplicate_message = (
                 f"Candle {candle_time.strftime('%Y-%m-%d %H:%M UTC')} already evaluated; "
                 "waiting for next close."
