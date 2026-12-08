@@ -560,10 +560,32 @@ class BinanceWebSocketManager:
                     except Exception:
                         pass
             for cb in callbacks:
-                try:
-                    cb(env_key, sym.upper(), interval)
-                except Exception as exc:
-                    logger.warning("Candle-close callback error (%s %s): %s", sym, interval, exc)
+                self._dispatch_candle_callback(cb, env_key, sym.upper(), interval)
+
+    def _dispatch_candle_callback(self, cb, env_key, symbol: str, interval: str) -> None:
+        """Run a candle-close callback off the asyncio loop thread.
+
+        Django ORM calls raise ``SynchronousOnlyOperation`` when executed while
+        the event loop is running in the same thread, so callbacks are handed to
+        the loop's default executor instead of being invoked inline.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if loop is None:
+            self._invoke_candle_callback(cb, env_key, symbol, interval)
+        else:
+            loop.run_in_executor(
+                None, self._invoke_candle_callback, cb, env_key, symbol, interval
+            )
+
+    @staticmethod
+    def _invoke_candle_callback(cb, env_key, symbol: str, interval: str) -> None:
+        try:
+            cb(env_key, symbol, interval)
+        except Exception as exc:
+            logger.warning("Candle-close callback error (%s %s): %s", symbol, interval, exc)
 
     async def _run_user_stream(
         self,

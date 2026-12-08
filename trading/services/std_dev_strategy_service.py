@@ -3,7 +3,7 @@ Standard Deviation Linear Regression Channel Strategy.
 Ported from the user's legacy StandardDeviation class (pure NumPy/Pandas).
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import math
 import numpy as np
 import pandas as pd
