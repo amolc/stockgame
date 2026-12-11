@@ -1,0 +1,683 @@
+"""AI trade coach for the strategy simulator.
+
+Builds a complete textual log of a simulation and asks Gemini (with the chart
+screenshots) to diagnose mistakes and propose parameter improvements.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+import time
+from datetime import datetime
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+
+MODEL_CANDIDATES = ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-lite-latest")
+MIME_IMAGE_PREFIX = "data:image/"
+
+
+PARAM_SPECS: Dict[str, Dict[str, Tuple[Any, Optional[float], Optional[float]]]] = {
+    "stddev": {
+        "deviation_factor": (float, 0.2, 3.0),
+        "chunk_size": (int, 20, 1000),
+        "rolling": (bool, None, None),
+        "min_degree": (float, 5.0, 85.0),
+        "use_slope": (bool, None, None),
+        "slope_lookback": (int, 10, 200),
+        "entry_vwap_window": (int, 3, 200),
+        "exit_vwap_window": (int, 3, 200),
+        "entry_confirm_bars": (int, 0, 5),
+        "exit_confirm_bars": (int, 0, 5),
+        "exit_body_multiplier": (float, 0.1, 3.0),
+        "stop_loss_sigma": (float, 0.5, 6.0),
+        "profit_arm_sigma": (float, 0.2, 5.0),
+        "profit_giveback_sigma": (float, 0.1, 3.0),
+        "slope_decay_deg": (float, 5.0, 60.0),
+        "exit_trend_gate": (int, 0, 4),
+    },
+    "vwap": {
+        "vwap_window": (int, 5, 200),
+        "deviation_factor": (float, 0.05, 2.0),
+        "tp_pct": (float, 0.1, 5.0),
+        "sl_pct": (float, 0.05, 3.0),
+    },
+    "ema": {
+        "fast_ema_period": (int, 2, 50),
+        "slow_ema_period": (int, 5, 200),
+        "vslow_ema_period": (int, 10, 400),
+    },
+}
+PARAM_SPECS["vwap_both"] = PARAM_SPECS["vwap"]
+
+REMOVABLE_KEYS = {"profit_lock_sigma", "profit_lock_gap_sigma", "trail_sigma", "slope_exit_mid_confirm"}
+
+PARAM_LABELS = {
+    "deviation_factor": "Deviation σ multiplier",
+    "chunk_size": "Regression chunk size",
+    "rolling": "Rolling vs static bands",
+    "min_degree": "Minimum slope angle (degrees)",
+    "use_slope": "Slope filter on/off",
+    "slope_lookback": "Slope lookback bars",
+    "entry_vwap_window": "Entry VWAP window",
+    "exit_vwap_window": "Exit VWAP window (separate from entry)",
+    "entry_confirm_bars": "Entry confirmation bars",
+    "exit_confirm_bars": "Exit confirmation bars",
+    "exit_body_multiplier": "Exit strong-candle body × average",
+    "stop_loss_sigma": "Catastrophe stop (σ)",
+    "profit_arm_sigma": "Profit-guard arm (σ)",
+    "profit_giveback_sigma": "Profit-guard give-back (σ)",
+    "slope_decay_deg": "Slope-decay gate (degrees from entry)",
+    "exit_trend_gate": "VWAP-exit trend gate (0=off,1=flip,2=decay,3=below-min,4=losers-only)",
+    "vwap_window": "VWAP window",
+    "tp_pct": "Take profit %",
+    "sl_pct": "Stop loss %",
+    "fast_ema_period": "Fast EMA period",
+    "slow_ema_period": "Slow EMA period",
+    "vslow_ema_period": "VSlow EMA period",
+}
+
+
+def _strategy_key(bot) -> str:
+    strat = str(getattr(bot, "strategy_type", "ema") or "ema").lower()
+    return strat if strat in PARAM_SPECS else "ema"
+
+
+def _fmt(value: Any, digits: int = 2) -> str:
+    try:
+        return f"{float(value):,.{digits}f}"
+    except (TypeError, ValueError):
+        return "-"
+
+
+def _trade_stats(
+    trade: Dict[str, Any],
+    time_index: Dict[str, int],
+    closes: List[float],
+    n: int,
+    post_bars: int = 20,
+) -> Dict[str, float]:
+    entry_t = trade.get("entry_time")
+    exit_t = trade.get("exit_time")
+    entry_i = time_index.get(entry_t)
+    empty = {
+        "peak": 0.0, "mfe": 0.0, "mae": 0.0, "post_fav": 0.0,
+        "post_adv": 0.0, "bars": 0.0, "capture": 0.0,
+    }
+    if entry_i is None:
+        return empty
+    exit_i = time_index.get(exit_t) if exit_t else None
+    end = exit_i if exit_i is not None else n - 1
+    end = max(entry_i, min(n - 1, end))
+    entry_p = float(trade.get("entry_price") or 0.0)
+    exit_p = trade.get("exit_price")
+    if exit_p is None and end < len(closes):
+        exit_p = closes[end]
+    exit_p = float(exit_p or entry_p)
+    qty = float(trade.get("quantity") or 0.0) or 1.0
+    is_short = str(trade.get("side", "")).upper() == "SHORT"
+    mfe = 0.0
+    mae = 0.0
+    for k in range(entry_i, end + 1):
+        px = closes[k] if k < len(closes) else None
+        if px is None:
+            continue
+        pnl = (entry_p - float(px)) * qty if is_short else (float(px) - entry_p) * qty
+        if pnl > mfe:
+            mfe = pnl
+        if pnl < mae:
+            mae = pnl
+    post_fav = 0.0
+    post_adv = 0.0
+    for k in range(end + 1, min(n, end + 1 + post_bars)):
+        px = closes[k] if k < len(closes) else None
+        if px is None:
+            continue
+        move = (exit_p - float(px)) * qty if is_short else (float(px) - exit_p) * qty
+        if move > post_fav:
+            post_fav = move
+        if -move > post_adv:
+            post_adv = -move
+    realized = float(trade.get("pnl") or 0.0)
+    capture = (realized / mfe * 100.0) if mfe > 0 else 0.0
+    return {
+        "peak": mfe,
+        "mfe": mfe,
+        "mae": mae,
+        "post_fav": post_fav,
+        "post_adv": post_adv,
+        "bars": float(end - entry_i),
+        "capture": capture,
+    }
+
+
+def _exit_kind(notes: str) -> str:
+    text = (notes or "").lower()
+    if "profit guard" in text:
+        return "PROFIT_GUARD"
+    if "reversal" in text:
+        return "REVERSAL"
+    if "catastrophe" in text or "stop" in text:
+        return "CATASTROPHE_SL"
+    return "OTHER"
+
+
+def build_simulation_log(bot, result: Dict[str, Any], overrides: Optional[Dict[str, Any]] = None, removals: Optional[List[str]] = None) -> str:
+    chart = result.get("chart") or {}
+    summary = result.get("summary") or {}
+    sim_meta = result.get("sim_meta") or {}
+    trades = list(result.get("recent_trades") or [])
+    signals = list(result.get("recent_signals") or [])
+    pivots = list(chart.get("pivots") or [])
+    timestamps = list(chart.get("timestamps") or [])
+    closes = [float(v) for v in (chart.get("close") or []) if v is not None]
+    n = len(timestamps)
+    time_index = {ts: i for i, ts in enumerate(timestamps)}
+    params = dict(getattr(bot, "strategy_params", None) or {})
+    for key, value in (overrides or {}).items():
+        if key not in ("interval", "qty"):
+            params[key] = value
+    for key in (removals or []):
+        params.pop(key, None)
+
+    closed = [t for t in trades if t.get("status") == "CLOSED" and t.get("pnl") is not None]
+    pnls = [float(t["pnl"]) for t in closed]
+    wins = [p for p in pnls if p > 0]
+    losses = [p for p in pnls if p <= 0]
+    gross_win = sum(wins)
+    gross_loss = abs(sum(losses))
+    profit_factor = (gross_win / gross_loss) if gross_loss > 0 else (999.0 if gross_win > 0 else 0.0)
+    avg_win = (sum(wins) / len(wins)) if wins else 0.0
+    avg_loss = (sum(losses) / len(losses)) if losses else 0.0
+
+    peak_rows = []
+    total_mfe = 0.0
+    total_realized = 0.0
+    total_post_fav = 0.0
+    total_post_adv = 0.0
+    early_exits = 0
+    for trade in sorted(closed, key=lambda t: t.get("entry_time") or ""):
+        stats = _trade_stats(trade, time_index, closes, n)
+        pnl = float(trade.get("pnl") or 0.0)
+        giveback = max(0.0, stats["mfe"] - pnl) if stats["mfe"] > 0 else 0.0
+        total_mfe += stats["mfe"]
+        total_realized += pnl
+        total_post_fav += stats["post_fav"]
+        total_post_adv += stats["post_adv"]
+        entry_p = float(trade.get("entry_price") or 0.0)
+        qty = float(trade.get("quantity") or 0.0) or 1.0
+        if stats["post_fav"] > 0.002 * entry_p * qty:
+            early_exits += 1
+        peak_rows.append((trade, stats, giveback))
+
+    lines: List[str] = []
+    lines.append("=== SIMULATION LOG ===")
+    lines.append(f"Generated: {datetime.utcnow().isoformat()}Z")
+    lines.append(f"Symbol: {sim_meta.get('symbol') or chart.get('symbol') or bot.symbol}")
+    lines.append(f"Interval: {sim_meta.get('interval') or chart.get('interval') or bot.interval}")
+    lines.append(f"Strategy: {sim_meta.get('strategy') or chart.get('strategy') or bot.strategy_type}")
+    lines.append(f"Qty per trade: {_fmt(sim_meta.get('qty'), 6)}   Fee: {_fmt(sim_meta.get('fee_pct'), 4)}%")
+    lines.append(f"Parameters: {json.dumps(params, sort_keys=True, default=str)}")
+    lines.append("")
+    lines.append("--- SUMMARY ---")
+    lines.append(
+        f"Closed trades={summary.get('total_trades', len(closed))} open={summary.get('open_trades', 0)} "
+        f"wins={summary.get('wins', len(wins))} losses={summary.get('losses', len(losses))} "
+        f"win_rate={_fmt(summary.get('win_rate'))}%"
+    )
+    lines.append(
+        f"Net PnL=${_fmt(summary.get('net_pnl'))} max_drawdown=${_fmt(summary.get('max_drawdown'))} "
+        f"avg_win=${_fmt(avg_win)} avg_loss=${_fmt(avg_loss)} profit_factor={_fmt(profit_factor)}"
+    )
+    lines.append(
+        f"MFF sum=${_fmt(total_mfe)} realized=${_fmt(total_realized)} "
+        f"capture={_fmt(100.0 * total_realized / total_mfe if total_mfe > 0 else 0.0)}% "
+        f"| post-exit favorable=${_fmt(total_post_fav)} post-exit adverse=${_fmt(total_post_adv)} "
+        f"| early exits={early_exits}/{len(closed)}"
+    )
+    lines.append(f"Candles tested: {summary.get('candles_tested')}   Signals: {summary.get('signals_generated')}")
+    lines.append("")
+
+    lines.append("--- TRADE DETAIL (chronological) ---")
+    if not peak_rows:
+        lines.append("No closed trades.")
+    for trade, stats, giveback in peak_rows:
+        notes = str(trade.get("notes") or "")
+        notes = notes[:600]
+        lines.append(
+            f"#{trade.get('id')} {trade.get('side')} entry {trade.get('entry_time')} @ ${_fmt(trade.get('entry_price'))} "
+            f"-> exit {trade.get('exit_time')} @ ${_fmt(trade.get('exit_price'))} "
+            f"| PnL ${_fmt(trade.get('pnl'))} ({_fmt(trade.get('pnl_pct'))}%) "
+            f"| MFE ${_fmt(stats['mfe'])} MAE ${_fmt(stats['mae'])} capture {_fmt(stats['capture'])}% "
+            f"| post-exit +${_fmt(stats['post_fav'])} / -${_fmt(stats['post_adv'])} over 20 bars "
+            f"| held {int(stats['bars'])} bars | exit={_exit_kind(notes)} | give-back ${_fmt(giveback)}"
+        )
+        if notes:
+            lines.append(f"    log: {notes}")
+    open_trades = [t for t in trades if t.get("status") == "OPEN"]
+    for trade in open_trades:
+        lines.append(
+            f"#{trade.get('id')} {trade.get('side')} OPEN entry {trade.get('entry_time')} @ ${_fmt(trade.get('entry_price'))}"
+        )
+    lines.append("")
+
+    signal_counts: Dict[str, int] = {}
+    for sig in signals:
+        key = str(sig.get("signal") or "NONE")
+        signal_counts[key] = signal_counts.get(key, 0) + 1
+    lines.append("--- SIGNALS ---")
+    lines.append(", ".join(f"{k}={v}" for k, v in sorted(signal_counts.items())) or "none")
+    lines.append("")
+
+    high_pivots = [p for p in pivots if p.get("kind") == "high"]
+    low_pivots = [p for p in pivots if p.get("kind") == "low"]
+    lines.append("--- ±2σ PIVOTS ---")
+    lines.append(f"high pivots={len(high_pivots)} low pivots={len(low_pivots)}")
+    for p in pivots[-10:]:
+        lines.append(
+            f"{p.get('kind')} {p.get('timestamp') or p.get('time')} @ ${_fmt(p.get('price'))}"
+        )
+    return "\n".join(lines)
+
+
+def sanitize_param_suggestions(bot, suggestions: Any) -> Dict[str, Any]:
+    if not isinstance(suggestions, dict):
+        return {}
+    spec = PARAM_SPECS[_strategy_key(bot)]
+    cleaned: Dict[str, Any] = {}
+    for key, raw in suggestions.items():
+        if key not in spec:
+            continue
+        kind, lo, hi = spec[key]
+        try:
+            if kind is bool:
+                if isinstance(raw, bool):
+                    value = raw
+                else:
+                    value = str(raw).strip().lower() in ("1", "true", "yes", "on")
+            elif kind is int:
+                value = int(round(float(raw)))
+                if lo is not None:
+                    value = max(int(lo), value)
+                if hi is not None:
+                    value = min(int(hi), value)
+            else:
+                value = float(raw)
+                if lo is not None:
+                    value = max(float(lo), value)
+                if hi is not None:
+                    value = min(float(hi), value)
+                value = round(value, 4)
+        except (TypeError, ValueError):
+            continue
+        cleaned[key] = value
+    return cleaned
+
+
+def _param_help(bot) -> str:
+    spec = PARAM_SPECS[_strategy_key(bot)]
+    parts = []
+    for key, (kind, lo, hi) in spec.items():
+        label = PARAM_LABELS.get(key, key)
+        if kind is bool:
+            parts.append(f"- {key} ({label}): true/false")
+        else:
+            parts.append(f"- {key} ({label}): {kind.__name__}, range {lo}..{hi}")
+    return "\n".join(parts)
+
+
+def _strategy_description(strategy: str) -> str:
+    if strategy in ("vwap", "vwap_both"):
+        return (
+            "VWAP spread strategy: entries on Gaussian-smoothed spread extrema, "
+            "exits on take-profit / stop-loss percentages."
+        )
+    if strategy == "ema":
+        return (
+            "EMA pullback strategy: BUY on a red->green reversal touching the slow EMA above "
+            "the VSlow trend; SELL the mirror; exits on trailing stop / second-last candle close."
+        )
+    return (
+        "StdDev regression strategy: trend-following entries on an entry-VWAP crossover, "
+        "confirmed on the next candle and gated by the slope angle. Exits use a separate "
+        "exit-VWAP window (different from the entry VWAP) confirmed on the next candle. When the "
+        "opposite side's confirmed entry also exists, the position flips. A profit-guard "
+        "give-back trail and a wide catastrophe stop also close trades. The exit_trend_gate keeps "
+        "the fast exit-VWAP cross from cutting a still-valid trend: 0=off, 1=slope flip, "
+        "2=slope decay, 3=below minimum angle, 4=cut losers only. Heikin-Ashi candles are used."
+    )
+
+
+def image_part(data_url: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(data_url, str) or not data_url.startswith(MIME_IMAGE_PREFIX):
+        return None
+    header, _, b64 = data_url.partition(",")
+    if not b64 or len(b64) > 6_000_000:
+        return None
+    mime = header[5:].split(";")[0] or "image/png"
+    return {"inline_data": {"mime_type": mime, "data": b64}}
+
+
+def _call_gemini(parts: List[Dict[str, Any]]) -> Tuple[str, str]:
+    key = os.getenv("GEMINI_KEY", "").strip()
+    if not key:
+        raise RuntimeError("GEMINI_KEY is not configured.")
+    payload = {
+        "contents": [{"role": "user", "parts": parts}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
+            "maxOutputTokens": 4096,
+        },
+    }
+    data = json.dumps(payload).encode("utf-8")
+    last_error = "AI request failed."
+    for model in MODEL_CANDIDATES:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for attempt in range(2):
+            req = urllib.request.Request(
+                url,
+                data=data,
+                headers={"Content-Type": "application/json", "x-goog-api-key": key},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                text = ""
+                for candidate in body.get("candidates", []):
+                    for part in (candidate.get("content") or {}).get("parts", []) or []:
+                        if isinstance(part.get("text"), str):
+                            text += part["text"]
+                if not text:
+                    last_error = "AI returned an empty response."
+                    break
+                return text, model
+            except urllib.error.HTTPError as exc:
+                try:
+                    detail = exc.read().decode("utf-8")[:300]
+                except Exception:
+                    detail = ""
+                last_error = f"AI HTTP {exc.code}: {detail}"
+                if exc.code in (429, 503) and attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                break
+            except Exception as exc:
+                last_error = f"AI request error: {exc}"
+                break
+    raise RuntimeError(last_error)
+
+
+def _parse_report(text: str) -> Dict[str, Any]:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start >= 0 and end > start:
+        cleaned = cleaned[start : end + 1]
+    try:
+        report = json.loads(cleaned)
+    except json.JSONDecodeError:
+        report = {"diagnosis": text.strip()[:2000], "mistakes": [], "suggested_changes": {}}
+    if not isinstance(report, dict):
+        report = {"diagnosis": text.strip()[:2000], "mistakes": [], "suggested_changes": {}}
+    report.setdefault("diagnosis", "")
+    report.setdefault("mistakes", [])
+    report.setdefault("exit_analysis", "")
+    report.setdefault("suggested_changes", {})
+    report.setdefault("parameters_to_add", {})
+    report.setdefault("parameters_to_remove", [])
+    report.setdefault("expected_effect", "")
+    return report
+
+
+def analyze_simulation(
+    bot,
+    result: Dict[str, Any],
+    log: str,
+    image_parts: Iterable[Optional[Dict[str, Any]]],
+    user_note: str = "",
+) -> Dict[str, Any]:
+    strat = _strategy_key(bot)
+    sim_meta = result.get("sim_meta") or {}
+    prompt = f"""You are a senior quantitative trading coach and risk manager.
+Analyze this backtest and find concrete mistakes that hurt profitability. Be honest and specific.
+
+Instrument: {sim_meta.get('symbol') or bot.symbol} {sim_meta.get('interval') or bot.interval}
+Strategy: {strat}
+Strategy rules: {_strategy_description(strat)}
+
+The attached images are:
+1. The price chart with the ±2σ bands, pivot triangles and trade markers.
+2. The actual-vs-peak cumulative profit curve (actual solid, peak dashed, gap = profit given back).
+3. (Optional) A screenshot uploaded by the user for extra context.
+
+User feedback and instructions (treat these as high priority where consistent with the data):
+{user_note or "none"}
+
+Tune ONLY these parameters (do not propose code changes). Keep changes modest and justified:
+{_param_help(bot)}
+
+Return JSON ONLY with this shape:
+{{
+  "diagnosis": "2-5 sentence summary of what is going wrong or right",
+  "mistakes": ["specific mistake 1", "specific mistake 2"],
+  "exit_analysis": "where we left trades too early or too late, using the MFE/MAE and post-exit fields",
+  "suggested_changes": {{"param_key": value}},
+  "parameters_to_add": {{"param_key": value}},
+  "parameters_to_remove": ["unused_param_key"],
+  "expected_effect": "what should improve and why"
+}}
+
+Primary goal: maximize net profit while keeping drawdown controlled. Focus on exit quality:
+use the MFE/MAE/capture and post-exit continuation columns to decide whether trades were
+left too early, too late, or held too long. You may ADD missing tunable parameters and REMOVE
+obsolete ones. Only remove keys from: {sorted(REMOVABLE_KEYS)}. Additions must use the allowed keys above.
+Avoid overfitting; prefer changes that address repeated patterns in the trade log, not one trade.
+Here is the complete simulation log:
+
+{log}
+"""
+    parts: List[Dict[str, Any]] = [{"text": prompt}]
+    for image in image_parts:
+        if image:
+            parts.append(image)
+    text, model = _call_gemini(parts)
+    report = _parse_report(text)
+    report["model"] = model
+    report["suggested_changes"] = sanitize_param_suggestions(bot, report.get("suggested_changes"))
+    report["parameters_to_add"] = sanitize_param_suggestions(bot, report.get("parameters_to_add"))
+    removals = report.get("parameters_to_remove")
+    if not isinstance(removals, list):
+        removals = []
+    report["parameters_to_remove"] = [k for k in removals if isinstance(k, str) and k in REMOVABLE_KEYS]
+    return report
+
+
+def _merged_params(bot, overrides: Dict[str, Any]) -> Dict[str, Any]:
+    merged = dict(getattr(bot, "strategy_params", None) or {})
+    for key, value in (overrides or {}).items():
+        if key in ("interval", "qty"):
+            continue
+        merged[key] = value
+    return merged
+
+
+def _run_stddev(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: float):
+    from trading.services.std_dev_strategy_service import StdDevStrategyService
+
+    return StdDevStrategyService.run_backtest(
+        df,
+        symbol=symbol,
+        deviation_factor=float(params.get("deviation_factor", 1.4)),
+        chunk_size=int(params.get("chunk_size", 500)),
+        rolling=bool(params.get("rolling", True)),
+        min_degree=float(params.get("min_degree", 45.0)),
+        use_slope=bool(params.get("use_slope", True)),
+        slope_lookback=int(params.get("slope_lookback", 50)),
+        entry_vwap_window=int(params.get("entry_vwap_window", 21)),
+        exit_vwap_window=int(params.get("exit_vwap_window", 9)),
+        entry_confirm_bars=int(params.get("entry_confirm_bars", 1)),
+        exit_confirm_bars=int(params.get("exit_confirm_bars", 1)),
+        exit_body_multiplier=float(params.get("exit_body_multiplier", 0.75)),
+        stop_loss_sigma=float(params.get("stop_loss_sigma", 2.5)),
+        slope_decay_deg=float(params.get("slope_decay_deg", 20.0)),
+        profit_arm_sigma=float(params.get("profit_arm_sigma", 1.0)),
+        profit_giveback_sigma=float(params.get("profit_giveback_sigma", 0.5)),
+        exit_trend_gate=int(params.get("exit_trend_gate", 0)),
+        qty=qty,
+        fee_pct=fee_pct,
+        chart_tail_n=200,
+    )
+
+
+def _score(result: Dict[str, Any]) -> Tuple[float, float]:
+    summary = result.get("summary") or {}
+    net = float(summary.get("net_pnl") or 0.0)
+    drawdown = float(summary.get("max_drawdown") or 0.0)
+    return net - 0.10 * drawdown, net
+
+
+def _clamp_value(key: str, value: Any, spec: Dict[str, Tuple[Any, Any, Any]]) -> Any:
+    kind, lo, hi = spec[key]
+    if kind is bool:
+        return bool(value)
+    if kind is int:
+        value = int(round(float(value)))
+        return max(int(lo), min(int(hi), value)) if lo is not None else value
+    value = float(value)
+    if lo is not None:
+        value = max(float(lo), value)
+    if hi is not None:
+        value = min(float(hi), value)
+    return round(value, 4)
+
+
+def validate_suggestions(
+    bot,
+    df,
+    overrides: Dict[str, Any],
+    suggestions: Dict[str, Any],
+    additions: Dict[str, Any],
+    removals: List[str],
+    qty: float,
+    fee_pct: float,
+) -> Dict[str, Any]:
+    """Backtest the AI proposal plus nearby tweaks; keep only what improves max profit."""
+    original = _merged_params(bot, overrides)
+    if df is None or len(df) < 50 or _strategy_key(bot) != "stddev":
+        return {
+            "changes": dict(suggestions or {}),
+            "additions": dict(additions or {}),
+            "removals": list(removals or []),
+            "after_summary": None,
+            "improved": False,
+            "tested": 0,
+        }
+
+    spec = PARAM_SPECS["stddev"]
+    removals = [k for k in (removals or []) if k in REMOVABLE_KEYS]
+    additions = sanitize_param_suggestions(bot, additions or {})
+    try:
+        baseline_result = _run_stddev(df, bot.symbol, original, qty, fee_pct)
+    except Exception:
+        return {"changes": {}, "additions": {}, "removals": [], "after_summary": None, "improved": False, "tested": 0}
+    baseline_score = _score(baseline_result)
+
+    proposed = dict(original)
+    for key in removals:
+        proposed.pop(key, None)
+    for key, value in additions.items():
+        proposed[key] = value
+    for key, value in (suggestions or {}).items():
+        if key not in removals:
+            proposed[key] = value
+    proposed.setdefault("exit_trend_gate", 0)
+    proposed.setdefault("slope_decay_deg", 20.0)
+
+    candidates: List[Dict[str, Any]] = [proposed]
+    tweaks = {
+        "profit_arm_sigma": [-0.5, -0.25, 0.25, 0.5],
+        "profit_giveback_sigma": [-0.2, -0.1, 0.1, 0.2],
+        "stop_loss_sigma": [-0.5, 0.5],
+        "min_degree": [-10.0, -5.0, 5.0, 10.0],
+        "deviation_factor": [-0.3, -0.15, 0.15, 0.3],
+        "slope_lookback": [-20, -10, 10, 20],
+        "entry_vwap_window": [-5, -2, 2, 5],
+        "exit_vwap_window": [-4, -2, 2, 4],
+        "entry_confirm_bars": [-1, 1],
+        "exit_confirm_bars": [-1, 1],
+        "exit_body_multiplier": [-0.2, 0.2],
+        "slope_decay_deg": [-10.0, -5.0, 5.0, 10.0],
+        "chunk_size": [-100, 100],
+    }
+    for key, deltas in tweaks.items():
+        if key not in proposed:
+            continue
+        for delta in deltas:
+            try:
+                value = _clamp_value(key, float(proposed[key]) + delta, spec)
+            except (TypeError, ValueError):
+                continue
+            candidate = dict(proposed)
+            candidate[key] = value
+            candidates.append(candidate)
+    for key in ("use_slope", "rolling"):
+        if key in proposed:
+            candidate = dict(proposed)
+            candidate[key] = not bool(proposed[key])
+            candidates.append(candidate)
+    if "exit_trend_gate" in proposed:
+        for mode in range(5):
+            if mode == int(proposed.get("exit_trend_gate", 0) or 0):
+                continue
+            candidate = dict(proposed)
+            candidate["exit_trend_gate"] = mode
+            candidates.append(candidate)
+
+    best_params = original
+    best_result = baseline_result
+    best_score = baseline_score
+    tested = 0
+    for candidate in candidates:
+        tested += 1
+        try:
+            result = _run_stddev(df, bot.symbol, candidate, qty, fee_pct)
+        except Exception:
+            continue
+        score = _score(result)
+        if score > best_score:
+            best_score = score
+            best_params = candidate
+            best_result = result
+
+    improved = best_params is not original and best_score > baseline_score
+    if not improved:
+        return {
+            "changes": {},
+            "additions": {},
+            "removals": [],
+            "after_summary": baseline_result.get("summary") or {},
+            "improved": False,
+            "tested": tested,
+        }
+    changes = {
+        k: v for k, v in best_params.items()
+        if original.get(k) != v and k not in removals
+    }
+    added = {k: v for k, v in changes.items() if k not in original}
+    removed = [k for k in removals if original.get(k) is not None and k not in best_params]
+    return {
+        "changes": changes,
+        "additions": added,
+        "removals": removed,
+        "after_summary": best_result.get("summary") or {},
+        "improved": True,
+        "tested": tested,
+    }

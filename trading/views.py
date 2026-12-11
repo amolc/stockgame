@@ -4,14 +4,24 @@ from functools import wraps
 from django.contrib.auth import authenticate, login, logout
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
-from trading.models import DEFAULT_BOT_SYMBOLS, BotConfig, SignalLog, Trade, TradingAccount
+from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount
 from trading.presentation import stddev_band_ladder_html
 from trading.services.binance_service import BinanceService
+from trading.services.heikin_ashi import to_heikin_ashi
 from trading.services.strategy_service import StrategyService
 from trading.tasks import run_all_active_bots
+
+EXIT_TREND_GATE_CHOICES = (
+    (0, "Off"),
+    (1, "Slope Flip"),
+    (2, "Slope Decay"),
+    (3, "Below Min"),
+    (4, "Losers Only"),
+)
 
 
 def _signal_visual_html(sig):
@@ -212,6 +222,7 @@ def strategy_detail_view(request, strategy_slug: str):
         'params': params,
         'interval_choices': BotConfig.INTERVAL_CHOICES,
         'default_symbols': DEFAULT_BOT_SYMBOLS,
+        'exit_gate_choices': EXIT_TREND_GATE_CHOICES,
     }
     return render(request, 'trading/strategy_detail.html', context)
 
@@ -342,6 +353,142 @@ def account_detail_view(request, account_id: int):
     return render(request, 'trading/account_detail.html', context)
 
 
+def _bot_strategy_payload(bot):
+    """Build labelled parameter rows and simulation config from a bot's saved settings."""
+    strat = (bot.strategy_type or 'ema').lower()
+    params = bot.strategy_params or {}
+    param_rows = []
+    param_fields = []
+    sim_strategy = 'ema'
+    sim_params = {}
+
+    if strat == 'stddev':
+        sim_strategy = 'stddev'
+        sim_params = {
+            'deviation_factor': float(params.get('deviation_factor', 1.4)),
+            'chunk_size': int(params.get('chunk_size', 500)),
+            'rolling': bool(params.get('rolling', True)),
+            'min_degree': float(params.get('min_degree', 45.0)),
+            'use_slope': bool(params.get('use_slope', True)),
+            'slope_lookback': int(params.get('slope_lookback', 50)),
+            'profit_lock_sigma': float(params.get('profit_lock_sigma', 1.25)),
+            'profit_lock_gap_sigma': float(params.get('profit_lock_gap_sigma', 0.75)),
+            'stop_loss_sigma': float(params.get('stop_loss_sigma', 2.5)),
+            'trail_sigma': float(params.get('trail_sigma', 1.0)),
+            'slope_decay_deg': float(params.get('slope_decay_deg', 20.0)),
+            'slope_exit_mid_confirm': bool(params.get('slope_exit_mid_confirm', True)),
+            'profit_arm_sigma': float(params.get('profit_arm_sigma', 1.0)),
+            'profit_giveback_sigma': float(params.get('profit_giveback_sigma', 0.5)),
+            'entry_vwap_window': int(params.get('entry_vwap_window', 21)),
+            'exit_vwap_window': int(params.get('exit_vwap_window', 9)),
+            'entry_confirm_bars': int(params.get('entry_confirm_bars', 1)),
+            'exit_confirm_bars': int(params.get('exit_confirm_bars', 1)),
+            'exit_body_multiplier': float(params.get('exit_body_multiplier', 0.75)),
+            'exit_trend_gate': int(params.get('exit_trend_gate', 0)),
+        }
+        param_rows = [
+            {'label': 'Mode', 'value': 'Rolling' if sim_params['rolling'] else 'Static'},
+            {'label': 'Chunk', 'value': sim_params['chunk_size']},
+            {'label': 'Dev σ', 'value': f"{sim_params['deviation_factor']:.2f}"},
+            {'label': 'Entry', 'value': 'VWAP Cross'},
+            {'label': 'Min Deg', 'value': f"{sim_params['min_degree']:.0f}°"},
+            {'label': 'Entry VWAP', 'value': sim_params['entry_vwap_window']},
+            {'label': 'Exit VWAP', 'value': sim_params['exit_vwap_window']},
+            {'label': 'Confirm', 'value': f"{sim_params['entry_confirm_bars']}/{sim_params['exit_confirm_bars']}"},
+            {'label': 'Stop σ', 'value': f"{sim_params['stop_loss_sigma']:.2f}"},
+            {'label': 'Arm σ', 'value': f"{sim_params['profit_arm_sigma']:.2f}"},
+            {'label': 'Give-back σ', 'value': f"{sim_params['profit_giveback_sigma']:.2f}"},
+            {'label': 'Slope Filter', 'value': 'On' if sim_params['use_slope'] else 'Off'},
+            {'label': 'Slope Bars', 'value': sim_params['slope_lookback']},
+            {'label': 'Exit Gate', 'value': sim_params['exit_trend_gate']},
+        ]
+        param_fields = [
+            {'key': 'deviation_factor', 'label': 'Dev σ', 'type': 'number', 'value': sim_params['deviation_factor'], 'step': 0.05, 'min': 0},
+            {'key': 'chunk_size', 'label': 'Chunk', 'type': 'number', 'value': sim_params['chunk_size'], 'step': 50, 'min': 1},
+            {'key': 'rolling', 'label': 'Rolling', 'type': 'bool', 'value': sim_params['rolling']},
+            {'key': 'min_degree', 'label': 'Min Deg', 'type': 'number', 'value': sim_params['min_degree'], 'step': 1},
+            {'key': 'use_slope', 'label': 'Slope Filter', 'type': 'bool', 'value': sim_params['use_slope']},
+            {'key': 'slope_lookback', 'label': 'Slope Bars', 'type': 'number', 'value': sim_params['slope_lookback'], 'step': 5, 'min': 1},
+            {'key': 'entry_vwap_window', 'label': 'Entry VWAP', 'type': 'number', 'value': sim_params['entry_vwap_window'], 'step': 1, 'min': 1},
+            {'key': 'exit_vwap_window', 'label': 'Exit VWAP', 'type': 'number', 'value': sim_params['exit_vwap_window'], 'step': 1, 'min': 1},
+            {'key': 'entry_confirm_bars', 'label': 'Entry Confirm', 'type': 'number', 'value': sim_params['entry_confirm_bars'], 'step': 1, 'min': 0},
+            {'key': 'exit_confirm_bars', 'label': 'Exit Confirm', 'type': 'number', 'value': sim_params['exit_confirm_bars'], 'step': 1, 'min': 0},
+            {'key': 'exit_body_multiplier', 'label': 'Exit Body ×', 'type': 'number', 'value': sim_params['exit_body_multiplier'], 'step': 0.05, 'min': 0.1},
+            {'key': 'stop_loss_sigma', 'label': 'Stop σ', 'type': 'number', 'value': sim_params['stop_loss_sigma'], 'step': 0.05, 'min': 0},
+            {'key': 'profit_arm_sigma', 'label': 'Arm σ', 'type': 'number', 'value': sim_params['profit_arm_sigma'], 'step': 0.25, 'min': 0},
+            {'key': 'profit_giveback_sigma', 'label': 'Give-back σ', 'type': 'number', 'value': sim_params['profit_giveback_sigma'], 'step': 0.25, 'min': 0},
+            {'key': 'slope_decay_deg', 'label': 'Slope Decay', 'type': 'number', 'value': sim_params['slope_decay_deg'], 'step': 1, 'min': 0},
+            {'key': 'exit_trend_gate', 'label': 'Exit Gate', 'type': 'number', 'value': sim_params['exit_trend_gate'], 'step': 1, 'min': 0},
+        ]
+    elif strat in ('vwap', 'vwap_both'):
+        sim_strategy = 'vwap_both' if strat == 'vwap_both' else 'vwap'
+        sim_params = {
+            'vwap_window': int(params.get('vwap_window', 21)),
+            'deviation_factor': float(params.get('deviation_factor', 0.3)),
+            'tp_pct': float(params.get('tp_pct', 1.0)),
+            'sl_pct': float(params.get('sl_pct', 0.3)),
+        }
+        param_rows = [
+            {'label': 'VWAP Window', 'value': sim_params['vwap_window']},
+            {'label': 'Dev σ', 'value': f"{sim_params['deviation_factor']:.2f}"},
+            {'label': 'Take Profit', 'value': f"{sim_params['tp_pct']:.2f}%"},
+            {'label': 'Stop Loss', 'value': f"{sim_params['sl_pct']:.2f}%"},
+        ]
+        param_fields = [
+            {'key': 'vwap_window', 'label': 'VWAP Window', 'type': 'number', 'value': sim_params['vwap_window'], 'step': 1, 'min': 2},
+            {'key': 'deviation_factor', 'label': 'Dev σ', 'type': 'number', 'value': sim_params['deviation_factor'], 'step': 0.05, 'min': 0},
+            {'key': 'tp_pct', 'label': 'Take Profit %', 'type': 'number', 'value': sim_params['tp_pct'], 'step': 0.1, 'min': 0},
+            {'key': 'sl_pct', 'label': 'Stop Loss %', 'type': 'number', 'value': sim_params['sl_pct'], 'step': 0.1, 'min': 0},
+        ]
+    else:
+        sim_strategy = 'ema'
+        sim_params = {
+            'fast_ema_period': int(bot.fast_ema_period),
+            'slow_ema_period': int(bot.slow_ema_period),
+            'vslow_ema_period': int(bot.vslow_ema_period),
+        }
+        param_rows = [
+            {'label': 'Fast EMA', 'value': sim_params['fast_ema_period']},
+            {'label': 'Slow EMA', 'value': sim_params['slow_ema_period']},
+            {'label': 'VSlow Trend', 'value': sim_params['vslow_ema_period']},
+        ]
+        param_fields = [
+            {'key': 'fast_ema_period', 'label': 'Fast EMA', 'type': 'number', 'value': sim_params['fast_ema_period'], 'step': 1, 'min': 1},
+            {'key': 'slow_ema_period', 'label': 'Slow EMA', 'type': 'number', 'value': sim_params['slow_ema_period'], 'step': 1, 'min': 1},
+            {'key': 'vslow_ema_period', 'label': 'VSlow Trend', 'type': 'number', 'value': sim_params['vslow_ema_period'], 'step': 1, 'min': 1},
+        ]
+
+    default_qty = float(bot.order_qty) if bot.order_qty else ''
+    if (bot.symbol or '').upper() == 'BTCUSDT':
+        default_qty = 1.0
+    param_fields.append({
+        'key': 'qty',
+        'label': 'Qty',
+        'type': 'number',
+        'value': default_qty,
+        'step': 0.001,
+        'min': 0,
+        'placeholder': 'auto',
+    })
+    param_fields.append({
+        'key': 'interval',
+        'label': 'Time',
+        'type': 'select',
+        'value': bot.interval,
+        'options': [{'value': v, 'label': lbl} for v, lbl in BotConfig.INTERVAL_CHOICES],
+    })
+
+    sim_config = {
+        'symbol': bot.symbol,
+        'interval': bot.interval,
+        'strategy': sim_strategy,
+        'qty': float(bot.order_qty) if bot.order_qty else 1.0,
+        'fee_pct': float(bot.fee_pct) * 100.0,
+        'params': sim_params,
+    }
+    return param_rows, param_fields, sim_params, sim_config
+
+
 @_superadmin_required(api=False)
 def bot_trades_chart_view(request, bot_id: int):
     """Chart of a bot's candles with only the trades actually executed (not a backtest)."""
@@ -431,6 +578,15 @@ def bot_trades_chart_view(request, bot_id: int):
         'error': None,
     }
 
+    param_rows, param_fields, sim_params, sim_config = _bot_strategy_payload(bot)
+    payload['param_rows'] = param_rows
+    payload['strategy_params'] = sim_params
+    payload['sim_config'] = sim_config
+
+
+    strat = (bot.strategy_type or 'ema').lower()
+    params = bot.strategy_params or {}
+
     try:
         client = BinanceService.for_bot(bot)
         df = client.fetch_klines_history(symbol=bot.symbol, interval=bot.interval, limit=3000)
@@ -442,11 +598,17 @@ def bot_trades_chart_view(request, bot_id: int):
         payload['error'] = str(exc)
         return render(request, 'trading/bot_trades_chart.html', {'bot': bot, 'payload': payload, 'trade_rows': trade_rows})
 
+    df = to_heikin_ashi(df)
     times = [int(ts.timestamp()) for ts in df.index]
     payload['candles'] = [
         {'time': t, 'open': float(o), 'high': float(h), 'low': float(l), 'close': float(c)}
         for t, o, h, l, c in zip(times, df['open'], df['high'], df['low'], df['close'])
     ]
+    if len(df):
+        last_close = float(df['close'].iloc[-1])
+        payload['sim_config']['last_price'] = last_close
+        if not bot.order_qty and last_close > 0:
+            payload['sim_config']['qty'] = float(bot.order_amount_usdt) / last_close
 
     def _series_points(series_vals):
         import math
@@ -459,19 +621,23 @@ def bot_trades_chart_view(request, bot_id: int):
         return pts
 
     if len(df) >= 20:
-        strat = (bot.strategy_type or 'ema').lower()
-        params = bot.strategy_params or {}
         if strat == 'stddev':
             from trading.services.std_dev_strategy_service import StdDevStrategyService
             dev_f = float(params.get('deviation_factor', 1.4))
             chunk_sz = int(params.get('chunk_size', 500))
             rolling = bool(params.get('rolling', True))
-            min_deg = float(params.get('min_degree', 35.0))
+            min_deg = float(params.get('min_degree', 45.0))
             use_slope = bool(params.get('use_slope', True))
             slope_lb = int(params.get('slope_lookback', 50))
-            lock_s = float(params.get('profit_lock_sigma', 0.9))
-            sl_s = float(params.get('stop_loss_sigma', 1.25))
+            lock_s = float(params.get('profit_lock_sigma', 1.25))
+            sl_s = float(params.get('stop_loss_sigma', 2.5))
             trail_s = float(params.get('trail_sigma', 1.0))
+            decay_d = float(params.get('slope_decay_deg', 20.0))
+            entry_vwap_w = int(params.get('entry_vwap_window', 21))
+            exit_vwap_w = int(params.get('exit_vwap_window', 9))
+            entry_confirm = int(params.get('entry_confirm_bars', 1))
+            exit_confirm = int(params.get('exit_confirm_bars', 1))
+            exit_body_x = float(params.get('exit_body_multiplier', 0.75))
             df_ind = StdDevStrategyService.prepare_dataframe(
                 df,
                 deviation_factor=dev_f,
@@ -480,15 +646,30 @@ def bot_trades_chart_view(request, bot_id: int):
                 min_degree=min_deg,
                 use_slope=use_slope,
                 slope_lookback=slope_lb,
+                entry_vwap_window=entry_vwap_w,
+                exit_vwap_window=exit_vwap_w,
+                entry_confirm_bars=entry_confirm,
+                exit_confirm_bars=exit_confirm,
+                exit_body_multiplier=exit_body_x,
             )
+            from trading.services.pivots import find_stddev_pivots
+            payload['pivots'] = [
+                {
+                    'time': int(df_ind.index[p['index']].timestamp()),
+                    'price': round(float(p['price']), 6),
+                    'kind': p['kind'],
+                }
+                for p in find_stddev_pivots(df_ind, left=2, right=2)
+            ]
             payload['params_label'] = (
                 f"dev={dev_f}σ · chunk={chunk_sz} · {'rolling' if rolling else 'static'} · "
                 f"deg≥{min_deg}° ({'slope on' if use_slope else 'slope off'} · {slope_lb} bars) · "
-                f"lock={lock_s}σ · SL={sl_s}σ · trail={trail_s}σ"
+                f"profit-trail={lock_s}σ · SL={sl_s}σ · trend-trail={trail_s}σ · slope-exit={decay_d:.0f}°"
             )
             line_specs = [
                 ('Reg Middle', 'middle', '#38bdf8', 2, 0),
-                ('VWAP (21)', 'vwap', '#facc15', 2, 0),
+                (f'Entry VWAP ({entry_vwap_w})', 'vwap', '#facc15', 2, 0),
+                (f'Exit VWAP ({exit_vwap_w})', 'exit_vwap', '#a855f7', 1, 2),
                 ('+1σ', 'upper', '#f59e0b', 1, 0),
                 ('-1σ', 'lower', '#ec4899', 1, 0),
                 ('+2σ', 'uppertwo', '#10b981', 1, 3),
@@ -513,7 +694,7 @@ def bot_trades_chart_view(request, bot_id: int):
             fast_p = bot.fast_ema_period
             slow_p = bot.slow_ema_period
             vslow_p = bot.vslow_ema_period
-            df_ind = StrategyService.prepare_dataframe(df, fast_period=fast_p, slow_period=slow_p, vslow_period=vslow_p)
+            df_ind = StrategyService.calculate_emas(df, fast_period=fast_p, slow_period=slow_p, vslow_period=vslow_p)
             payload['params_label'] = f"EMA {fast_p}/{slow_p}/{vslow_p}"
             line_specs = [
                 (f'EMA {fast_p}', f'EMA_{fast_p}', '#38bdf8', 2, 0),
@@ -585,6 +766,39 @@ def bot_trades_chart_view(request, bot_id: int):
         payload['window'] = {'from': times[0], 'to': times[-1]}
 
     return render(request, 'trading/bot_trades_chart.html', {'bot': bot, 'payload': payload, 'trade_rows': trade_rows})
+
+
+@_superadmin_required(api=False)
+def bot_simulate_view(request, bot_id: int):
+    """Dedicated full-page replay/simulation for one bot's strategy."""
+    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    param_rows, param_fields, sim_params, sim_config = _bot_strategy_payload(bot)
+    payload = {
+        'bot': {
+            'id': bot.id,
+            'name': bot.name,
+            'symbol': bot.symbol,
+            'interval': bot.interval,
+            'strategy_type': bot.strategy_type,
+            'account_name': bot.account.name if bot.account_id else 'Default',
+            'mode': bot.mode,
+            'feed': 'Demo' if bot.account and bot.account.environment == 'DEMO' else (
+                'Testnet' if bot.account and bot.account.environment == 'TESTNET' else (
+                    'Paper' if bot.account and bot.account.environment == 'PAPER' else 'Live'
+                )
+            ),
+            'account_id': bot.account_id,
+        },
+        'param_rows': param_rows,
+        'param_fields': param_fields,
+        'strategy_params': sim_params,
+        'sim_config': sim_config,
+    }
+    return render(request, 'trading/bot_simulate.html', {
+        'bot': bot,
+        'payload': payload,
+        'chart_url': reverse('trading:bot_trades_chart', args=[bot.id]),
+    })
 
 
 @_superadmin_required(api=False)
@@ -777,6 +991,7 @@ def api_status_view(request):
                 interval=primary_bot.interval,
                 lookback=primary_bot.lookback,
             )
+            raw_df = to_heikin_ashi(raw_df)
             strat = getattr(primary_bot, 'strategy_type', 'ema') or 'ema'
             s_params = getattr(primary_bot, 'strategy_params', None) or {}
             recent_for_markers = Trade.objects.filter(
@@ -802,10 +1017,25 @@ def api_status_view(request):
                     deviation_factor=float(s_params.get('deviation_factor', 1.4)),
                     chunk_size=int(s_params.get('chunk_size', 500)),
                     rolling=bool(s_params.get('rolling', True)),
-                    min_degree=float(s_params.get('min_degree', 35.0)),
+                    min_degree=float(s_params.get('min_degree', 45.0)),
                     use_slope=bool(s_params.get('use_slope', True)),
                     slope_lookback=int(s_params.get('slope_lookback', 50)),
+                    entry_vwap_window=int(s_params.get('entry_vwap_window', 21)),
+                    exit_vwap_window=int(s_params.get('exit_vwap_window', 9)),
+                    entry_confirm_bars=int(s_params.get('entry_confirm_bars', 1)),
+                    exit_confirm_bars=int(s_params.get('exit_confirm_bars', 1)),
+                    exit_body_multiplier=float(s_params.get('exit_body_multiplier', 0.75)),
                 ).tail(120)
+                from trading.services.pivots import find_stddev_pivots
+                chart_pivots = [
+                    {
+                        'time': int(df.index[p['index']].timestamp()),
+                        'timestamp': df.index[p['index']].isoformat(),
+                        'price': round(float(p['price']), 6),
+                        'kind': p['kind'],
+                    }
+                    for p in find_stddev_pivots(df, left=2, right=2)
+                ]
                 chart_data = {
                     'bot_id': primary_bot.id,
                     'strategy': 'stddev',
@@ -841,11 +1071,13 @@ def api_status_view(request):
                         'upperthree': [float(v) for v in df['upperthree']],
                         'lowerthree': [float(v) for v in df['lowerthree']],
                         'vwap': [float(v) for v in df['vwap']],
+                        'exit_vwap': [float(v) for v in df['exit_vwap']],
                         'slope': str(df['slope'].iloc[-1]) if len(df) > 0 else 'positive',
                         'degree': round(float(df['degree'].iloc[-1]), 1) if len(df) > 0 else 0.0,
                     },
                     'stddev_diff': [float(c - m) for c, m in zip(df['close'], df['middle'])],
                     'slope_series': [str(v) for v in df['slope']],
+                    'pivots': chart_pivots,
                     'trade_markers': markers,
                 }
             elif strat in ('vwap', 'vwap_both') and len(raw_df) >= 31:
@@ -1065,16 +1297,30 @@ def api_backtest_view(request):
         elif strategy == 'stddev':
             chunk_size = max(20, int(payload.get('chunk_size', 500)))
             dev_factor = float(payload.get('deviation_factor', 1.4))
-            min_degree = float(payload.get('min_degree', 35.0))
+            min_degree = float(payload.get('min_degree', 45.0))
             raw_use_slope = payload.get('use_slope', True)
             use_slope = raw_use_slope if isinstance(raw_use_slope, bool) else str(raw_use_slope).strip().lower() in ('1', 'true', 'yes')
             raw_rolling = payload.get('rolling', True)
             rolling = raw_rolling if isinstance(raw_rolling, bool) else str(raw_rolling).strip().lower() in ('1', 'true', 'yes', 'rolling')
-            profit_lock_sigma = max(0.0, float(payload.get('profit_lock_sigma', 0.9)))
-            profit_lock_gap_sigma = max(0.0, float(payload.get('profit_lock_gap_sigma', 0.05)))
-            stop_loss_sigma = max(0.0, float(payload.get('stop_loss_sigma', 1.25)))
+            profit_lock_sigma = max(0.0, float(payload.get('profit_lock_sigma', 1.25)))
+            profit_lock_gap_sigma = max(0.0, float(payload.get('profit_lock_gap_sigma', 0.75)))
+            profit_arm_sigma = max(0.0, float(payload.get('profit_arm_sigma', 1.0)))
+            profit_giveback_sigma = max(0.0, float(payload.get('profit_giveback_sigma', 0.5)))
+            exit_trend_gate = max(0, min(4, int(payload.get('exit_trend_gate', 0))))
+            stop_loss_sigma = max(0.0, float(payload.get('stop_loss_sigma', 2.5)))
             trail_sigma = max(0.1, float(payload.get('trail_sigma', 1.0)))
+            slope_decay_deg = max(0.0, float(payload.get('slope_decay_deg', 20.0)))
+            raw_mid_confirm = payload.get('slope_exit_mid_confirm', True)
+            slope_exit_mid_confirm = (
+                raw_mid_confirm if isinstance(raw_mid_confirm, bool)
+                else str(raw_mid_confirm).strip().lower() in ('1', 'true', 'yes')
+            )
             slope_lookback = max(10, min(500, int(payload.get('slope_lookback', 50))))
+            entry_vwap_window = max(1, min(500, int(payload.get('entry_vwap_window', 21))))
+            exit_vwap_window = max(1, min(500, int(payload.get('exit_vwap_window', 9))))
+            entry_confirm_bars = max(0, min(5, int(payload.get('entry_confirm_bars', 1))))
+            exit_confirm_bars = max(0, min(5, int(payload.get('exit_confirm_bars', 1))))
+            exit_body_multiplier = max(0.1, float(payload.get('exit_body_multiplier', 0.75)))
             result = StdDevStrategyService.run_backtest(
                 raw_df,
                 symbol=symbol,
@@ -1084,10 +1330,20 @@ def api_backtest_view(request):
                 min_degree=min_degree,
                 use_slope=use_slope,
                 slope_lookback=slope_lookback,
+                entry_vwap_window=entry_vwap_window,
+                exit_vwap_window=exit_vwap_window,
+                entry_confirm_bars=entry_confirm_bars,
+                exit_confirm_bars=exit_confirm_bars,
+                exit_body_multiplier=exit_body_multiplier,
                 profit_lock_sigma=profit_lock_sigma,
                 profit_lock_gap_sigma=profit_lock_gap_sigma,
+                profit_arm_sigma=profit_arm_sigma,
+                profit_giveback_sigma=profit_giveback_sigma,
+                exit_trend_gate=exit_trend_gate,
                 stop_loss_sigma=stop_loss_sigma,
                 trail_sigma=trail_sigma,
+                slope_decay_deg=slope_decay_deg,
+                slope_exit_mid_confirm=slope_exit_mid_confirm,
                 qty=qty,
                 fee_pct=max(0.0, fee_pct),
                 chart_tail_n=chart_len,
@@ -1107,6 +1363,375 @@ def api_backtest_view(request):
         return JsonResponse({'ok': True, **result})
     except Exception as exc:
         return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+
+
+@_superadmin_required(api=True)
+@require_POST
+def api_bot_simulate_view(request, bot_id: int):
+    """Run the full 3D simulation/backtest using one bot's saved strategy settings.
+
+    The request body may contain ``{"params": {...}}`` to override the saved
+    strategy parameters, quantity, and timeframe for this run only.
+    """
+    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    raw_body = request.body
+    body = {}
+    if raw_body:
+        try:
+            parsed = json.loads(raw_body.decode('utf-8'))
+            if isinstance(parsed, dict):
+                body = parsed
+        except (ValueError, UnicodeDecodeError):
+            body = request.POST.dict() if request.POST else {}
+    if not isinstance(body, dict):
+        body = {}
+    overrides = body.get('params') if isinstance(body.get('params'), dict) else {}
+    remove_params = body.get('remove_params')
+    if not isinstance(remove_params, list):
+        remove_params = []
+    remove_params = [str(k) for k in remove_params if isinstance(k, str)]
+
+    valid_intervals = {k for k, _ in BotConfig.INTERVAL_CHOICES}
+    interval = str(overrides.get('interval') or body.get('interval') or bot.interval)
+    if interval not in valid_intervals:
+        interval = bot.interval
+
+    def pick_float(key, default):
+        raw = overrides.get(key)
+        if raw is None or raw == '':
+            return default
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return default
+
+    def pick_int(key, default):
+        raw = overrides.get(key)
+        if raw is None or raw == '':
+            return default
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError):
+            return default
+
+    def pick_bool(key, default):
+        raw = overrides.get(key)
+        if raw is None or raw == '':
+            return default
+        return _parse_bool(raw, default)
+
+    try:
+        analysis_client = BinanceService(
+            allow_env_credentials=False,
+            demo=False,
+            testnet=False,
+            market='futures',
+        )
+        df = analysis_client.fetch_klines_history(symbol=bot.symbol, interval=interval, limit=3000)
+        if len(df) < 20:
+            return JsonResponse({'ok': False, 'error': 'Not enough candles to run the simulation.'}, status=400)
+
+        params = dict(bot.strategy_params or {})
+        for key in remove_params:
+            params.pop(key, None)
+        strat = (bot.strategy_type or 'ema').lower()
+        last_close = float(df['close'].iloc[-1]) if len(df) else 0.0
+        qty = pick_float('qty', 0.0)
+        if qty <= 0:
+            if (bot.symbol or '').upper() == 'BTCUSDT':
+                qty = 1.0
+            else:
+                qty = (
+                    float(bot.order_qty) if bot.order_qty
+                    else ((float(bot.order_amount_usdt) / last_close) if last_close else 1.0)
+                )
+        fee_pct = float(bot.fee_pct)
+        chart_len = len(df)
+
+        if strat == 'stddev':
+            from trading.services.std_dev_strategy_service import StdDevStrategyService
+            result = StdDevStrategyService.run_backtest(
+                df,
+                symbol=bot.symbol,
+                deviation_factor=pick_float('deviation_factor', float(params.get('deviation_factor', 1.4))),
+                chunk_size=max(1, pick_int('chunk_size', int(params.get('chunk_size', 500)))),
+                rolling=pick_bool('rolling', bool(params.get('rolling', True))),
+                min_degree=pick_float('min_degree', float(params.get('min_degree', 45.0))),
+                use_slope=pick_bool('use_slope', bool(params.get('use_slope', True))),
+                slope_lookback=max(1, pick_int('slope_lookback', int(params.get('slope_lookback', 50)))),
+                entry_vwap_window=max(1, pick_int('entry_vwap_window', int(params.get('entry_vwap_window', 21)))),
+                exit_vwap_window=max(1, pick_int('exit_vwap_window', int(params.get('exit_vwap_window', 9)))),
+                entry_confirm_bars=max(0, min(5, pick_int('entry_confirm_bars', int(params.get('entry_confirm_bars', 1))))),
+                exit_confirm_bars=max(0, min(5, pick_int('exit_confirm_bars', int(params.get('exit_confirm_bars', 1))))),
+                exit_body_multiplier=max(0.1, pick_float('exit_body_multiplier', float(params.get('exit_body_multiplier', 0.75)))),
+                profit_lock_sigma=pick_float('profit_lock_sigma', float(params.get('profit_lock_sigma', 1.25))),
+                profit_lock_gap_sigma=pick_float('profit_lock_gap_sigma', float(params.get('profit_lock_gap_sigma', 0.75))),
+                profit_arm_sigma=pick_float('profit_arm_sigma', float(params.get('profit_arm_sigma', 1.0))),
+                profit_giveback_sigma=pick_float('profit_giveback_sigma', float(params.get('profit_giveback_sigma', 0.5))),
+                exit_trend_gate=max(0, min(4, pick_int('exit_trend_gate', int(params.get('exit_trend_gate', 0))))),
+                stop_loss_sigma=pick_float('stop_loss_sigma', float(params.get('stop_loss_sigma', 2.5))),
+                trail_sigma=pick_float('trail_sigma', float(params.get('trail_sigma', 1.0))),
+                slope_decay_deg=pick_float('slope_decay_deg', float(params.get('slope_decay_deg', 20.0))),
+                slope_exit_mid_confirm=pick_bool('slope_exit_mid_confirm', bool(params.get('slope_exit_mid_confirm', True))),
+                qty=qty,
+                fee_pct=fee_pct,
+                chart_tail_n=chart_len,
+            )
+        elif strat in ('vwap', 'vwap_both'):
+            from trading.services.vwap_strategy_service import VwapStrategyService
+            result = VwapStrategyService.run_backtest(
+                df,
+                symbol=bot.symbol,
+                vwap_window=max(2, pick_int('vwap_window', int(params.get('vwap_window', 21)))),
+                deviation_factor=pick_float('deviation_factor', float(params.get('deviation_factor', 0.3))),
+                takeprofit_pct=pick_float('tp_pct', float(params.get('tp_pct', 1.0))) / 100.0,
+                stoploss_pct=pick_float('sl_pct', float(params.get('sl_pct', 0.3))) / 100.0,
+                qty=qty,
+                fee_pct=fee_pct,
+                allow_short=(strat == 'vwap_both'),
+                chart_tail_n=chart_len,
+            )
+        else:
+            result = StrategyService.run_backtest(
+                df,
+                symbol=bot.symbol,
+                fast_period=max(1, pick_int('fast_ema_period', int(bot.fast_ema_period))),
+                slow_period=max(1, pick_int('slow_ema_period', int(bot.slow_ema_period))),
+                vslow_period=max(1, pick_int('vslow_ema_period', int(bot.vslow_ema_period))),
+                qty=qty,
+                fee_pct=fee_pct,
+                chart_tail_n=chart_len,
+            )
+
+        result['chart']['interval'] = interval
+        result['sim_meta'] = {
+            'symbol': bot.symbol,
+            'interval': interval,
+            'strategy': strat,
+            'qty': qty,
+            'fee_pct': fee_pct * 100.0,
+            'candles': chart_len,
+            'last_price': last_close,
+        }
+        return JsonResponse({'ok': True, **result})
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+
+
+@_superadmin_required(api=True)
+@require_POST
+def api_bot_simulate_ai_view(request, bot_id: int):
+    """Run the simulation, build a full log, and ask the AI coach for improvements."""
+    from django.test import RequestFactory
+    from trading.services.ai_coach import (
+        analyze_simulation,
+        build_simulation_log,
+        image_part,
+        validate_suggestions,
+    )
+
+    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    try:
+        body = json.loads(request.body.decode('utf-8')) if request.body else {}
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'ok': False, 'error': 'Invalid JSON payload.', 'log': ''}, status=400)
+    if not isinstance(body, dict):
+        body = {}
+    overrides = body.get('params') if isinstance(body.get('params'), dict) else {}
+    remove_params = body.get('remove_params')
+    if not isinstance(remove_params, list):
+        remove_params = []
+    remove_params = [str(k) for k in remove_params if isinstance(k, str)]
+    persist_changes = bool(body.get('persist', True))
+    apply_to_portfolio = bool(body.get('apply_to_portfolio', False))
+    user_note = str(body.get('user_note') or '').strip()[:2000]
+    image_urls = [body.get('chart_image'), body.get('pnl_image'), body.get('user_image')]
+
+    sim_body = json.dumps({'params': overrides, 'remove_params': remove_params})
+    sim_req = RequestFactory().post('/', data=sim_body, content_type='application/json')
+    sim_resp = api_bot_simulate_view.__wrapped__(sim_req, bot_id=bot.id)
+    try:
+        sim_data = json.loads(sim_resp.content)
+    except ValueError:
+        return JsonResponse({'ok': False, 'error': 'Simulation did not return JSON.', 'log': ''}, status=500)
+    if not sim_data.get('ok'):
+        return JsonResponse(
+            {'ok': False, 'error': sim_data.get('error') or 'Simulation failed.', 'log': ''},
+            status=400,
+        )
+
+    log = build_simulation_log(bot, sim_data, overrides, remove_params)
+    parts = [image_part(url) for url in image_urls]
+    try:
+        report = analyze_simulation(bot, sim_data, log, parts, user_note=user_note)
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': str(exc), 'log': log}, status=502)
+
+    suggestions = report.get('suggested_changes') or {}
+    additions = report.get('parameters_to_add') or {}
+    removals = report.get('parameters_to_remove') or []
+    validation = None
+    meta = sim_data.get('sim_meta') or {}
+    interval = meta.get('interval') or bot.interval
+    qty = float(meta.get('qty') or 1.0)
+    fee_pct = float(meta.get('fee_pct') or 0.0) / 100.0
+    try:
+        analysis_client = BinanceService(
+            allow_env_credentials=False,
+            demo=False,
+            testnet=False,
+            market='futures',
+        )
+        df = analysis_client.fetch_klines_history(symbol=bot.symbol, interval=interval, limit=3000)
+        validated = validate_suggestions(
+            bot, df, overrides, suggestions, additions, removals, qty, fee_pct,
+        )
+        tested = validated.get('tested', 0)
+        improved = bool(validated.get('improved'))
+        if tested == 0:
+            suggestions = validated.get('changes') or suggestions
+            additions = validated.get('additions') or additions
+            removals = validated.get('removals') or removals
+            validation = {'improved': False, 'tested': 0, 'after_summary': None}
+        elif improved:
+            suggestions = validated.get('changes') or {}
+            additions = validated.get('additions') or {}
+            removals = validated.get('removals') or []
+            validation = {
+                'improved': True,
+                'tested': tested,
+                'after_summary': validated.get('after_summary'),
+            }
+        else:
+            suggestions = {}
+            additions = {}
+            removals = []
+            validation = {
+                'improved': False,
+                'tested': tested,
+                'after_summary': validated.get('after_summary'),
+            }
+    except Exception as exc:
+        suggestions = {}
+        additions = {}
+        removals = []
+        validation = {'improved': False, 'tested': 0, 'error': str(exc)}
+    report['suggested_changes'] = suggestions
+    report['parameters_to_add'] = additions
+    report['parameters_to_remove'] = removals
+
+    saved_bot = False
+    portfolio_updated = 0
+    if persist_changes and bool((validation or {}).get('improved')) and (suggestions or additions or removals):
+        try:
+            effective_params = dict(bot.strategy_params or {})
+            for key, value in overrides.items():
+                if key not in ("interval", "qty"):
+                    effective_params[key] = value
+            effective_params.update(suggestions or {})
+            effective_params.update(additions or {})
+            for key in list(remove_params) + list(removals or []):
+                effective_params.pop(key, None)
+            bot.strategy_params = effective_params
+            bot.save(update_fields=['strategy_params', 'updated_at'])
+            saved_bot = True
+            if apply_to_portfolio and bot.account_id is not None:
+                siblings = BotConfig.objects.filter(
+                    account_id=bot.account_id,
+                    strategy_type=bot.strategy_type,
+                ).exclude(id=bot.id)
+                for sib in siblings:
+                    sib_params = dict(sib.strategy_params or {})
+                    for key, value in overrides.items():
+                        if key not in ("interval", "qty"):
+                            sib_params[key] = value
+                    sib_params.update(suggestions or {})
+                    sib_params.update(additions or {})
+                    for key in list(remove_params) + list(removals or []):
+                        sib_params.pop(key, None)
+                    sib.strategy_params = sib_params
+                    sib.save(update_fields=['strategy_params', 'updated_at'])
+                    portfolio_updated += 1
+        except Exception:
+            saved_bot = False
+            portfolio_updated = 0
+
+    try:
+        effective_params = dict(bot.strategy_params or {})
+        for key in remove_params:
+            effective_params.pop(key, None)
+        for key, value in overrides.items():
+            if key not in ("interval", "qty"):
+                effective_params[key] = value
+        effective_params.update(suggestions or {})
+        effective_params.update(additions or {})
+        for key in list(remove_params) + list(removals or []):
+            effective_params.pop(key, None)
+        AIAnalysisLog.objects.create(
+            bot_config=bot,
+            symbol=bot.symbol,
+            interval=interval,
+            strategy_type=bot.strategy_type or "",
+            params=effective_params,
+            suggestions=suggestions,
+            additions=additions,
+            removals=removals,
+            diagnosis=report.get('diagnosis') or "",
+            mistakes=report.get('mistakes') or [],
+            exit_analysis=report.get('exit_analysis') or "",
+            expected_effect=report.get('expected_effect') or "",
+            model=report.get('model') or "",
+            before_summary=sim_data.get('summary') or {},
+            after_summary=(validation or {}).get('after_summary') or sim_data.get('summary') or {},
+            improved=bool((validation or {}).get('improved')),
+            validated_tested=int((validation or {}).get('tested') or 0),
+        )
+    except Exception:
+        pass
+
+    return JsonResponse({
+        'ok': True,
+        'report': report,
+        'suggestions': suggestions,
+        'additions': additions,
+        'removals': removals,
+        'validation': validation,
+        'saved': saved_bot,
+        'portfolio_updated': portfolio_updated,
+        'log': log,
+        'before_summary': sim_data.get('summary') or {},
+        'sim_meta': meta,
+    })
+
+
+@_superadmin_required(api=True)
+def api_bot_simulate_ai_history_view(request, bot_id: int):
+    """Return stored AI Coach analyses for one bot, newest first."""
+    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    rows = AIAnalysisLog.objects.filter(bot_config=bot).order_by('-created_at')[:100]
+    history = []
+    for row in rows:
+        history.append({
+            'id': row.id,
+            'created_at': timezone.localtime(row.created_at).isoformat(),
+            'symbol': row.symbol,
+            'interval': row.interval,
+            'strategy_type': row.strategy_type,
+            'params': row.params or {},
+            'suggestions': row.suggestions or {},
+            'additions': row.additions or {},
+            'removals': row.removals or [],
+            'diagnosis': row.diagnosis,
+            'mistakes': row.mistakes or [],
+            'exit_analysis': row.exit_analysis,
+            'expected_effect': row.expected_effect,
+            'model': row.model,
+            'before_summary': row.before_summary or {},
+            'after_summary': row.after_summary or {},
+            'improved': row.improved,
+            'validated_tested': row.validated_tested,
+        })
+    return JsonResponse({'ok': True, 'history': history})
 
 
 @_superadmin_required(api=True)
@@ -1459,7 +2084,9 @@ def update_bot_view(request, bot_id: int):
     bot.strategy_type = strategy_type
     raw_params = payload.get('strategy_params')
     if isinstance(raw_params, dict):
-        bot.strategy_params = raw_params
+        merged_params = dict(bot.strategy_params or {})
+        merged_params.update(raw_params)
+        bot.strategy_params = merged_params
     bot.fast_ema_period = fast_ema
     bot.slow_ema_period = slow_ema
     bot.vslow_ema_period = vslow_ema

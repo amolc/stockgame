@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client as DjangoClient, TestCase
 from django.urls import reverse
 
-from trading.models import DEFAULT_BOT_SYMBOLS, BotConfig, SignalLog, Trade, TradingAccount
+from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount
 from trading.services.execution_service import ExecutionService
 from trading.tasks import run_all_active_bots
 
@@ -891,29 +891,29 @@ class OptimizedArchitectureTests(TestCase):
         self.assertEqual(sig_buy["signal"], "BUY")
         self.assertIn("Uptrend", sig_buy["reason"])
 
-        # Now open LONG and test BUYCLOSE on Red candle closing below 2nd-last Green candle close
+        # Now open LONG and test BUYCLOSE on a Red Heikin-Ashi candle closing below the
+        # 2nd-last Green Heikin-Ashi candle close.
         df_close = df_buy.copy()
-        # df_buy has green candles at -4 (close 124.4) and -2 (close 126.0); -3 is red (close 120.0).
-        # Set -2 to a Red candle closing below -4's green close (124.4) -> triggers BUYCLOSE.
-        # In df_buy: -5 is green (close 124.0), -4 is green (close 124.4), -3 is red, -2 is red:
-        # 2nd-last green before -2 is -5 (124.0).
-        df_close.iloc[-2, df_close.columns.get_loc("open")] = 125.0
-        df_close.iloc[-2, df_close.columns.get_loc("close")] = 123.0
+        # Force -2 into a strong down move so its Heikin-Ashi close is red and well below
+        # the previous green HA closes.
+        df_close.iloc[-2, df_close.columns.get_loc("open")] = 130.0
+        df_close.iloc[-2, df_close.columns.get_loc("close")] = 110.0
         sig_close = StrategyService.evaluate_latest_signal(df_close, fast_period=9, slow_period=21, vslow_period=50, open_side="LONG")
         self.assertEqual(sig_close["signal"], "BUYCLOSE")
         self.assertIn("Trailing SL", sig_close["reason"])
 
-        # Test SELLCLOSE on Green candle closing above 2nd-last Red candle close
+        # Test SELLCLOSE on a Green Heikin-Ashi candle closing above the 2nd-last Red close.
         df_short_close = df_buy.copy()
-        # Make -5 red (close 120.0), -4 red (close 118.0), -3 green (119.0), -2 green (close 121.0 > 120.0)
+        # Make -5 red, -4 red, -3 green, then force -2 into a strong up move so its
+        # Heikin-Ashi close is green and above the previous red HA closes.
         df_short_close.iloc[-5, df_short_close.columns.get_loc("open")] = 121.0
         df_short_close.iloc[-5, df_short_close.columns.get_loc("close")] = 120.0
         df_short_close.iloc[-4, df_short_close.columns.get_loc("open")] = 119.5
         df_short_close.iloc[-4, df_short_close.columns.get_loc("close")] = 118.0
         df_short_close.iloc[-3, df_short_close.columns.get_loc("open")] = 118.2
         df_short_close.iloc[-3, df_short_close.columns.get_loc("close")] = 119.0
-        df_short_close.iloc[-2, df_short_close.columns.get_loc("open")] = 119.2
-        df_short_close.iloc[-2, df_short_close.columns.get_loc("close")] = 121.0
+        df_short_close.iloc[-2, df_short_close.columns.get_loc("open")] = 110.0
+        df_short_close.iloc[-2, df_short_close.columns.get_loc("close")] = 140.0
         sig_short_close = StrategyService.evaluate_latest_signal(df_short_close, fast_period=9, slow_period=21, vslow_period=50, open_side="SHORT")
         self.assertEqual(sig_short_close["signal"], "SELLCLOSE")
         self.assertIn("Trailing SL", sig_short_close["reason"])
@@ -995,11 +995,136 @@ class OptimizedArchitectureTests(TestCase):
         res = StdDevStrategyService.run_backtest(df, symbol="BTCUSDT", deviation_factor=0.3, rolling=True, use_slope=False, qty=1.0, fee_pct=0.001)
         self.assertIn("summary", res)
         self.assertEqual(res["chart"]["strategy"], "stddev")
+        self.assertIn("degree_series", res["chart"])
+        self.assertEqual(len(res["chart"]["degree_series"]), len(res["chart"]["timestamps"]))
         self.assertGreaterEqual(res["summary"]["total_trades"], 1)
 
         res_static = StdDevStrategyService.run_backtest(df, symbol="BTCUSDT", deviation_factor=0.3, rolling=False, use_slope=False, qty=1.0, fee_pct=0.0005)
         self.assertIn("summary", res_static)
         self.assertEqual(res_static["chart"]["strategy"], "stddev")
+
+    def test_stddev_bot_pages_and_simulation_payload(self):
+        """Chart payload, sim page, and sim API all use the bot's saved StdDev params."""
+        import re
+        from django.test import RequestFactory
+        from trading import views
+
+        bot = BotConfig.objects.create(
+            name="Sim BTC", symbol="BTCUSDT", interval="5m", strategy_type="stddev",
+            strategy_params={"stop_loss_sigma": 2.5, "slope_decay_deg": 10.0},
+            mode="PAPER", is_active=True,
+        )
+        n = 160
+        idx = pd.date_range("2026-12-09", periods=n, freq="5min", tz="UTC")
+        close = 3000.0 + np.cumsum(np.sin(np.arange(n) / 5.0) * 2.0)
+        df = pd.DataFrame({
+            "open": close - 1.0, "high": close + 3.0, "low": close - 3.0,
+            "close": close, "volume": [100.0] * n,
+        }, index=idx)
+        client = MagicMock(fetch_klines_history=MagicMock(return_value=df), is_demo=False, testnet=False)
+        api_client = MagicMock(fetch_klines_history=MagicMock(return_value=df))
+        mock_cls = MagicMock()
+        mock_cls.for_bot.return_value = client
+        mock_cls.return_value = api_client
+        with patch("trading.views.BinanceService", mock_cls):
+            chart = views.bot_trades_chart_view.__wrapped__(RequestFactory().get("/"), bot_id=bot.id)
+            sim = views.bot_simulate_view.__wrapped__(RequestFactory().get("/"), bot_id=bot.id)
+            api = views.api_bot_simulate_view.__wrapped__(RequestFactory().post("/"), bot_id=bot.id)
+        self.assertEqual((chart.status_code, sim.status_code, api.status_code), (200, 200, 200))
+        html = chart.content.decode("utf-8", "ignore")
+        payload = json.loads(re.search(r'id="bot-trades-data"[^>]*>(.*?)</script>', html, re.S).group(1))
+        self.assertEqual(payload["sim_config"]["params"]["stop_loss_sigma"], 2.5)
+        self.assertIn("Min Deg", [row["label"] for row in payload["param_rows"]])
+        sim_html = sim.content.decode("utf-8", "ignore")
+        for token in ('data-sim-page="1"', "simulate3d.js", 'id="sim-canvas"', "Back to Chart"):
+            self.assertIn(token, sim_html)
+        data = json.loads(api.content)
+        self.assertTrue(data.get("ok"), data.get("error"))
+        self.assertEqual(data["sim_meta"]["symbol"], "BTCUSDT")
+        self.assertIn("degree_series", data["chart"])
+
+    def test_ai_simulation_view_builds_log_and_sanitizes_suggestions(self):
+        from django.test import RequestFactory
+        from trading import views
+
+        bot = BotConfig.objects.create(
+            name="AI Sim BTC", symbol="BTCUSDT", interval="5m", strategy_type="stddev",
+            strategy_params={"stop_loss_sigma": 2.5, "slope_decay_deg": 20.0},
+            mode="PAPER", is_active=True,
+        )
+        n = 160
+        idx = pd.date_range("2026-12-09", periods=n, freq="5min", tz="UTC")
+        close = 3000.0 + np.cumsum(np.sin(np.arange(n) / 5.0) * 2.0)
+        df = pd.DataFrame({
+            "open": close - 1.0, "high": close + 3.0, "low": close - 3.0,
+            "close": close, "volume": [100.0] * n,
+        }, index=idx)
+        api_client = MagicMock(fetch_klines_history=MagicMock(return_value=df))
+        mock_cls = MagicMock()
+        mock_cls.return_value = api_client
+        report = {
+            "diagnosis": "Gives back profit.",
+            "mistakes": ["Profit guard too wide"],
+            "suggested_changes": {
+                "profit_arm_sigma": 99,
+                "stop_loss_sigma": 0.01,
+                "use_slope": "false",
+                "not_a_param": 1,
+            },
+            "expected_effect": "Protect more profit.",
+        }
+        body = json.dumps({
+            "params": {},
+            "chart_image": "data:image/png;base64,AAAA",
+        })
+        with patch("trading.views.BinanceService", mock_cls), patch(
+            "trading.services.ai_coach._call_gemini",
+            return_value=(json.dumps(report), "test-model"),
+        ), patch(
+            "trading.services.ai_coach.validate_suggestions",
+            side_effect=lambda bot, df, overrides, sugg, additions, removals, qty, fee: {
+                "changes": sugg,
+                "additions": additions,
+                "removals": removals,
+                "after_summary": {"net_pnl": 1.0},
+                "improved": True,
+                "tested": 1,
+            },
+        ):
+            resp = views.api_bot_simulate_ai_view.__wrapped__(
+                RequestFactory().post("/", data=body, content_type="application/json"),
+                bot_id=bot.id,
+            )
+        self.assertEqual(resp.status_code, 200)
+        data = json.loads(resp.content)
+        self.assertTrue(data.get("ok"), data.get("error"))
+        self.assertIn("=== SIMULATION LOG ===", data["log"])
+        self.assertIn("--- SUMMARY ---", data["log"])
+        self.assertEqual(data["report"]["diagnosis"], "Gives back profit.")
+        self.assertEqual(data["suggestions"]["profit_arm_sigma"], 5.0)
+        self.assertEqual(data["suggestions"]["stop_loss_sigma"], 0.5)
+        self.assertIs(data["suggestions"]["use_slope"], False)
+        self.assertNotIn("not_a_param", data["suggestions"])
+
+        stored = AIAnalysisLog.objects.filter(bot_config=bot).first()
+        self.assertIsNotNone(stored)
+        self.assertTrue(stored.improved)
+        self.assertEqual(stored.validated_tested, 1)
+        self.assertEqual(stored.before_summary.get("total_trades"), data["before_summary"].get("total_trades"))
+        self.assertEqual(stored.after_summary.get("net_pnl"), 1.0)
+        self.assertIn("profit_arm_sigma", stored.suggestions)
+        bot.refresh_from_db()
+        self.assertEqual(bot.strategy_params.get("profit_arm_sigma"), 5.0)
+        self.assertEqual(bot.strategy_params.get("stop_loss_sigma"), 0.5)
+
+        history_resp = views.api_bot_simulate_ai_history_view.__wrapped__(
+            RequestFactory().get("/"), bot_id=bot.id,
+        )
+        history = json.loads(history_resp.content)
+        self.assertTrue(history["ok"])
+        self.assertEqual(len(history["history"]), 1)
+        self.assertEqual(history["history"][0]["id"], stored.id)
+        self.assertEqual(history["history"][0]["after_summary"]["net_pnl"], 1.0)
 
     def test_stddev_slope_uses_recent_close_window(self):
         """Slope/degree must follow the last N closes, not the full history."""
@@ -1094,6 +1219,245 @@ class OptimizedArchitectureTests(TestCase):
         )
         self.assertEqual(sig, "BUYCLOSE")
         self.assertIn("Trailing", reason)
+
+    def test_stddev_slope_and_profit_trail_exits(self):
+        """Slope-decay, wide-stop, and profit-trail exits behave as expected."""
+        from trading.services.std_dev_strategy_service import StdDevStrategyService as S
+
+        def row(c, deg, mid=100.0):
+            return pd.Series({
+                "high": c, "low": c, "close": c, "middle": mid, "upper": 101.0,
+                "lower": 99.0, "uppertwo": 120.0, "lowertwo": 80.0, "deviation": 1.0,
+                "slope": "positive" if deg >= 0 else "negative", "degree": deg,
+            })
+
+        state = lambda deg: {"entry_price": 100.0, "entry_dev": 1.0, "entry_degree": deg}
+        self.assertIsNone(S._step_trailing_exit("LONG", row(100.0, 61.0), state(70.0), slope_exit_mid_confirm=True)[0])
+        self.assertEqual(S._step_trailing_exit("LONG", row(99.5, 59.0), state(70.0), slope_exit_mid_confirm=True)[0], "BUYCLOSE")
+        self.assertEqual(S._step_trailing_exit("SHORT", row(100.5, -59.0), state(-70.0), slope_exit_mid_confirm=True)[0], "SELLCLOSE")
+        self.assertIsNone(S._step_trailing_exit("LONG", row(98.5, 69.0), state(70.0), slope_exit_mid_confirm=False)[0])
+
+        st = state(70.0)
+        self.assertIsNone(S._step_trailing_exit("LONG", row(101.1, 70.0), st, profit_lock_sigma=1.0, profit_lock_gap_sigma=0.75)[0])
+        self.assertAlmostEqual(st["lock_stop"], 100.35, places=2)
+        self.assertIsNone(S._step_trailing_exit("LONG", row(100.4, 70.0), st, profit_lock_sigma=1.0, profit_lock_gap_sigma=0.75)[0])
+        sig, reason = S._step_trailing_exit("LONG", row(100.3, 70.0), st, profit_lock_sigma=1.0, profit_lock_gap_sigma=0.75)
+        self.assertEqual(sig, "BUYCLOSE")
+        self.assertIn("Profit Trail", reason)
+
+    def test_find_pivots_uses_two_bars_each_side(self):
+        from trading.services.pivots import find_pivots
+
+        high = [1, 2, 3, 4, 5, 4, 3, 2, 3, 4, 3, 2]
+        low = [0, 1, 2, 3, 4, 3, 2, 1, 2, 3, 2, 1]
+        pivots = find_pivots(high, low, left=2, right=2)
+        self.assertEqual(
+            [(p["index"], p["kind"], p["price"]) for p in pivots],
+            [(4, "high", 5.0), (7, "low", 1.0), (9, "high", 4.0)],
+        )
+
+    def test_stddev_pivots_require_2sigma_band(self):
+        from trading.services.pivots import find_stddev_pivots
+
+        high = [1, 2, 3, 4, 5, 4, 3, 2, 3, 4, 3, 2]
+        low = [0, 1, 2, 3, 4, 3, 2, 1, 2, 3, 2, 1]
+        # Index 4 is a GREEN high pivot; band-only filter should still keep it.
+        open_ = [1, 2, 3, 4, 4.8, 4, 3, 0.8, 3, 3.2, 3, 2]
+        close = [1, 2, 3, 4, 4.95, 4, 3, 1.2, 3, 2.8, 3, 2]
+        uppertwo = [10.0] * 12
+        lowertwo = [-9.0] * 12
+        uppertwo[4] = 4.5   # high pivot at 4 is above +2σ
+        uppertwo[9] = 5.0   # high pivot at 9 is NOT above +2σ -> filtered
+        lowertwo[7] = 1.5   # low pivot at 7 is below -2σ
+
+        df = pd.DataFrame({
+            "open": open_, "high": high, "low": low, "close": close,
+            "uppertwo": uppertwo, "lowertwo": lowertwo,
+        })
+        pivots = find_stddev_pivots(df, left=2, right=2)
+        self.assertEqual(
+            [(p["index"], p["kind"], p["price"]) for p in pivots],
+            [(4, "high", 5.0), (7, "low", 1.0)],
+        )
+        # Optional colour confirmation drops the green high pivot at index 4.
+        reversal = find_stddev_pivots(df, left=2, right=2, require_reversal=True)
+        self.assertEqual(
+            [(p["index"], p["kind"], p["price"]) for p in reversal],
+            [(7, "low", 1.0)],
+        )
+
+    def test_stddev_entries_follow_vwap_crossover(self):
+        import numpy as np
+
+        from trading.services.std_dev_strategy_service import StdDevStrategyService
+
+        n = 300
+        idx = pd.date_range("2026-12-01", periods=n, freq="5min", tz="UTC")
+        close = 2000.0 + np.cumsum(np.sin(np.arange(n) / 8.0) * 6.0)
+        open_ = np.concatenate(([close[0]], close[:-1]))
+        high = np.maximum(open_, close) + 2.0
+        low = np.minimum(open_, close) - 2.0
+        df = pd.DataFrame({
+            "open": open_, "high": high, "low": low,
+            "close": close, "volume": [10.0] * n,
+        }, index=idx)
+        out = StdDevStrategyService.prepare_dataframe(
+            df, deviation_factor=0.7, chunk_size=120, rolling=True, use_slope=False,
+        )
+        prev_close = out["close"].shift(1)
+        prev_vwap = out["vwap"].shift(1)
+        up_cross = (out["close"] > out["vwap"]) & (prev_close <= prev_vwap) & (out["close"] > out["open"])
+        down_cross = (out["close"] < out["vwap"]) & (prev_close >= prev_vwap) & (out["close"] < out["open"])
+        confirm_up = up_cross.shift(1).fillna(False) & (out["close"] > out["vwap"]) & (out["close"] > out["open"])
+        confirm_dn = down_cross.shift(1).fillna(False) & (out["close"] < out["vwap"]) & (out["close"] < out["open"])
+        expected_buys = set(np.where(confirm_up.to_numpy())[0].tolist())
+        expected_sells = set(np.where(confirm_dn.to_numpy())[0].tolist())
+        actual_buys = set(np.where(~np.isnan(out["buy_signal"]))[0].tolist())
+        actual_sells = set(np.where(~np.isnan(out["sell_signal"]))[0].tolist())
+        self.assertTrue(expected_buys and expected_sells)
+        self.assertEqual(actual_buys, expected_buys)
+        self.assertEqual(actual_sells, expected_sells)
+
+    def test_stddev_reversal_exit_closes_on_vwap_cross(self):
+        from trading.services.std_dev_strategy_service import StdDevStrategyService as S
+
+        def row(close_p, open_p, vwap, slope, degree, dev=1.0, exit_vwap=None, long_exit=False, short_exit=False):
+            return pd.Series({
+                "close": close_p, "open": open_p, "vwap": vwap, "middle": vwap,
+                "exit_vwap": vwap if exit_vwap is None else exit_vwap,
+                "deviation": dev, "slope": slope, "degree": degree, "body_avg": 1.0,
+                "exit_long_signal": long_exit, "exit_short_signal": short_exit,
+            })
+
+        state = {"entry_price": 101.0, "entry_dev": 1.0, "entry_degree": 40.0}
+        prev = row(100.0, 100.0, 100.0, "positive", 40.0)
+        # No confirmed exit signal -> hold.
+        self.assertIsNone(S._step_reversal_exit("LONG", row(99.0, 101.0, 100.0, "positive", 39.0), prev, state)[0])
+        # Confirmed long-exit signal from the separate exit VWAP -> close even if slope is positive.
+        self.assertEqual(
+            S._step_reversal_exit("LONG", row(99.0, 101.0, 100.0, "positive", 39.0, long_exit=True), prev, state)[0],
+            "BUYCLOSE",
+        )
+        # Confirmed short-exit signal from the separate exit VWAP -> close even if slope is negative.
+        self.assertIsNone(S._step_reversal_exit("SHORT", row(101.0, 99.0, 100.0, "negative", -39.0), prev, state)[0])
+        self.assertEqual(
+            S._step_reversal_exit("SHORT", row(101.0, 99.0, 100.0, "negative", -39.0, short_exit=True), prev, state)[0],
+            "SELLCLOSE",
+        )
+
+    def test_stddev_exit_trend_gate_protects_valid_trend(self):
+        from trading.services.std_dev_strategy_service import StdDevStrategyService as S
+
+        def row(close_p, open_p, slope, degree, long_exit=True, short_exit=False):
+            return pd.Series({
+                "close": close_p, "open": open_p, "vwap": 100.0, "middle": 100.0,
+                "exit_vwap": 100.0, "deviation": 1.0, "slope": slope, "degree": degree,
+                "body_avg": 1.0, "exit_long_signal": long_exit, "exit_short_signal": short_exit,
+            })
+
+        # A profitable LONG with a still-positive slope must not be cut by the VWAP cross (gate 4).
+        state = {"entry_price": 100.0, "entry_dev": 1.0, "entry_degree": 50.0}
+        prev = row(101.0, 100.0, "positive", 50.0, long_exit=False)
+        sig, _ = S._step_reversal_exit(
+            "LONG", row(101.0, 102.0, "positive", 45.0), prev, state,
+            exit_trend_gate=4, profit_arm_sigma=0.0, profit_giveback_sigma=0.0,
+        )
+        self.assertIsNone(sig)
+        # Once the slope flips, the same cross is allowed.
+        sig, _ = S._step_reversal_exit(
+            "LONG", row(99.0, 100.0, "negative", -10.0), prev, state,
+            exit_trend_gate=4, profit_arm_sigma=0.0, profit_giveback_sigma=0.0,
+        )
+        self.assertEqual(sig, "BUYCLOSE")
+        # A losing LONG is still cut immediately even while the slope is positive.
+        state = {"entry_price": 102.0, "entry_dev": 1.0, "entry_degree": 50.0}
+        sig, _ = S._step_reversal_exit(
+            "LONG", row(101.0, 102.0, "positive", 45.0), prev, state,
+            exit_trend_gate=4, profit_arm_sigma=0.0, profit_giveback_sigma=0.0,
+        )
+        self.assertEqual(sig, "BUYCLOSE")
+        # Decay gate (2) allows the VWAP exit only after the angle has dropped 20 degrees.
+        state = {"entry_price": 100.0, "entry_dev": 1.0, "entry_degree": 50.0}
+        self.assertIsNone(
+            S._step_reversal_exit(
+                "LONG", row(101.0, 102.0, "positive", 40.0), prev, state,
+                exit_trend_gate=2, slope_decay_deg=20.0, profit_arm_sigma=0.0, profit_giveback_sigma=0.0,
+            )[0]
+        )
+        self.assertEqual(
+            S._step_reversal_exit(
+                "LONG", row(99.0, 100.0, "positive", 25.0), prev, state,
+                exit_trend_gate=2, slope_decay_deg=20.0, profit_arm_sigma=0.0, profit_giveback_sigma=0.0,
+            )[0],
+            "BUYCLOSE",
+        )
+
+    def test_stddev_profit_guard_locks_large_winner(self):
+        from trading.services.std_dev_strategy_service import StdDevStrategyService as S
+
+        def row(close_p, open_p, vwap, slope, degree, dev=1.0):
+            return pd.Series({
+                "close": close_p, "open": open_p, "vwap": vwap, "middle": vwap,
+                "deviation": dev, "slope": slope, "degree": degree, "body_avg": 1.0,
+            })
+
+        state = {"entry_price": 100.0, "entry_dev": 1.0, "entry_degree": 40.0}
+        prev = row(100.0, 100.0, 99.0, "positive", 40.0)
+        self.assertIsNone(
+            S._step_reversal_exit(
+                "LONG", row(103.0, 102.0, 101.0, "positive", 45.0), prev, state,
+                profit_arm_sigma=2.0, profit_giveback_sigma=1.25,
+            )[0]
+        )
+        prev2 = row(103.0, 102.0, 101.0, "positive", 45.0)
+        sig, reason = S._step_reversal_exit(
+            "LONG", row(101.5, 102.5, 101.0, "positive", 44.0), prev2, state,
+            profit_arm_sigma=2.0, profit_giveback_sigma=1.25,
+        )
+        self.assertEqual(sig, "BUYCLOSE")
+        self.assertIn("Profit Guard", reason)
+
+        short_state = {"entry_price": 100.0, "entry_dev": 1.0, "entry_degree": -40.0}
+        prev_short = row(100.0, 100.0, 101.0, "negative", -40.0)
+        self.assertIsNone(
+            S._step_reversal_exit(
+                "SHORT", row(97.0, 98.0, 99.0, "negative", -45.0), prev_short, short_state,
+                profit_arm_sigma=2.0, profit_giveback_sigma=1.25,
+            )[0]
+        )
+        prev_short2 = row(97.0, 98.0, 99.0, "negative", -45.0)
+        sig_s, reason_s = S._step_reversal_exit(
+            "SHORT", row(98.5, 97.5, 99.0, "negative", -44.0), prev_short2, short_state,
+            profit_arm_sigma=2.0, profit_giveback_sigma=1.25,
+        )
+        self.assertEqual(sig_s, "SELLCLOSE")
+        self.assertIn("Profit Guard", reason_s)
+
+    def test_heikin_ashi_conversion(self):
+        from trading.services.heikin_ashi import to_heikin_ashi
+
+    def test_heikin_ashi_conversion(self):
+        from trading.services.heikin_ashi import to_heikin_ashi
+
+        idx = pd.date_range("2026-01-01", periods=4, freq="5min", tz="UTC")
+        df = pd.DataFrame({
+            "open": [10.0, 12.0, 14.0, 16.0],
+            "high": [13.0, 15.0, 17.0, 19.0],
+            "low": [9.0, 11.0, 13.0, 15.0],
+            "close": [12.0, 14.0, 16.0, 18.0],
+            "volume": [1.0] * 4,
+        }, index=idx)
+        ha = to_heikin_ashi(df)
+        self.assertAlmostEqual(ha["close"].iloc[0], (10.0 + 13.0 + 9.0 + 12.0) / 4.0)
+        self.assertAlmostEqual(ha["open"].iloc[0], (10.0 + 12.0) / 2.0)
+        for i in range(1, 4):
+            self.assertAlmostEqual(
+                ha["close"].iloc[i],
+                (df["open"].iloc[i] + df["high"].iloc[i] + df["low"].iloc[i] + df["close"].iloc[i]) / 4.0,
+            )
+            self.assertAlmostEqual(ha["open"].iloc[i], (ha["open"].iloc[i - 1] + ha["close"].iloc[i - 1]) / 2.0)
+            self.assertAlmostEqual(ha["high"].iloc[i], max(df["high"].iloc[i], ha["open"].iloc[i], ha["close"].iloc[i]))
+            self.assertAlmostEqual(ha["low"].iloc[i], min(df["low"].iloc[i], ha["open"].iloc[i], ha["close"].iloc[i]))
 
 
 class LayeredExecutionTests(TestCase):

@@ -70,8 +70,8 @@
                 <li>• cmin &lt; 0 on Gaussian spread (σ=4)</li>
                 <li>• Close &lt; Lower regression band (-0.3σ)</li>
                 {% else %}
-                <li>• Slope ≥ +20° (positive trend)</li>
-                <li>• Green bar crossing above +1σ</li>
+                <li>• Slope ≥ +45° (positive trend)</li>
+                <li>• Green bar crosses above VWAP</li>
                 {% endif %}
             </ul>
         </div>
@@ -85,8 +85,10 @@
                 <li>• Take Profit: Close &gt; Entry + TP%</li>
                 <li>• OR Stop Loss: Close &lt; Entry - SL%</li>
                 {% else %}
-                <li>• Trailing TP after +2σ (1σ trail)</li>
-                <li>• OR Stop Loss: Close ≤ -1σ (Lower)</li>
+                <li>• Strong red bar crosses below VWAP</li>
+                <li>• Flips the position to SHORT</li>
+                <li>• OR profit guard (1σ arm / 0.5σ give-back)</li>
+                <li>• OR catastrophe stop at -2.5σ</li>
                 {% endif %}
             </ul>
         </div>
@@ -100,8 +102,8 @@
                 {% elif strategy_slug == 'vwap' %}
                 <li>• L+S mode: cmax &gt; 0 &amp; Close &gt; Upper</li>
                 {% else %}
-                <li>• Slope ≤ -20° (negative trend)</li>
-                <li>• Red bar crossing below -1σ</li>
+                <li>• Slope ≤ -45° (negative trend)</li>
+                <li>• Red bar crosses below VWAP</li>
                 {% endif %}
             </ul>
         </div>
@@ -115,8 +117,10 @@
                 <li>• Take Profit: Close &lt; Entry - TP%</li>
                 <li>• OR Stop Loss: Close &gt; Entry + SL%</li>
                 {% else %}
-                <li>• Trailing TP after -2σ (1σ trail)</li>
-                <li>• OR Stop Loss: Close ≥ +1σ (Upper)</li>
+                <li>• Strong green bar crosses above VWAP</li>
+                <li>• Flips the position to LONG</li>
+                <li>• OR profit guard (1σ arm / 0.5σ give-back)</li>
+                <li>• OR catastrophe stop at +2.5σ</li>
                 {% endif %}
             </ul>
         </div>
@@ -238,27 +242,35 @@
                     </div>
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1">Min Deg</label>
-                        <input type="number" id="bt-stddev-deg" min="0" step="1" value="{{ params.min_degree|default:35 }}" class="form-input font-mono !w-20">
+                        <input type="number" id="bt-stddev-deg" min="0" step="1" value="{{ params.min_degree|default:45 }}" class="form-input font-mono !w-20">
                     </div>
                     <div>
                         <label class="block text-[11px] text-gray-400 mb-1" title="Candles used to compute the close-price slope/degree">Slope Bars</label>
                         <input type="number" id="bt-stddev-slope" min="10" max="500" step="1" value="{{ params.slope_lookback|default:50 }}" class="form-input font-mono !w-20">
                     </div>
                     <div>
-                        <label class="block text-[11px] text-gray-400 mb-1" title="Hard stop distance from entry, in σ">Stop σ</label>
-                        <input type="number" id="bt-stddev-stop" min="0" step="0.05" value="{{ params.stop_loss_sigma|default:1.25 }}" class="form-input font-mono !w-20">
+                        <label class="block text-[11px] text-gray-400 mb-1" title="Wide catastrophe stop distance from entry, in σ">Stop σ</label>
+                        <input type="number" id="bt-stddev-stop" min="0" step="0.05" value="{{ params.stop_loss_sigma|default:2.5 }}" class="form-input font-mono !w-20">
                     </div>
                     <div>
-                        <label class="block text-[11px] text-gray-400 mb-1" title="Trailing distance behind the peak close once ±2σ is reached">Trail σ</label>
-                        <input type="number" id="bt-stddev-trail" min="0.1" step="0.1" value="{{ params.trail_sigma|default:1.0 }}" class="form-input font-mono !w-20">
+                        <label class="block text-[11px] text-gray-400 mb-1" title="Arm the profit guard after this favourable move, in σ">Arm σ</label>
+                        <input type="number" id="bt-stddev-arm" min="0" step="0.25" value="{{ params.profit_arm_sigma|default:1.0 }}" class="form-input font-mono !w-20">
                     </div>
                     <div>
-                        <label class="block text-[11px] text-gray-400 mb-1" title="Favourable σ move that arms the profit lock">Lock @ σ</label>
-                        <input type="number" id="bt-stddev-lock" min="0" step="0.05" value="{{ params.profit_lock_sigma|default:0.9 }}" class="form-input font-mono !w-20">
+                        <label class="block text-[11px] text-gray-400 mb-1" title="Trail this many σ behind the peak once armed">Give-back σ</label>
+                        <input type="number" id="bt-stddev-giveback" min="0" step="0.25" value="{{ params.profit_giveback_sigma|default:0.5 }}" class="form-input font-mono !w-20">
                     </div>
                     <div>
-                        <label class="block text-[11px] text-gray-400 mb-1" title="σ pullback from peak before the locked profit is taken">Lock Gap σ</label>
-                        <input type="number" id="bt-stddev-lockgap" min="0" step="0.05" value="{{ params.profit_lock_gap_sigma|default:0.05 }}" class="form-input font-mono !w-20">
+                        <label class="block text-[11px] text-gray-400 mb-1" title="Exit when the slope angle decays this many degrees from the entry angle">Slope Exit °</label>
+                        <input type="number" id="bt-stddev-decay" min="0" step="1" value="{{ params.slope_decay_deg|default:20 }}" class="form-input font-mono !w-20">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1" title="0=off, 1=slope flip, 2=slope decay, 3=below min angle, 4=cut losers only">Exit Gate</label>
+                        <select id="bt-stddev-gate" class="form-input !w-20">
+                            {% for value,label in exit_gate_choices %}
+                            <option value="{{ value }}" {% if params.exit_trend_gate == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
                     </div>
                     <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer pb-1.5 pl-1">
                         <input type="checkbox" id="bt-stddev-useslope" {% if params.use_slope != False %}checked{% endif %} class="accent-cyan-500">
@@ -624,9 +636,14 @@
                 bandU1.setData(mapBand(b.uppertwo)); bandL1.setData(mapBand(b.lowertwo));
                 bandU2.setData(mapBand(b.upperthree)); bandL2.setData(mapBand(b.lowerthree));
                 if (b.vwap) {
-                    const vwapLine = mainChart.addLineSeries({ color: '#facc15', lineWidth: 2, title: 'VWAP (21)', priceLineVisible: false });
+                    const vwapLine = mainChart.addLineSeries({ color: '#facc15', lineWidth: 2, title: 'Entry VWAP', priceLineVisible: false });
                     vwapLine.setData(mapBand(b.vwap));
                     extraLines.push(vwapLine);
+                }
+                if (b.exit_vwap) {
+                    const exitVwapLine = mainChart.addLineSeries({ color: '#a855f7', lineWidth: 1, lineStyle: 2, title: 'Exit VWAP', priceLineVisible: false });
+                    exitVwapLine.setData(mapBand(b.exit_vwap));
+                    extraLines.push(exitVwapLine);
                 }
                 subHist.setData(candles.map((c, idx) => ({ time: c.time, value: chart.stddev_diff[idx] ?? 0, color: (chart.stddev_diff[idx] ?? 0) >= 0 ? 'rgba(16,185,129,0.45)' : 'rgba(244,63,94,0.45)' })));
                 subLine.applyOptions({ title: 'Close - Middle', color: '#38bdf8' });
@@ -669,17 +686,18 @@
                 strip.innerHTML = `<span class="text-purple-400 font-semibold">RSI(14): ${rsr.current_rsi ?? '--'}</span>`;
             }
 
-            // Plot strategy BUY / BUYCLOSE / SELL / SELLCLOSE markers
+            // Plot strategy BUY / BUYCLOSE / SELL / SELLCLOSE markers + white pivot triangles
             chartMarkerIndex = [];
+            const markers = [];
+            const minT = candles.length ? candles[0].time : 0;
+            const maxT = candles.length ? candles[candles.length - 1].time : 0;
             if (chart.trade_markers && candles.length > 0) {
-                const minT = candles[0].time, maxT = candles[candles.length - 1].time;
                 const candleByTime = new Map(candles.map(c => [c.time, c]));
                 const sigLookup = new Map();
                 for (const s of signals) {
                     const st = Math.floor(Date.parse(s.timestamp) / 1000);
                     if (!isNaN(st)) sigLookup.set(`${st}:${s.signal}`, s);
                 }
-                const markers = [];
                 for (const m of chart.trade_markers) {
                     const isShort = m.side === 'SHORT';
                     if (m.entry_time) {
@@ -707,6 +725,21 @@
                         }
                     }
                 }
+            }
+            if (Array.isArray(chart.pivots) && candles.length > 0) {
+                for (const p of chart.pivots) {
+                    const ts = p.time != null ? Number(p.time) : Math.floor(Date.parse(p.timestamp) / 1000);
+                    if (!Number.isFinite(ts) || ts < minT || ts > maxT) continue;
+                    markers.push({
+                        time: ts,
+                        position: p.kind === 'high' ? 'aboveBar' : 'belowBar',
+                        color: '#ffffff',
+                        shape: p.kind === 'high' ? 'arrowDown' : 'arrowUp',
+                        text: '',
+                    });
+                }
+            }
+            if (markers.length) {
                 markers.sort((a, b) => a.time - b.time);
                 candleSeries.setMarkers(markers);
             }
@@ -835,9 +868,10 @@
                     payload.slope_lookback = document.getElementById('bt-stddev-slope').value;
                     payload.use_slope = document.getElementById('bt-stddev-useslope').checked;
                     payload.stop_loss_sigma = document.getElementById('bt-stddev-stop').value;
-                    payload.trail_sigma = document.getElementById('bt-stddev-trail').value;
-                    payload.profit_lock_sigma = document.getElementById('bt-stddev-lock').value;
-                    payload.profit_lock_gap_sigma = document.getElementById('bt-stddev-lockgap').value;
+                    payload.profit_arm_sigma = document.getElementById('bt-stddev-arm').value;
+                    payload.profit_giveback_sigma = document.getElementById('bt-stddev-giveback').value;
+                    payload.slope_decay_deg = document.getElementById('bt-stddev-decay').value;
+                    payload.exit_trend_gate = document.getElementById('bt-stddev-gate').value;
                 }
 
                 const res = await fetch('/api/backtest/', {

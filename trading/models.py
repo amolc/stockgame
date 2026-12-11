@@ -357,3 +357,36 @@ class SignalLog(models.Model):
         ordering = ['-timestamp']
         verbose_name = "Signal Log"
         verbose_name_plural = "Signal Logs"
+
+
+class AIAnalysisLog(models.Model):
+    """Stored AI Coach analysis for a bot simulation, including the metrics after it ran."""
+
+    bot_config = models.ForeignKey(
+        BotConfig, on_delete=models.CASCADE, related_name='ai_analyses'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    symbol = models.CharField(max_length=30, blank=True, default="")
+    interval = models.CharField(max_length=8, blank=True, default="")
+    strategy_type = models.CharField(max_length=20, blank=True, default="")
+    params = models.JSONField(default=dict, blank=True)
+    suggestions = models.JSONField(default=dict, blank=True)
+    additions = models.JSONField(default=dict, blank=True)
+    removals = models.JSONField(default=list, blank=True)
+    diagnosis = models.TextField(blank=True, default="")
+    mistakes = models.JSONField(default=list, blank=True)
+    exit_analysis = models.TextField(blank=True, default="")
+    expected_effect = models.TextField(blank=True, default="")
+    model = models.CharField(max_length=80, blank=True, default="")
+    before_summary = models.JSONField(default=dict, blank=True)
+    after_summary = models.JSONField(default=dict, blank=True)
+    improved = models.BooleanField(default=False)
+    validated_tested = models.IntegerField(default=0)
+
+    def __str__(self):
+        return f"{self.bot_config.symbol} AI analysis @ {self.created_at:%Y-%m-%d %H:%M}"
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "AI Analysis Log"
+        verbose_name_plural = "AI Analysis Logs"

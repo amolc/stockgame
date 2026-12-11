@@ -8,6 +8,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from trading.services.heikin_ashi import to_heikin_ashi
+
 
 class StdDevStrategyService:
     """Implements the chunked Linear Regression ±1σ/±2σ/±3σ channel strategy."""
@@ -54,21 +56,32 @@ class StdDevStrategyService:
         chunk_size: int = 500,
         vwap_window: int = 21,
         rolling: bool = True,
-        min_degree: float = 35.0,
+        min_degree: float = 45.0,
         use_slope: bool = True,
         slope_lookback: int = 50,
+        entry_vwap_window: Optional[int] = None,
+        exit_vwap_window: int = 9,
+        entry_confirm_bars: int = 1,
+        exit_confirm_bars: int = 1,
+        exit_body_multiplier: float = 0.75,
     ) -> pd.DataFrame:
-        """Compute rolling or static regression bands (±1σ/±2σ/±3σ), rolling VWAP, and open/close crossovers."""
+        """Compute regression bands, entry/exit VWAPs, and next-candle-confirmed signals."""
         n = len(df)
         if n == 0:
             return df.copy()
 
         out = df.copy()
-        # Compute rolling VWAP first so standard deviation bands are centered on VWAP
-        typ_price = (out["high"] + out["low"] + out["close"] + out["open"]) / 4.0
-        cum_vol = out["volume"].rolling(window=vwap_window, min_periods=1).sum()
-        cum_pv = (typ_price * out["volume"]).rolling(window=vwap_window, min_periods=1).sum()
-        out["vwap"] = np.where(cum_vol > 0, cum_pv / cum_vol, out["close"])
+        entry_window = max(1, int(entry_vwap_window or vwap_window or 21))
+        exit_window = max(1, int(exit_vwap_window or 9))
+
+        def _rolling_vwap(window: int) -> np.ndarray:
+            typ_price = (out["high"] + out["low"] + out["close"] + out["open"]) / 4.0
+            cum_vol = out["volume"].rolling(window=window, min_periods=1).sum()
+            cum_pv = (typ_price * out["volume"]).rolling(window=window, min_periods=1).sum()
+            return np.where(cum_vol > 0, cum_pv / cum_vol, out["close"])
+
+        out["vwap"] = _rolling_vwap(entry_window)
+        out["exit_vwap"] = _rolling_vwap(exit_window)
 
         if rolling:
             closes = out["close"].to_numpy(dtype=float)
@@ -148,15 +161,36 @@ class StdDevStrategyService:
                 frames.append(du)
             out = pd.concat(frames)
 
-        # Entry: Green bar crossing +1σ (BUY) / Red bar crossing -1σ (SELL)
+        # Candle body strength used by the reversal exit ("strong" reversal candle).
+        out["body"] = (out["close"] - out["open"]).abs()
+        out["body_avg"] = out["body"].rolling(window=14, min_periods=1).mean()
+
         prev_close = out["close"].shift(1)
-        prev_lower = out["lower"].shift(1)
-        prev_upper = out["upper"].shift(1)
+        prev_vwap = out["vwap"].shift(1)
+        prev_exit_vwap = out["exit_vwap"].shift(1)
         is_green = out["close"] > out["open"]
         is_red = out["close"] < out["open"]
 
-        cross_above_u1 = (out["close"] > out["upper"]) & (prev_close <= prev_upper) & is_green
-        cross_below_l1 = (out["close"] < out["lower"]) & (prev_close >= prev_lower) & is_red
+        entry_confirm = max(0, int(entry_confirm_bars or 0))
+        exit_confirm = max(0, int(exit_confirm_bars or 0))
+
+        cross_above_vwap = (out["close"] > out["vwap"]) & (prev_close <= prev_vwap) & is_green
+        cross_below_vwap = (out["close"] < out["vwap"]) & (prev_close >= prev_vwap) & is_red
+        if entry_confirm > 0:
+            buy_confirm = cross_above_vwap.shift(entry_confirm).fillna(False) & (out["close"] > out["vwap"]) & is_green
+            sell_confirm = cross_below_vwap.shift(entry_confirm).fillna(False) & (out["close"] < out["vwap"]) & is_red
+        else:
+            buy_confirm = cross_above_vwap
+            sell_confirm = cross_below_vwap
+
+        cross_above_exit = (out["close"] > out["exit_vwap"]) & (prev_close <= prev_exit_vwap) & is_green
+        cross_below_exit = (out["close"] < out["exit_vwap"]) & (prev_close >= prev_exit_vwap) & is_red
+        if exit_confirm > 0:
+            exit_long = cross_below_exit.shift(exit_confirm).fillna(False) & (out["close"] < out["exit_vwap"]) & is_red
+            exit_short = cross_above_exit.shift(exit_confirm).fillna(False) & (out["close"] > out["exit_vwap"]) & is_green
+        else:
+            exit_long = cross_below_exit
+            exit_short = cross_above_exit
 
         if use_slope:
             pos_trend = (out["slope"] == "positive") & (out["degree"] >= float(min_degree))
@@ -165,8 +199,12 @@ class StdDevStrategyService:
             pos_trend = pd.Series(True, index=out.index)
             neg_trend = pd.Series(True, index=out.index)
 
-        out["buy_signal"] = np.where(pos_trend & cross_above_u1, out["close"], np.nan)
-        out["sell_signal"] = np.where(neg_trend & cross_below_l1, out["close"], np.nan)
+        out["buy_signal"] = np.where(pos_trend & buy_confirm, out["close"], np.nan)
+        out["sell_signal"] = np.where(neg_trend & sell_confirm, out["close"], np.nan)
+        out["exit_long_signal"] = exit_long.fillna(False)
+        out["exit_short_signal"] = exit_short.fillna(False)
+        out["entry_vwap_window"] = entry_window
+        out["exit_vwap_window"] = exit_window
         return out
 
     @staticmethod
@@ -197,27 +235,34 @@ class StdDevStrategyService:
         side: str,
         row: pd.Series,
         state: Dict[str, Any],
-        profit_lock_sigma: float = 0.9,
-        profit_lock_gap_sigma: float = 0.05,
-        stop_loss_sigma: float = 1.25,
+        profit_lock_sigma: float = 1.25,
+        profit_lock_gap_sigma: float = 0.75,
+        stop_loss_sigma: float = 2.5,
         trail_sigma: float = 1.0,
+        slope_decay_deg: float = 10.0,
+        slope_exit_mid_confirm: bool = True,
     ) -> Tuple[Optional[str], str]:
-        """Update trailing / profit-lock state and check exit for one closed candle.
+        """Update trailing / profit-trail state and check exit for one closed candle.
 
-        Trend-ride trailing: trailing arms only when a candle *closes* beyond the
-        ±2σ target, then follows the highest (LONG) / lowest (SHORT) close at
-        ``trail_sigma`` σ behind it. The trail is never floored at breakeven, so a
-        wick to the target followed by a small pullback no longer stops the trade
-        out for fees — it exits only when price actually gives back the trail.
+        Profit trail: once a candle *closes* ``profit_lock_sigma`` σ in favour of
+        the entry, the stop ratchets to ``peak_close - profit_lock_gap_sigma * σ``.
+        The gap is deliberately wide (default 0.75σ) so a normal pullback does not
+        close the trade for fees.
 
-        Profit lock: once price moves ``profit_lock_sigma`` σ in favour of the
-        entry, the stop ratchets to ``peak - gap``.
+        Trend trail: a close beyond the ±2σ target also arms a trailing stop
+        ``trail_sigma`` σ behind the highest (LONG) / lowest (SHORT) close.
 
-        Stop loss: a fixed ``stop_loss_sigma`` multiple of the entry-time deviation
-        from the entry price, used until the trailing stop overtakes it.
+        Slope decay: the entry-time slope angle is stored in
+        ``state["entry_degree"]``. When the live angle decays by
+        ``slope_decay_deg`` from that entry angle (LONG: degree <= entry - decay,
+        SHORT: degree >= entry + decay), the trend is considered over and the
+        trade is closed. Optionally require the close to be on the wrong side of
+        VWAP as confirmation. This lets a trend trade survive normal noise
+        instead of being stopped at the first 1.25σ wiggle.
+
+        Stop loss: ``stop_loss_sigma`` is now a wide catastrophe stop measured
+        from the entry price; the profit / trend trails normally overtake it.
         """
-        high_p = float(row["high"])
-        low_p = float(row["low"])
         close_p = float(row["close"])
         mid = float(row["middle"])
         u1 = float(row["upper"])
@@ -230,16 +275,32 @@ class StdDevStrategyService:
         slope_seg = f"slope={slope_lbl} (deg={deg_val:+.1f}°)" if slope_lbl else f"deg={deg_val:+.1f}°"
         entry_p = state.get("entry_price")
         entry_dev = float(state.get("entry_dev") or dev or 0.0)
+        entry_deg_raw = state.get("entry_degree")
+        entry_deg = float(entry_deg_raw) if entry_deg_raw is not None else None
         lock_size = float(profit_lock_sigma or 0.0)
         lock_gap = float(profit_lock_gap_sigma or 0.0)
         stop_size = float(stop_loss_sigma or 0.0)
         stop_seg = f" [SL {stop_size:.2f}σ]" if entry_p is not None and stop_size > 0 and entry_dev > 0 else ""
         trail_mult = float(trail_sigma if trail_sigma and trail_sigma > 0 else 1.0)
+        decay = float(slope_decay_deg or 0.0)
+        slope_exit_on = entry_deg is not None and decay > 0
+        entry_deg_txt = f"{entry_deg:+.1f}°" if entry_deg is not None else "n/a"
 
         def _entry_stop(default_band: float) -> float:
             if entry_p is None or stop_size <= 0 or entry_dev <= 0:
                 return default_band
             return (float(entry_p) - stop_size * entry_dev) if side == "LONG" else (float(entry_p) + stop_size * entry_dev)
+
+        def _slope_decayed() -> bool:
+            if not slope_exit_on:
+                return False
+            if side == "LONG":
+                if deg_val > entry_deg - decay:
+                    return False
+                return (not slope_exit_mid_confirm) or close_p < mid
+            if deg_val < entry_deg + decay:
+                return False
+            return (not slope_exit_mid_confirm) or close_p > mid
 
         if side == "LONG":
             if close_p >= u2 or state.get("trailing_active"):
@@ -247,31 +308,28 @@ class StdDevStrategyService:
                 state["peak_close"] = max(state.get("peak_close", close_p), close_p)
                 candidate = state["peak_close"] - trail_mult * dev
                 state["trail_stop"] = max(state.get("trail_stop", candidate), candidate)
-            if entry_p is not None and lock_size > 0 and dev > 0:
-                peak = max(state.get("profit_peak", float(entry_p)), high_p)
+            if entry_p is not None and lock_size > 0 and entry_dev > 0 and dev > 0:
+                peak = max(state.get("profit_peak", float(entry_p)), close_p)
                 state["profit_peak"] = peak
-                if (peak - float(entry_p)) >= lock_size * dev:
-                    lock = max(float(entry_p), peak - lock_gap * dev)
+                if (peak - float(entry_p)) >= lock_size * entry_dev:
+                    lock = peak - lock_gap * dev
                     state["lock_stop"] = max(state.get("lock_stop", lock), lock)
             lock_stop = state.get("lock_stop")
-            if lock_stop is not None and slope_lbl == "positive" and deg_val >= 30.0:
-                # Let profits run in strong uptrend (>= 30°): skip tight 0.05σ lock
-                lock_stop = None
             trail_stop = state.get("trail_stop") if state.get("trailing_active") else None
             loss_stop = _entry_stop(l1)
             options = [("loss", loss_stop)]
             if trail_stop is not None:
                 options.append(("trail", trail_stop))
             if lock_stop is not None:
-                options.append(("lock", lock_stop))
+                options.append(("profit", lock_stop))
             label, effective = max(options, key=lambda item: item[1])
             state["effective_label"] = label
             state["effective_stop"] = effective
             if close_p <= effective:
-                if label == "lock":
+                if label == "profit":
                     return (
                         "BUYCLOSE",
-                        f"StdDev Buy Profit Lock: {slope_seg} | Close (${close_p:,.2f}) <= Lock (${effective:,.2f})",
+                        f"StdDev Buy Profit Trail ({lock_gap:.2f}σ behind peak): {slope_seg} | Close (${close_p:,.2f}) <= Trail (${effective:,.2f})",
                     )
                 if label == "trail":
                     return (
@@ -282,37 +340,40 @@ class StdDevStrategyService:
                     "BUYCLOSE",
                     f"StdDev Buy Loss{stop_seg}: {slope_seg} | Close (${close_p:,.2f}) <= Stop (${effective:,.2f})",
                 )
+            if _slope_decayed():
+                return (
+                    "BUYCLOSE",
+                    f"StdDev Buy Slope Decay: entry {entry_deg_txt} -> now {deg_val:+.1f}° "
+                    f"(>= {decay:.1f}° drop) | Close (${close_p:,.2f})",
+                )
         elif side == "SHORT":
             if close_p <= l2 or state.get("trailing_active"):
                 state["trailing_active"] = True
                 state["peak_close"] = min(state.get("peak_close", close_p), close_p)
                 candidate = state["peak_close"] + trail_mult * dev
                 state["trail_stop"] = min(state.get("trail_stop", candidate), candidate)
-            if entry_p is not None and lock_size > 0 and dev > 0:
-                trough = min(state.get("profit_trough", float(entry_p)), low_p)
+            if entry_p is not None and lock_size > 0 and entry_dev > 0 and dev > 0:
+                trough = min(state.get("profit_trough", float(entry_p)), close_p)
                 state["profit_trough"] = trough
-                if (float(entry_p) - trough) >= lock_size * dev:
-                    lock = min(float(entry_p), trough + lock_gap * dev)
+                if (float(entry_p) - trough) >= lock_size * entry_dev:
+                    lock = trough + lock_gap * dev
                     state["lock_stop"] = min(state.get("lock_stop", lock), lock)
             lock_stop = state.get("lock_stop")
-            if lock_stop is not None and slope_lbl == "negative" and deg_val <= -30.0:
-                # Let profits run in strong downtrend (<= -30°): skip tight 0.05σ lock
-                lock_stop = None
             trail_stop = state.get("trail_stop") if state.get("trailing_active") else None
             loss_stop = _entry_stop(u1)
             options = [("loss", loss_stop)]
             if trail_stop is not None:
                 options.append(("trail", trail_stop))
             if lock_stop is not None:
-                options.append(("lock", lock_stop))
+                options.append(("profit", lock_stop))
             label, effective = min(options, key=lambda item: item[1])
             state["effective_label"] = label
             state["effective_stop"] = effective
             if close_p >= effective:
-                if label == "lock":
+                if label == "profit":
                     return (
                         "SELLCLOSE",
-                        f"StdDev Sell Profit Lock: {slope_seg} | Close (${close_p:,.2f}) >= Lock (${effective:,.2f})",
+                        f"StdDev Sell Profit Trail ({lock_gap:.2f}σ behind trough): {slope_seg} | Close (${close_p:,.2f}) >= Trail (${effective:,.2f})",
                     )
                 if label == "trail":
                     return (
@@ -323,7 +384,166 @@ class StdDevStrategyService:
                     "SELLCLOSE",
                     f"StdDev Sell Loss{stop_seg}: {slope_seg} | Close (${close_p:,.2f}) >= Stop (${effective:,.2f})",
                 )
+            if _slope_decayed():
+                return (
+                    "SELLCLOSE",
+                    f"StdDev Sell Slope Decay: entry {entry_deg_txt} -> now {deg_val:+.1f}° "
+                    f"(>= {decay:.1f}° rise) | Close (${close_p:,.2f})",
+                )
         return None, ""
+
+    @staticmethod
+    def _step_reversal_exit(
+        side: str,
+        row: pd.Series,
+        prev_row: pd.Series,
+        state: Dict[str, Any],
+        stop_loss_sigma: float = 2.5,
+        slope_decay_deg: float = 0.0,
+        body_multiplier: float = 0.75,
+        profit_arm_sigma: float = 1.0,
+        profit_giveback_sigma: float = 0.5,
+        exit_trend_gate: int = 0,
+        min_degree: float = 45.0,
+    ) -> Tuple[Optional[str], str]:
+        """Close on the separately-confirmed exit VWAP, profit guard, or hard stop.
+
+        Exits use their own ``exit_vwap`` signal (a different window from the entry
+        VWAP) confirmed on the next candle. The profit guard protects large winners,
+        and a wide catastrophe stop remains as a final safety net.
+
+        ``exit_trend_gate`` keeps the fast VWAP exit from cutting a still-valid
+        trend (the main source of early exits / lost profit capture):
+
+        * 0 - off (legacy: always honour the exit-VWAP cross)
+        * 1 - require the slope to flip against the position
+        * 2 - require the slope angle to decay by ``slope_decay_deg`` from entry
+        * 3 - require the slope angle to fall back below ``min_degree``
+        * 4 - cut only losing trades on the VWAP cross; let winners ride the
+              profit guard until the slope actually flips
+        """
+        close_p = float(row["close"])
+        open_p = float(row["open"])
+        vwap = float(row["vwap"]) if not pd.isna(row.get("vwap", np.nan)) else float(row["middle"])
+        prev_close = float(prev_row["close"])
+        prev_vwap = (
+            float(prev_row["vwap"])
+            if not pd.isna(prev_row.get("vwap", np.nan))
+            else float(prev_row["middle"])
+        )
+        dev = float(row["deviation"])
+        slope_lbl = str(row.get("slope", ""))
+        deg_val = float(row.get("degree", 0.0))
+        entry_p = state.get("entry_price")
+        entry_dev = float(state.get("entry_dev") or dev or 0.0)
+        entry_deg_raw = state.get("entry_degree")
+        entry_deg = float(entry_deg_raw) if entry_deg_raw is not None else None
+        stop_size = float(stop_loss_sigma or 0.0)
+        decay = float(slope_decay_deg or 0.0)
+        arm = float(profit_arm_sigma or 0.0)
+        giveback = float(profit_giveback_sigma or 0.0)
+        body = abs(close_p - open_p)
+        body_avg = float(row.get("body_avg") or 0.0)
+        strong = body_avg <= 0 or body >= body_avg * float(body_multiplier)
+        is_green = close_p > open_p
+        is_red = close_p < open_p
+        slope_txt = f"slope={slope_lbl} ({deg_val:+.1f}°)"
+        gate_mode = max(0, min(4, int(exit_trend_gate or 0)))
+
+        def _trend_gate_ok() -> bool:
+            """Return True when the trend has deteriorated enough to allow the VWAP exit."""
+            if gate_mode == 0:
+                return True
+            flipped = (slope_lbl == "negative") if side == "LONG" else (slope_lbl == "positive")
+            if gate_mode == 1:
+                return flipped
+            if gate_mode == 2:
+                if entry_deg is None or decay <= 0:
+                    return True
+                decayed = (entry_deg - deg_val) >= decay if side == "LONG" else (deg_val - entry_deg) >= decay
+                return decayed
+            if gate_mode == 3:
+                return deg_val < float(min_degree) if side == "LONG" else deg_val > -float(min_degree)
+            # gate 4: only use the VWAP cross to cut trades that are not yet in profit.
+            if entry_p is None:
+                return True
+            in_loss = close_p <= float(entry_p) if side == "LONG" else close_p >= float(entry_p)
+            return in_loss or flipped
+
+        # Catastrophe stop loss (safety net only; pivots no longer trigger exits).
+        if entry_p is not None and stop_size > 0 and entry_dev > 0:
+            if side == "LONG":
+                stop = float(entry_p) - stop_size * entry_dev
+                if close_p <= stop:
+                    return (
+                        "BUYCLOSE",
+                        f"StdDev Long Catastrophe SL {stop_size:.2f}σ: {slope_txt} | Close (${close_p:,.2f}) <= Stop (${stop:,.2f})",
+                    )
+            else:
+                stop = float(entry_p) + stop_size * entry_dev
+                if close_p >= stop:
+                    return (
+                        "SELLCLOSE",
+                        f"StdDev Short Catastrophe SL {stop_size:.2f}σ: {slope_txt} | Close (${close_p:,.2f}) >= Stop (${stop:,.2f})",
+                    )
+
+        if entry_p is not None and entry_dev > 0 and arm > 0 and giveback > 0:
+            if side == "LONG":
+                peak = max(float(state.get("peak_close", entry_p)), close_p)
+                state["peak_close"] = peak
+                gain_sigma = (peak - float(entry_p)) / entry_dev
+                if gain_sigma >= arm:
+                    guard = peak - giveback * entry_dev
+                    state["guard_stop"] = max(float(state.get("guard_stop", guard)), guard)
+                guard = state.get("guard_stop")
+                if guard is not None and close_p <= guard:
+                    return (
+                        "BUYCLOSE",
+                        f"StdDev Long Profit Guard: {gain_sigma:.2f}σ peak ({peak:.2f}) → close (${close_p:,.2f}) <= guard (${guard:,.2f}) | {slope_txt}",
+                    )
+            else:
+                trough = min(float(state.get("peak_close", entry_p)), close_p)
+                state["peak_close"] = trough
+                gain_sigma = (float(entry_p) - trough) / entry_dev
+                if gain_sigma >= arm:
+                    guard = trough + giveback * entry_dev
+                    state["guard_stop"] = min(float(state.get("guard_stop", guard)), guard)
+                guard = state.get("guard_stop")
+                if guard is not None and close_p >= guard:
+                    return (
+                        "SELLCLOSE",
+                        f"StdDev Short Profit Guard: {gain_sigma:.2f}σ peak ({trough:.2f}) → close (${close_p:,.2f}) >= guard (${guard:,.2f}) | {slope_txt}",
+                    )
+
+        exit_vwap_raw = row.get("exit_vwap", np.nan)
+        exit_vwap = float(exit_vwap_raw) if not pd.isna(exit_vwap_raw) else vwap
+        if side == "LONG":
+            if bool(row.get("exit_long_signal")) and is_red and strong and _trend_gate_ok():
+                return (
+                    "BUYCLOSE",
+                    f"StdDev Long Exit: strong red candle crossed below exit VWAP (${exit_vwap:,.2f}) at ${close_p:,.2f} | {slope_txt}",
+                )
+        else:
+            if bool(row.get("exit_short_signal")) and is_green and strong and _trend_gate_ok():
+                return (
+                    "SELLCLOSE",
+                    f"StdDev Short Exit: strong green candle crossed above exit VWAP (${exit_vwap:,.2f}) at ${close_p:,.2f} | {slope_txt}",
+                )
+        return None, ""
+
+    @staticmethod
+    def _flip_if_confirmed(exit_sig: Optional[str], exit_reason: str, row: pd.Series) -> Tuple[Optional[str], str]:
+        """Flip to the opposite side only when that side's confirmed entry exists on the same candle."""
+        try:
+            buy_ok = not pd.isna(row.get("buy_signal", np.nan))
+            sell_ok = not pd.isna(row.get("sell_signal", np.nan))
+        except (TypeError, ValueError):
+            buy_ok = sell_ok = False
+        if exit_sig == "SELLCLOSE" and buy_ok:
+            return "BUY", f"Short Exit -> LONG (confirmed VWAP entry) | {exit_reason}"
+        if exit_sig == "BUYCLOSE" and sell_ok:
+            return "SELL", f"Long Exit -> SHORT (confirmed VWAP entry) | {exit_reason}"
+        return exit_sig, exit_reason
 
     @classmethod
     def evaluate_latest_signal(
@@ -332,13 +552,23 @@ class StdDevStrategyService:
         deviation_factor: float = 1.4,
         chunk_size: int = 500,
         rolling: bool = True,
-        min_degree: float = 35.0,
+        min_degree: float = 45.0,
         use_slope: bool = True,
         slope_lookback: int = 50,
-        profit_lock_sigma: float = 0.9,
-        profit_lock_gap_sigma: float = 0.05,
-        stop_loss_sigma: float = 1.25,
+        entry_vwap_window: Optional[int] = None,
+        exit_vwap_window: int = 9,
+        entry_confirm_bars: int = 1,
+        exit_confirm_bars: int = 1,
+        exit_body_multiplier: float = 0.75,
+        profit_lock_sigma: float = 1.25,
+        profit_lock_gap_sigma: float = 0.75,
+        stop_loss_sigma: float = 2.5,
         trail_sigma: float = 1.0,
+        slope_decay_deg: float = 20.0,
+        slope_exit_mid_confirm: bool = True,
+        profit_arm_sigma: float = 1.0,
+        profit_giveback_sigma: float = 0.5,
+        exit_trend_gate: int = 0,
         open_side: Optional[str] = None,
         open_notes: str = "",
         open_entry_time: Optional[Any] = None,
@@ -348,13 +578,17 @@ class StdDevStrategyService:
         if len(df) < 20:
             return {"signal": "NONE", "reason": "Insufficient data"}
         df_calc = cls.prepare_dataframe(
-            df,
+            to_heikin_ashi(df),
             deviation_factor=deviation_factor,
             chunk_size=chunk_size,
             rolling=rolling,
             min_degree=min_degree,
             use_slope=use_slope,
             slope_lookback=slope_lookback,
+            entry_vwap_window=entry_vwap_window,
+            exit_vwap_window=exit_vwap_window,
+            entry_confirm_bars=entry_confirm_bars,
+            exit_confirm_bars=exit_confirm_bars,
         )
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
@@ -377,8 +611,8 @@ class StdDevStrategyService:
         ladder_txt = cls._band_ladder_text(mid_p, u1, l1, u2, l2, close_p, sigma_pos)
         reason = (
             f"{slope_txt} | Wait (FLAT) | {ladder_txt} | "
-            f"LONG if close crosses > +1σ ${u1:,.2f} | "
-            f"SHORT if close crosses < -1σ ${l1:,.2f}"
+            f"BUY on confirmed -2σ low pivot | "
+            f"SELL on confirmed +2σ high pivot"
         )
         if open_side in ("LONG", "SHORT"):
             closed_df = df_calc.iloc[:-1]
@@ -388,97 +622,89 @@ class StdDevStrategyService:
             else:
                 eval_df = closed_df.iloc[-1:]
             trail_state: Dict[str, Any] = {}
+            prev_row = None
             if open_entry_price is not None:
                 trail_state["entry_price"] = float(open_entry_price)
             if open_entry_time is not None:
                 try:
-                    entry_row = df_calc.loc[:open_entry_time].iloc[-1]
+                    entry_pos = df_calc.index.get_loc(open_entry_time)
+                    entry_row = df_calc.iloc[entry_pos]
                     trail_state["entry_dev"] = float(entry_row["deviation"])
+                    trail_state["entry_degree"] = float(entry_row["degree"])
+                    prev_row = entry_row
                 except (IndexError, KeyError, TypeError, ValueError):
                     pass
             if "entry_dev" not in trail_state and len(eval_df) > 0:
                 trail_state["entry_dev"] = float(eval_df.iloc[0]["deviation"])
+            if prev_row is None and len(eval_df) > 0:
+                prev_row = eval_df.iloc[0]
             for _, eval_row in eval_df.iterrows():
-                exit_sig, exit_reason = cls._step_trailing_exit(
+                exit_sig, exit_reason = cls._step_reversal_exit(
                     open_side,
                     eval_row,
+                    prev_row,
                     trail_state,
-                    profit_lock_sigma=profit_lock_sigma,
-                    profit_lock_gap_sigma=profit_lock_gap_sigma,
                     stop_loss_sigma=stop_loss_sigma,
-                    trail_sigma=trail_sigma,
+                    slope_decay_deg=slope_decay_deg,
+                    body_multiplier=exit_body_multiplier,
+                    profit_arm_sigma=profit_arm_sigma,
+                    profit_giveback_sigma=profit_giveback_sigma,
+                    exit_trend_gate=exit_trend_gate,
+                    min_degree=min_degree,
                 )
+                prev_row = eval_row
                 if exit_sig is not None:
-                    signal = exit_sig
-                    reason = exit_reason
+                    signal, reason = cls._flip_if_confirmed(exit_sig, exit_reason, eval_row)
                     break
             if signal == "NONE":
                 live_row = df_calc.iloc[-1]
-                live_sig, live_reason = cls._step_trailing_exit(
+                live_prev = df_calc.iloc[-2]
+                live_sig, live_reason = cls._step_reversal_exit(
                     open_side,
                     live_row,
+                    live_prev,
                     trail_state,
-                    profit_lock_sigma=profit_lock_sigma,
-                    profit_lock_gap_sigma=profit_lock_gap_sigma,
                     stop_loss_sigma=stop_loss_sigma,
-                    trail_sigma=trail_sigma,
+                    slope_decay_deg=slope_decay_deg,
+                    body_multiplier=exit_body_multiplier,
+                    profit_arm_sigma=profit_arm_sigma,
+                    profit_giveback_sigma=profit_giveback_sigma,
+                    exit_trend_gate=exit_trend_gate,
+                    min_degree=min_degree,
                 )
                 if live_sig is not None:
-                    signal = live_sig
-                    reason = f"[Intrabar] {live_reason}"
+                    signal, reason = cls._flip_if_confirmed(live_sig, live_reason, live_row)
+                    reason = f"[Intrabar] {reason}"
                     eval_ts = live_row.name
                     eval_price = float(live_row["close"])
                     is_intrabar_exit = True
             if signal == "NONE":
-                eff_stop = trail_state.get("effective_stop")
-                eff_lbl = (trail_state.get("effective_label") or "loss").upper()
-                if eff_lbl == "LOSS":
-                    eff_lbl = "SL"
-                pnl_parts = []
-                if open_entry_price is not None and float(open_entry_price) > 0:
-                    ep = float(open_entry_price)
+                ep = float(open_entry_price) if open_entry_price is not None else None
+                pnl_txt = ""
+                if ep and ep > 0:
                     pnl_pct = ((close_p - ep) / ep * 100.0) if open_side == "LONG" else ((ep - close_p) / ep * 100.0)
-                    move_sig = ((close_p - ep) / dev_p) if (open_side == "LONG" and dev_p > 0) else (((ep - close_p) / dev_p) if dev_p > 0 else 0.0)
-                    pnl_parts.append(f"{pnl_pct:+.2f}% / {move_sig:+.2f}σ from entry")
-                    if trail_state.get("lock_stop") is not None:
-                        lock_txt = f"Lock ACTIVE (${trail_state['lock_stop']:,.2f})"
-                    elif profit_lock_sigma and profit_lock_sigma > 0 and dev_p > 0:
-                        lock_trg = ep + profit_lock_sigma * dev_p if open_side == "LONG" else ep - profit_lock_sigma * dev_p
-                        lock_txt = f"Lock@ ${lock_trg:,.2f}"
-                    else:
-                        lock_txt = None
-                else:
-                    lock_txt = f"Lock ACTIVE (${trail_state['lock_stop']:,.2f})" if trail_state.get("lock_stop") is not None else None
-                tgt_txt = (
-                    "Trail ±2σ ACTIVE"
-                    if trail_state.get("trailing_active")
-                    else (f"Target +2σ ${u2:,.2f}" if open_side == "LONG" else f"Target -2σ ${l2:,.2f}")
+                    pnl_txt = f" | {pnl_pct:+.2f}% from entry"
+                eff_stop = None
+                if ep is not None and stop_loss_sigma and stop_loss_sigma > 0 and dev_p > 0:
+                    eff_stop = ep - stop_loss_sigma * dev_p if open_side == "LONG" else ep + stop_loss_sigma * dev_p
+                vwap_now = float(row["vwap"]) if not pd.isna(row.get("vwap", np.nan)) else mid_p
+                reason = (
+                    f"{slope_txt} | In {open_side}{pnl_txt} | VWAP ${vwap_now:,.2f} | "
+                    f"Holding until slope flips + strong reversal candle crosses VWAP"
+                    + (f" | Catastrophe stop ${eff_stop:,.2f}" if eff_stop is not None else "")
                 )
-                stop_txt = f"Stop ${eff_stop:,.2f} ({eff_lbl})" if eff_stop is not None else None
-                header = f"{slope_txt} | In {open_side} | {ladder_txt}"
-                if pnl_parts:
-                    header += f" | {pnl_parts[0]}"
-                parts = [header]
-                if stop_txt:
-                    parts.append(stop_txt)
-                if lock_txt:
-                    parts.append(lock_txt)
-                parts.append(tgt_txt)
-                reason = " | ".join(parts)
-                trail_decisions = [t for t in (stop_txt, lock_txt, tgt_txt) if t]
-                if trail_decisions:
-                    trailing_note = "Trail: " + " | ".join(trail_decisions)
+                trailing_note = "Hold: exit only on slope flip + VWAP cross"
         else:
             if not pd.isna(row["buy_signal"]):
                 signal = "BUY"
                 entry_dev = float(row["deviation"])
                 stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p - stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL -1σ (${l1:,.2f})"
-                reason = f"{slope_txt} | BUY (+1σ Cross) | {ladder_txt} | {stop_txt}"
+                reason = f"{slope_txt} | BUY (VWAP Cross) | {ladder_txt} | {stop_txt}"
             elif not pd.isna(row["sell_signal"]):
                 signal = "SELL"
                 entry_dev = float(row["deviation"])
                 stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p + stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL +1σ (${u1:,.2f})"
-                reason = f"{slope_txt} | SELL (-1σ Cross) | {ladder_txt} | {stop_txt}"
+                reason = f"{slope_txt} | SELL (VWAP Cross) | {ladder_txt} | {stop_txt}"
 
         return {
             "signal": signal,
@@ -502,13 +728,23 @@ class StdDevStrategyService:
         deviation_factor: float = 1.4,
         chunk_size: int = 500,
         rolling: bool = True,
-        min_degree: float = 35.0,
+        min_degree: float = 45.0,
         use_slope: bool = True,
         slope_lookback: int = 50,
-        profit_lock_sigma: float = 0.9,
-        profit_lock_gap_sigma: float = 0.05,
-        stop_loss_sigma: float = 1.25,
+        entry_vwap_window: Optional[int] = None,
+        exit_vwap_window: int = 9,
+        entry_confirm_bars: int = 1,
+        exit_confirm_bars: int = 1,
+        exit_body_multiplier: float = 0.75,
+        profit_lock_sigma: float = 1.25,
+        profit_lock_gap_sigma: float = 0.75,
+        stop_loss_sigma: float = 2.5,
         trail_sigma: float = 1.0,
+        slope_decay_deg: float = 20.0,
+        slope_exit_mid_confirm: bool = True,
+        profit_arm_sigma: float = 1.0,
+        profit_giveback_sigma: float = 0.5,
+        exit_trend_gate: int = 0,
         qty: float = 1.0,
         fee_pct: float = 0.0005,
         chart_tail_n: int = 240,
@@ -518,13 +754,17 @@ class StdDevStrategyService:
             raise ValueError("Need at least 20 candles to run StandardDeviation backtest.")
 
         df_calc = cls.prepare_dataframe(
-            df,
+            to_heikin_ashi(df),
             deviation_factor=deviation_factor,
             chunk_size=chunk_size,
             rolling=rolling,
             min_degree=min_degree,
             use_slope=use_slope,
             slope_lookback=slope_lookback,
+            entry_vwap_window=entry_vwap_window,
+            exit_vwap_window=exit_vwap_window,
+            entry_confirm_bars=entry_confirm_bars,
+            exit_confirm_bars=exit_confirm_bars,
         )
 
         open_pos: Optional[Dict[str, Any]] = None
@@ -547,15 +787,14 @@ class StdDevStrategyService:
                     entry_dev = float(row["deviation"])
                     stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p - stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL -1σ (${float(row['lower']):,.2f})"
                     reason = (
-                        f"StdDev BUY (+1σ Cross): slope={row['slope']} (deg={deg_val:+.1f}°) & "
-                        f"Close (${close_p:,.2f}) > +1σ (${float(row['upper']):,.2f}) | "
-                        f"Trail TP after +2σ (${float(row['uppertwo']):,.2f}) / {stop_txt}"
+                        f"StdDev BUY (VWAP Cross): slope={row['slope']} (deg={deg_val:+.1f}°) | "
+                        f"Close (${close_p:,.2f}) > VWAP (${float(row['vwap']):,.2f}) | {stop_txt}"
                     )
                     open_pos = {
                         "id": trade_seq,
                         "symbol": symbol,
                         "side": "LONG",
-                        "trail_state": {"entry_price": close_p, "entry_dev": float(row["deviation"])},
+                        "trail_state": {"entry_price": close_p, "entry_dev": float(row["deviation"]), "entry_degree": float(row["degree"])},
                         "entry_time": ts.isoformat(),
                         "entry_price": close_p,
                         "quantity": qty,
@@ -580,15 +819,14 @@ class StdDevStrategyService:
                     entry_dev = float(row["deviation"])
                     stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p + stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL +1σ (${float(row['upper']):,.2f})"
                     reason = (
-                        f"StdDev SELL (-1σ Cross): slope={row['slope']} (deg={deg_val:+.1f}°) & "
-                        f"Close (${close_p:,.2f}) < -1σ (${float(row['lower']):,.2f}) | "
-                        f"Trail TP after -2σ (${float(row['lowertwo']):,.2f}) / {stop_txt}"
+                        f"StdDev SELL (VWAP Cross): slope={row['slope']} (deg={deg_val:+.1f}°) | "
+                        f"Close (${close_p:,.2f}) < VWAP (${float(row['vwap']):,.2f}) | {stop_txt}"
                     )
                     open_pos = {
                         "id": trade_seq,
                         "symbol": symbol,
                         "side": "SHORT",
-                        "trail_state": {"entry_price": close_p, "entry_dev": float(row["deviation"])},
+                        "trail_state": {"entry_price": close_p, "entry_dev": float(row["deviation"]), "entry_degree": float(row["degree"])},
                         "entry_time": ts.isoformat(),
                         "entry_price": close_p,
                         "quantity": qty,
@@ -608,14 +846,18 @@ class StdDevStrategyService:
                         "degree": round(deg_val, 1),
                     })
             else:
-                exit_sig, exit_reason = cls._step_trailing_exit(
+                exit_sig, exit_reason = cls._step_reversal_exit(
                     open_pos["side"],
                     row,
+                    df_calc.iloc[i - 1],
                     open_pos["trail_state"],
-                    profit_lock_sigma=profit_lock_sigma,
-                    profit_lock_gap_sigma=profit_lock_gap_sigma,
                     stop_loss_sigma=stop_loss_sigma,
-                    trail_sigma=trail_sigma,
+                    slope_decay_deg=slope_decay_deg,
+                    body_multiplier=exit_body_multiplier,
+                    profit_arm_sigma=profit_arm_sigma,
+                    profit_giveback_sigma=profit_giveback_sigma,
+                    exit_trend_gate=exit_trend_gate,
+                    min_degree=min_degree,
                 )
 
                 if exit_sig is not None:
@@ -661,6 +903,46 @@ class StdDevStrategyService:
                     })
                     # Close flat on exit so next entry respects min_degree and entry_kind
                     open_pos = None
+                    flip_sig = None
+                    flip_reason = ""
+                    if exit_sig == "SELLCLOSE" and not pd.isna(row["buy_signal"]):
+                        flip_sig = "BUY"
+                        flip_reason = f"Short Exit -> LONG (confirmed VWAP entry) | {exit_reason}"
+                    elif exit_sig == "BUYCLOSE" and not pd.isna(row["sell_signal"]):
+                        flip_sig = "SELL"
+                        flip_reason = f"Long Exit -> SHORT (confirmed VWAP entry) | {exit_reason}"
+                    if flip_sig in ("BUY", "SELL"):
+                        trade_seq += 1
+                        new_side = "LONG" if flip_sig == "BUY" else "SHORT"
+                        entry_cost = qty * close_p
+                        flip_note = f"StdDev FLIP {new_side} (VWAP reversal): {flip_reason}"
+                        open_pos = {
+                            "id": trade_seq,
+                            "symbol": symbol,
+                            "side": new_side,
+                            "trail_state": {
+                                "entry_price": close_p,
+                                "entry_dev": float(row["deviation"]),
+                                "entry_degree": float(row["degree"]),
+                            },
+                            "entry_time": ts.isoformat(),
+                            "entry_price": close_p,
+                            "quantity": qty,
+                            "cost": entry_cost,
+                            "entry_fee": entry_cost * fee_pct,
+                            "notes": flip_note,
+                        }
+                        signals.append({
+                            "account_name": "Backtest",
+                            "timestamp": ts.isoformat(),
+                            "symbol": symbol,
+                            "signal": flip_sig,
+                            "price": close_p,
+                            "executed": True,
+                            "message": flip_note,
+                            "slope": str(row["slope"]),
+                            "degree": round(float(row["degree"]), 1),
+                        })
 
         if open_pos is not None:
             trades.append({
@@ -686,6 +968,18 @@ class StdDevStrategyService:
         win_rate = round((wins / len(closed_trades) * 100.0), 1) if closed_trades else 0.0
 
         chart_df = df_calc.tail(chart_tail_n)
+        from trading.services.pivots import find_stddev_pivots
+
+        pivot_rows = find_stddev_pivots(chart_df, left=2, right=2)
+        chart_pivots = [
+            {
+                "time": int(chart_df.index[p["index"]].timestamp()),
+                "timestamp": chart_df.index[p["index"]].isoformat(),
+                "price": round(float(p["price"]), 6),
+                "kind": p["kind"],
+            }
+            for p in pivot_rows
+        ]
         return {
             "summary": {
                 "candles_tested": len(df_calc) - 1,
@@ -733,11 +1027,14 @@ class StdDevStrategyService:
                     "upperthree": [float(v) for v in chart_df["upperthree"]],
                     "lowerthree": [float(v) for v in chart_df["lowerthree"]],
                     "vwap": [float(v) for v in chart_df["vwap"]],
+                    "exit_vwap": [float(v) for v in chart_df["exit_vwap"]],
                     "slope": str(chart_df["slope"].iloc[-1]) if len(chart_df) > 0 else "positive",
                     "degree": round(float(chart_df["degree"].iloc[-1]), 1) if len(chart_df) > 0 else 0.0,
                 },
                 "stddev_diff": [float(c - m) for c, m in zip(chart_df["close"], chart_df["middle"])],
                 "slope_series": [str(v) for v in chart_df["slope"]],
+                "degree_series": [round(float(v), 2) for v in chart_df["degree"]],
+                "pivots": chart_pivots,
                 "trade_markers": [
                     {
                         "id": tr["id"],

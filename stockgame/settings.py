@@ -87,6 +87,9 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'stockgame.wsgi.application'
 
+# Allow the AI coach to receive chart screenshots in the JSON request body.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024
+
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases

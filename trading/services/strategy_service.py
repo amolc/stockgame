@@ -2,6 +2,8 @@ import numpy as np
 import pandas as pd
 from typing import Dict, Any, Optional
 
+from trading.services.heikin_ashi import to_heikin_ashi
+
 
 class StrategyService:
     @staticmethod
@@ -127,7 +129,7 @@ class StrategyService:
         - SELLCLOSE: When SHORT, trailing SL when latest candle is Green and closes above 2nd-last Red candle close.
         """
         df_calc = cls.calculate_emas(
-            df,
+            to_heikin_ashi(df),
             fast_period=fast_period,
             slow_period=slow_period,
             vslow_period=vslow_period,
@@ -282,6 +284,7 @@ class StrategyService:
         chart_tail_n: int = 120,
     ) -> Dict[str, Any]:
         """Run a bar-by-bar backtest of the VSlow Trend + Slow EMA Pullback + Std-Dev Exit strategy."""
+        df = to_heikin_ashi(df)
         df_calc = cls.calculate_emas(
             df,
             fast_period=fast_period,

@@ -100,13 +100,13 @@
                 </div>
                 <h2 class="text-lg font-bold text-white group-hover:text-amber-300 transition-colors">3. StdDev Regression</h2>
                 <p class="text-xs text-gray-400 mt-2 leading-relaxed">
-                    Fits rolling or static 500-bar linear regression channels (±1σ/±2σ/±3σ) with VWAP confirmation, ±20° slope filter, and automatic SL/TP adjustment.
+                    Fits rolling or static 500-bar linear regression channels (±1σ/±2σ/±3σ) with VWAP crossover entries, a ±45° slope filter, slope-flip VWAP exits, and a peak-profit give-back guard.
                 </p>
                 <div class="mt-4 pt-3 border-t border-gray-800/80 text-[11px] font-mono text-gray-300 space-y-1">
-                    <div><span class="text-emerald-400">BUY:</span> Slope ≥ +20° &amp; Green bar &gt; +1σ</div>
-                    <div><span class="text-teal-300">BUYCLOSE:</span> Trail TP after +2σ | SL -1σ</div>
-                    <div><span class="text-rose-400">SELL:</span> Slope ≤ -20° &amp; Red bar &lt; -1σ</div>
-                    <div><span class="text-amber-300">SELLCLOSE:</span> Trail TP after -2σ | SL +1σ</div>
+                    <div><span class="text-emerald-400">BUY:</span> Slope ≥ +45° &amp; Green bar crosses above VWAP</div>
+                    <div><span class="text-teal-300">BUYCLOSE:</span> Strong red bar crosses below VWAP (flip short) | Catastrophe SL -2.5σ</div>
+                    <div><span class="text-rose-400">SELL:</span> Slope ≤ -45° &amp; Red bar crosses below VWAP</div>
+                    <div><span class="text-amber-300">SELLCLOSE:</span> Strong green bar crosses above VWAP (flip long) | Catastrophe SL +2.5σ</div>
                 </div>
             </div>
             <div class="mt-6 flex items-center justify-between text-xs font-semibold text-amber-400">

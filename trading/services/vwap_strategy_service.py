@@ -8,6 +8,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from trading.services.heikin_ashi import to_heikin_ashi
+
 
 class VwapStrategyService:
     """Implements the VWAP Spread & Linear Regression StdDev strategy."""
@@ -121,7 +123,7 @@ class VwapStrategyService:
         """Evaluate the latest fully closed candle (row -2) for VWAP Spread."""
         if len(df) < vwap_window + 10:
             return {"signal": "NONE", "reason": "Insufficient data"}
-        df_calc = cls.prepare_dataframe(df, vwap_window=vwap_window, deviation_factor=deviation_factor)
+        df_calc = cls.prepare_dataframe(to_heikin_ashi(df), vwap_window=vwap_window, deviation_factor=deviation_factor)
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
         vwap_v = float(row["vwap"]) if not pd.isna(row["vwap"]) else close_p
@@ -184,7 +186,7 @@ class VwapStrategyService:
             raise ValueError(f"Need at least {vwap_window + 10} candles to run VWAP backtest.")
 
         df_calc = cls.prepare_dataframe(
-            df,
+            to_heikin_ashi(df),
             vwap_window=vwap_window,
             deviation_factor=deviation_factor,
         )
