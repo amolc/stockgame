@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StockGame - {{ bot.symbol }} Trades vs Backtest</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #05080c; }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden">
+    <div class="h-screen w-screen flex">
+        <iframe src="{{ trades_url }}" title="Executed Trades Replay"
+                class="w-1/2 h-full border-0 border-r border-gray-800"></iframe>
+        <iframe src="{{ backtest_url }}" title="Strategy Backtest"
+                class="w-1/2 h-full border-0"></iframe>
+    </div>
+</body>
+</html>

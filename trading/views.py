@@ -489,54 +489,242 @@ def _bot_strategy_payload(bot):
     return param_rows, param_fields, sim_params, sim_config
 
 
-@_superadmin_required(api=False)
-def bot_trades_chart_view(request, bot_id: int):
-    """Chart of a bot's candles with only the trades actually executed (not a backtest)."""
+def _trades_replay_payload(bot, overrides=None, remove_params=None):
+    """Build a simulator-compatible replay payload from the bot's actual executed trades."""
     import bisect
+    import math
 
-    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    params = dict(bot.strategy_params or {})
+    for key in (remove_params or []):
+        params.pop(key, None)
+    for key, value in (overrides or {}).items():
+        if key not in ("interval", "qty"):
+            params[key] = value
+    strat = (bot.strategy_type or 'ema').lower()
+
+    client = BinanceService.for_bot(bot)
+    raw_df = client.fetch_klines_history(symbol=bot.symbol, interval=bot.interval, limit=3000)
+    if raw_df is None or len(raw_df) < 20:
+        raise ValueError("Not enough candles to build the executed-trades replay.")
+    df = to_heikin_ashi(raw_df)
+
+    # Prepare the same indicator columns the strategy uses for its live chart.
+    if strat == 'stddev':
+        from trading.services.std_dev_strategy_service import StdDevStrategyService
+        df_ind = StdDevStrategyService.prepare_dataframe(
+            df,
+            deviation_factor=float(params.get('deviation_factor', 1.4)),
+            chunk_size=int(params.get('chunk_size', 500)),
+            rolling=bool(params.get('rolling', True)),
+            min_degree=float(params.get('min_degree', 45.0)),
+            use_slope=bool(params.get('use_slope', True)),
+            slope_lookback=int(params.get('slope_lookback', 50)),
+            entry_vwap_window=int(params.get('entry_vwap_window', 21)),
+            exit_vwap_window=int(params.get('exit_vwap_window', 9)),
+            entry_confirm_bars=int(params.get('entry_confirm_bars', 1)),
+            exit_confirm_bars=int(params.get('exit_confirm_bars', 1)),
+            exit_body_multiplier=float(params.get('exit_body_multiplier', 0.75)),
+        )
+    elif strat in ('vwap', 'vwap_both'):
+        from trading.services.vwap_strategy_service import VwapStrategyService
+        df_ind = VwapStrategyService.prepare_dataframe(
+            df,
+            vwap_window=int(params.get('vwap_window', 21)),
+            deviation_factor=float(params.get('deviation_factor', 0.3)),
+        )
+    else:
+        from trading.services.strategy_service import StrategyService
+        df_ind = StrategyService.calculate_emas(
+            df,
+            fast_period=bot.fast_ema_period,
+            slow_period=bot.slow_ema_period,
+            vslow_period=bot.vslow_ema_period,
+        )
+
+    def _arr(col):
+        if col not in df_ind.columns:
+            return None
+        out = []
+        for v in df_ind[col]:
+            try:
+                fv = float(v)
+            except (TypeError, ValueError):
+                out.append(None)
+                continue
+            out.append(fv if math.isfinite(fv) else None)
+        return out
+
+    times = [ts.isoformat() for ts in df_ind.index]
+    times_ms = [int(ts.timestamp()) for ts in df_ind.index]
+    spacing = (times_ms[1] - times_ms[0]) if len(times_ms) > 1 else 300
+
+    def _snap(dt):
+        if dt is None:
+            return None, None
+        u = int(dt.timestamp())
+        i = bisect.bisect_left(times_ms, u)
+        best = None
+        for j in (i - 1, i):
+            if 0 <= j < len(times_ms) and (best is None or abs(times_ms[j] - u) < abs(times_ms[best] - u)):
+                best = j
+        if best is None or abs(times_ms[best] - u) > spacing * 1.5:
+            return None, None
+        return best, times[best]
+
+    last_close = float(df_ind['close'].iloc[-1]) if len(df_ind) else 0.0
+    if bot.order_qty:
+        qty = float(bot.order_qty)
+    elif (bot.symbol or '').upper() == 'BTCUSDT':
+        qty = 1.0
+    else:
+        qty = (float(bot.order_amount_usdt) / last_close) if last_close else 1.0
+
     trades = list(Trade.objects.filter(bot_config=bot).order_by('entry_time'))
+    recent_trades = []
+    markers = []
+    signals = []
+    closed = []
+    open_count = 0
+    for t in trades:
+        entry_idx, entry_iso = _snap(t.entry_time)
+        exit_idx, exit_iso = _snap(t.exit_time)
+        entry_time = entry_iso or (t.entry_time.isoformat() if t.entry_time else None)
+        exit_time = exit_iso or (t.exit_time.isoformat() if t.exit_time else None)
+        pnl = float(t.pnl) if t.pnl is not None else None
+        is_closed = t.exit_time is not None and pnl is not None
+        side = 'SHORT' if t.side == 'SHORT' else 'LONG'
+        trade_row = {
+            'id': t.id,
+            'account_name': bot.account.name if bot.account_id else 'Default',
+            'symbol': bot.symbol,
+            'status': 'CLOSED' if t.exit_time is not None else 'OPEN',
+            'side': side,
+            'entry_price': float(t.entry_price),
+            'exit_price': float(t.exit_price) if t.exit_price is not None else None,
+            'quantity': float(t.quantity) or 1.0,
+            'pnl': pnl,
+            'pnl_pct': float(t.pnl_pct) if t.pnl_pct is not None else None,
+            'is_win': bool(t.is_win) if t.is_win is not None else (pnl is not None and pnl > 0),
+            'entry_time': entry_time,
+            'exit_time': exit_time,
+            'notes': t.notes or '',
+        }
+        recent_trades.append(trade_row)
+        if is_closed:
+            closed.append(trade_row)
+        elif t.exit_time is None:
+            open_count += 1
+        if entry_iso:
+            markers.append({
+                'id': t.id, 'side': side, 'quantity': float(t.quantity) or 1.0,
+                'entry_time': entry_iso, 'entry_price': float(t.entry_price),
+                'exit_time': exit_iso, 'exit_price': float(t.exit_price) if t.exit_price is not None else None,
+            })
+            signals.append({
+                'timestamp': entry_iso, 'signal': 'BUY' if side == 'LONG' else 'SELL',
+                'price': float(t.entry_price), 'executed': True, 'message': t.notes or '',
+            })
+        if exit_iso and t.exit_price is not None:
+            signals.append({
+                'timestamp': exit_iso, 'signal': 'BUYCLOSE' if side == 'LONG' else 'SELLCLOSE',
+                'price': float(t.exit_price), 'executed': True, 'message': t.notes or '',
+            })
 
-    closed = [t for t in trades if t.exit_time is not None]
-    wins = sum(1 for t in closed if (t.pnl or 0) > 0)
+    wins = sum(1 for t in closed if (t['pnl'] or 0) > 0)
     losses = len(closed) - wins
-    net_pnl = sum(float(t.pnl) for t in closed if t.pnl is not None)
-
-    equity = 0.0
-    peak_equity = 0.0
-    max_dd = 0.0
-    gross_win = 0.0
-    gross_loss = 0.0
-    for t in sorted([t for t in closed if t.pnl is not None], key=lambda x: x.exit_time):
-        pnl = float(t.pnl)
-        equity += pnl
+    net_pnl = sum(float(t['pnl'] or 0) for t in closed)
+    equity = peak_equity = max_dd = 0.0
+    for t in sorted(closed, key=lambda x: x.get('exit_time') or ''):
+        equity += float(t['pnl'] or 0)
         peak_equity = max(peak_equity, equity)
         max_dd = max(max_dd, peak_equity - equity)
-        if pnl > 0:
-            gross_win += pnl
-        elif pnl < 0:
-            gross_loss += pnl
+    summary = {
+        'total_trades': len(closed),
+        'open_trades': open_count,
+        'wins': wins,
+        'losses': losses,
+        'win_rate': round(wins / len(closed) * 100, 1) if closed else 0.0,
+        'net_pnl': round(net_pnl, 2),
+        'max_drawdown': round(max_dd, 2),
+        'signals_generated': len(signals),
+        'candles_tested': len(df_ind) - 1,
+    }
 
-    def _fmt_ist(dt):
-        return timezone.localtime(dt).strftime('%m-%d %H:%M') if dt else '-'
-
-    trade_rows = []
-    for t in sorted(trades, key=lambda x: x.entry_time, reverse=True):
-        trade_rows.append({
-            'id': t.id,
-            'side': t.side,
-            'status': t.status,
-            'entry_time': _fmt_ist(t.entry_time),
-            'entry_price': float(t.entry_price),
-            'quantity': float(t.quantity),
-            'exit_time': _fmt_ist(t.exit_time),
-            'exit_price': float(t.exit_price) if t.exit_price is not None else None,
-            'pnl': float(t.pnl) if t.pnl is not None else None,
-            'pnl_pct': float(t.pnl_pct) if t.pnl_pct is not None else None,
-            'is_win': bool(t.is_win),
-            'notes': t.notes or '',
+    chart = {
+        'symbol': bot.symbol,
+        'interval': bot.interval,
+        'strategy': strat,
+        'timestamps': times,
+        'open': _arr('open'),
+        'high': _arr('high'),
+        'low': _arr('low'),
+        'close': _arr('close'),
+        'trade_markers': markers,
+    }
+    if strat == 'stddev':
+        chart.update({
+            'fast_ema': _arr('middle'),
+            'slow_ema': _arr('upper'),
+            'vslow_ema': _arr('lower'),
+            'degree_series': _arr('degree'),
+            'slope_series': [str(v) for v in df_ind['slope']],
+            'stddev_bands': {
+                'middle': _arr('middle'), 'upper': _arr('upper'), 'lower': _arr('lower'),
+                'uppertwo': _arr('uppertwo'), 'lowertwo': _arr('lowertwo'),
+                'upperthree': _arr('upperthree'), 'lowerthree': _arr('lowerthree'),
+                'vwap': _arr('vwap'), 'exit_vwap': _arr('exit_vwap'),
+                'slope': str(df_ind['slope'].iloc[-1]),
+                'degree': round(float(df_ind['degree'].iloc[-1]), 1),
+            },
+        })
+        try:
+            from trading.services.pivots import find_stddev_pivots
+            chart['pivots'] = [
+                {'timestamp': df_ind.index[p['index']].isoformat(), 'price': round(float(p['price']), 6), 'kind': p['kind']}
+                for p in find_stddev_pivots(df_ind, left=2, right=2)
+            ]
+        except Exception:
+            chart['pivots'] = []
+    elif strat in ('vwap', 'vwap_both'):
+        chart.update({
+            'fast_ema': _arr('middle'), 'slow_ema': _arr('upper'), 'vslow_ema': _arr('lower'),
+            'fast_std': {'u05': _arr('upper'), 'l05': _arr('lower'), 'u10': _arr('uppertwo'), 'l10': _arr('lowertwo')},
+        })
+    else:
+        fast_col = f"EMA_{bot.fast_ema_period}"
+        slow_col = f"EMA_{bot.slow_ema_period}"
+        chart.update({
+            'fast_ema': _arr(fast_col), 'slow_ema': _arr(slow_col), 'vslow_ema': _arr('EMA_VSLOW'),
+            'fast_std': {
+                'u05': _arr('EMA_STD_05_UP'), 'l05': _arr('EMA_STD_05_DN'),
+                'u10': _arr('EMA_STD_10_UP'), 'l10': _arr('EMA_STD_10_DN'),
+            },
         })
 
+    return {
+        'ok': True,
+        'chart': chart,
+        'summary': summary,
+        'recent_trades': list(reversed(recent_trades)),
+        'recent_signals': list(reversed(signals)),
+        'sim_meta': {
+            'source': 'trades',
+            'symbol': bot.symbol,
+            'interval': bot.interval,
+            'strategy': strat,
+            'qty': qty,
+            'fee_pct': float(bot.fee_pct) * 100.0,
+            'candles': len(df_ind),
+            'last_price': last_close,
+        },
+    }
+
+
+@_superadmin_required(api=False)
+def bot_trades_chart_view(request, bot_id: int):
+    """Executed-trades replay page, styled like the strategy simulator."""
+    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    param_rows, param_fields, sim_params, sim_config = _bot_strategy_payload(bot)
     payload = {
         'bot': {
             'id': bot.id,
@@ -553,219 +741,56 @@ def bot_trades_chart_view(request, bot_id: int):
             ),
             'account_id': bot.account_id,
         },
-        'candles': [],
-        'lines': [],
-        'params_label': '',
-        'markers': [],
-        'trades': trade_rows,
-        'generated_at': timezone.localtime().strftime('%m-%d %H:%M:%S'),
-        'stats': {
-            'total': len(trades),
-            'closed': len(closed),
-            'open': len(trades) - len(closed),
-            'wins': wins,
-            'losses': losses,
-            'win_rate': round(wins / len(closed) * 100, 1) if closed else 0,
-            'net_pnl': round(net_pnl, 2),
-            'max_drawdown': round(max_dd, 2),
-            'avg_win': round(gross_win / wins, 2) if wins else 0.0,
-            'avg_loss': round(gross_loss / losses, 2) if losses else 0.0,
-            'gross_win': round(gross_win, 2),
-            'gross_loss': round(gross_loss, 2),
-            'profit_factor': round(gross_win / abs(gross_loss), 2) if gross_loss else None,
-        },
-        'window': None,
-        'error': None,
+        'param_rows': param_rows,
+        'param_fields': param_fields,
+        'strategy_params': sim_params,
+        'sim_config': sim_config,
+        'source': 'trades',
     }
+    back_url = reverse('trading:account_detail', args=[bot.account_id]) if bot.account_id else reverse('trading:dashboard')
+    return render(request, 'trading/bot_simulate.html', {
+        'bot': bot,
+        'payload': payload,
+        'chart_url': back_url,
+        'back_url': back_url,
+        'back_label': 'Back to Portfolio',
+        'sim_source': 'trades',
+        'page_title': 'Executed Trades Replay',
+    })
 
-    param_rows, param_fields, sim_params, sim_config = _bot_strategy_payload(bot)
-    payload['param_rows'] = param_rows
-    payload['strategy_params'] = sim_params
-    payload['sim_config'] = sim_config
 
-
-    strat = (bot.strategy_type or 'ema').lower()
-    params = bot.strategy_params or {}
-
+@_superadmin_required(api=True)
+@require_POST
+def api_bot_trades_replay_view(request, bot_id: int):
+    """Return a simulator-compatible chart built from the bot's actual executed trades."""
+    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
     try:
-        client = BinanceService.for_bot(bot)
-        df = client.fetch_klines_history(symbol=bot.symbol, interval=bot.interval, limit=3000)
-        if client.is_demo:
-            payload['bot']['feed'] = 'Demo'
-        elif client.testnet:
-            payload['bot']['feed'] = 'Testnet'
+        body = json.loads(request.body.decode('utf-8')) if request.body else {}
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'ok': False, 'error': 'Invalid JSON payload.'}, status=400)
+    if not isinstance(body, dict):
+        body = {}
+    overrides = body.get('params') if isinstance(body.get('params'), dict) else {}
+    remove_params = body.get('remove_params')
+    if not isinstance(remove_params, list):
+        remove_params = []
+    remove_params = [str(k) for k in remove_params if isinstance(k, str)]
+    try:
+        data = _trades_replay_payload(bot, overrides, remove_params)
     except Exception as exc:
-        payload['error'] = str(exc)
-        return render(request, 'trading/bot_trades_chart.html', {'bot': bot, 'payload': payload, 'trade_rows': trade_rows})
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    return JsonResponse(data)
 
-    df = to_heikin_ashi(df)
-    times = [int(ts.timestamp()) for ts in df.index]
-    payload['candles'] = [
-        {'time': t, 'open': float(o), 'high': float(h), 'low': float(l), 'close': float(c)}
-        for t, o, h, l, c in zip(times, df['open'], df['high'], df['low'], df['close'])
-    ]
-    if len(df):
-        last_close = float(df['close'].iloc[-1])
-        payload['sim_config']['last_price'] = last_close
-        if not bot.order_qty and last_close > 0:
-            payload['sim_config']['qty'] = float(bot.order_amount_usdt) / last_close
 
-    def _series_points(series_vals):
-        import math
-        pts = []
-        for t, v in zip(times, series_vals):
-            if v is not None:
-                fv = float(v)
-                if math.isfinite(fv):
-                    pts.append({'time': t, 'value': fv})
-        return pts
-
-    if len(df) >= 20:
-        if strat == 'stddev':
-            from trading.services.std_dev_strategy_service import StdDevStrategyService
-            dev_f = float(params.get('deviation_factor', 1.4))
-            chunk_sz = int(params.get('chunk_size', 500))
-            rolling = bool(params.get('rolling', True))
-            min_deg = float(params.get('min_degree', 45.0))
-            use_slope = bool(params.get('use_slope', True))
-            slope_lb = int(params.get('slope_lookback', 50))
-            lock_s = float(params.get('profit_lock_sigma', 1.25))
-            sl_s = float(params.get('stop_loss_sigma', 2.5))
-            trail_s = float(params.get('trail_sigma', 1.0))
-            decay_d = float(params.get('slope_decay_deg', 20.0))
-            entry_vwap_w = int(params.get('entry_vwap_window', 21))
-            exit_vwap_w = int(params.get('exit_vwap_window', 9))
-            entry_confirm = int(params.get('entry_confirm_bars', 1))
-            exit_confirm = int(params.get('exit_confirm_bars', 1))
-            exit_body_x = float(params.get('exit_body_multiplier', 0.75))
-            df_ind = StdDevStrategyService.prepare_dataframe(
-                df,
-                deviation_factor=dev_f,
-                chunk_size=chunk_sz,
-                rolling=rolling,
-                min_degree=min_deg,
-                use_slope=use_slope,
-                slope_lookback=slope_lb,
-                entry_vwap_window=entry_vwap_w,
-                exit_vwap_window=exit_vwap_w,
-                entry_confirm_bars=entry_confirm,
-                exit_confirm_bars=exit_confirm,
-                exit_body_multiplier=exit_body_x,
-            )
-            from trading.services.pivots import find_stddev_pivots
-            payload['pivots'] = [
-                {
-                    'time': int(df_ind.index[p['index']].timestamp()),
-                    'price': round(float(p['price']), 6),
-                    'kind': p['kind'],
-                }
-                for p in find_stddev_pivots(df_ind, left=2, right=2)
-            ]
-            payload['params_label'] = (
-                f"dev={dev_f}σ · chunk={chunk_sz} · {'rolling' if rolling else 'static'} · "
-                f"deg≥{min_deg}° ({'slope on' if use_slope else 'slope off'} · {slope_lb} bars) · "
-                f"profit-trail={lock_s}σ · SL={sl_s}σ · trend-trail={trail_s}σ · slope-exit={decay_d:.0f}°"
-            )
-            line_specs = [
-                ('Reg Middle', 'middle', '#38bdf8', 2, 0),
-                (f'Entry VWAP ({entry_vwap_w})', 'vwap', '#facc15', 2, 0),
-                (f'Exit VWAP ({exit_vwap_w})', 'exit_vwap', '#a855f7', 1, 2),
-                ('+1σ', 'upper', '#f59e0b', 1, 0),
-                ('-1σ', 'lower', '#ec4899', 1, 0),
-                ('+2σ', 'uppertwo', '#10b981', 1, 3),
-                ('-2σ', 'lowertwo', '#f43f5e', 1, 3),
-                ('+3σ', 'upperthree', '#059669', 1, 2),
-                ('-3σ', 'lowerthree', '#be123c', 1, 2),
-            ]
-        elif strat in ('vwap', 'vwap_both'):
-            from trading.services.vwap_strategy_service import VwapStrategyService
-            vwap_w = int(params.get('vwap_window', 21))
-            dev_f = float(params.get('deviation_factor', 0.3))
-            df_ind = VwapStrategyService.prepare_dataframe(df, vwap_window=vwap_w, deviation_factor=dev_f)
-            payload['params_label'] = f"VWAP({vwap_w}) · dev={dev_f}σ · TP={params.get('tp_pct', 1.0)}% · SL={params.get('sl_pct', 0.3)}%"
-            line_specs = [
-                (f'VWAP ({vwap_w})', 'vwap', '#38bdf8', 2, 0),
-                ('Reg Upper', 'upper', '#f59e0b', 1, 0),
-                ('Reg Middle', 'middle', '#94a3b8', 1, 0),
-                ('Reg Lower', 'lower', '#ec4899', 1, 0),
-            ]
-        else:
-            from trading.services.strategy_service import StrategyService
-            fast_p = bot.fast_ema_period
-            slow_p = bot.slow_ema_period
-            vslow_p = bot.vslow_ema_period
-            df_ind = StrategyService.calculate_emas(df, fast_period=fast_p, slow_period=slow_p, vslow_period=vslow_p)
-            payload['params_label'] = f"EMA {fast_p}/{slow_p}/{vslow_p}"
-            line_specs = [
-                (f'EMA {fast_p}', f'EMA_{fast_p}', '#38bdf8', 2, 0),
-                (f'EMA {slow_p}', f'EMA_{slow_p}', '#f59e0b', 2, 0),
-                (f'VSlow {vslow_p}', 'EMA_VSLOW', '#ec4899', 1, 0),
-                ('+0.5σ', 'EMA_STD_05_UP', '#10b981', 1, 3),
-                ('-0.5σ', 'EMA_STD_05_DN', '#f43f5e', 1, 3),
-                ('+1.0σ', 'EMA_STD_10_UP', '#059669', 1, 2),
-                ('-1.0σ', 'EMA_STD_10_DN', '#be123c', 1, 2),
-            ]
-
-        for title, col, color, width, style in line_specs:
-            if col in df_ind.columns:
-                payload['lines'].append({
-                    'title': title,
-                    'color': color,
-                    'lineWidth': width,
-                    'lineStyle': style,
-                    'data': _series_points(df_ind[col]),
-                })
-    if times:
-        spacing = (times[1] - times[0]) if len(times) > 1 else 300
-
-        def _snap(dt):
-            u = int(dt.timestamp())
-            i = bisect.bisect_left(times, u)
-            best = None
-            for j in (i - 1, i):
-                if 0 <= j < len(times) and (best is None or abs(times[j] - u) < abs(times[best] - u)):
-                    best = j
-            if best is None or abs(times[best] - u) > spacing * 1.5:
-                return None
-            return times[best]
-
-        markers = []
-        for t in trades:
-            is_short = t.side == 'SHORT'
-            entry_t = _snap(t.entry_time) if t.entry_time else None
-            if entry_t is not None:
-                markers.append({
-                    'time': entry_t,
-                    'position': 'aboveBar' if is_short else 'belowBar',
-                    'color': '#f43f5e' if is_short else '#10b981',
-                    'shape': 'arrowDown' if is_short else 'arrowUp',
-                    'text': f"{'SELL' if is_short else 'BUY'} #{t.id}",
-                    'trade_id': t.id,
-                    'kind': 'entry',
-                    'price': float(t.entry_price),
-                })
-            if t.exit_time is not None and t.exit_price is not None:
-                exit_t = _snap(t.exit_time)
-                if exit_t is not None:
-                    pnl = float(t.pnl) if t.pnl is not None else None
-                    pnl_txt = ''
-                    if pnl is not None:
-                        pnl_txt = f" {'+' if pnl >= 0 else '-'}${abs(pnl):,.2f}"
-                    markers.append({
-                        'time': exit_t,
-                        'position': 'belowBar' if is_short else 'aboveBar',
-                        'color': '#f59e0b',
-                        'shape': 'arrowUp' if is_short else 'arrowDown',
-                        'text': f"{'SELLCLOSE' if is_short else 'BUYCLOSE'} #{t.id}{pnl_txt}",
-                        'trade_id': t.id,
-                        'kind': 'exit',
-                        'price': float(t.exit_price),
-                    })
-        markers.sort(key=lambda m: m['time'])
-        payload['markers'] = markers
-        payload['window'] = {'from': times[0], 'to': times[-1]}
-
-    return render(request, 'trading/bot_trades_chart.html', {'bot': bot, 'payload': payload, 'trade_rows': trade_rows})
+@_superadmin_required(api=False)
+def bot_compare_view(request, bot_id: int):
+    """Side-by-side executed-trades replay and strategy backtest for one bot."""
+    bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    return render(request, 'trading/bot_compare.html', {
+        'bot': bot,
+        'trades_url': reverse('trading:bot_trades_chart', args=[bot.id]),
+        'backtest_url': reverse('trading:bot_simulate', args=[bot.id]),
+    })
 
 
 @_superadmin_required(api=False)
@@ -912,6 +937,8 @@ def api_status_view(request):
             'symbol': bot.symbol,
             'interval': bot.interval,
             'lookback': bot.lookback,
+            'strategy_type': bot.strategy_type,
+            'strategy_params': dict(bot.strategy_params or {}),
             'fast_ema': bot.fast_ema_period,
             'slow_ema': bot.slow_ema_period,
             'vslow_ema': bot.vslow_ema_period,
@@ -1547,13 +1574,20 @@ def api_bot_simulate_ai_view(request, bot_id: int):
     user_note = str(body.get('user_note') or '').strip()[:2000]
     image_urls = [body.get('chart_image'), body.get('pnl_image'), body.get('user_image')]
 
-    sim_body = json.dumps({'params': overrides, 'remove_params': remove_params})
-    sim_req = RequestFactory().post('/', data=sim_body, content_type='application/json')
-    sim_resp = api_bot_simulate_view.__wrapped__(sim_req, bot_id=bot.id)
-    try:
-        sim_data = json.loads(sim_resp.content)
-    except ValueError:
-        return JsonResponse({'ok': False, 'error': 'Simulation did not return JSON.', 'log': ''}, status=500)
+    source = str(body.get('source') or 'backtest').lower()
+    if source == 'trades':
+        try:
+            sim_data = _trades_replay_payload(bot, overrides, remove_params)
+        except Exception as exc:
+            return JsonResponse({'ok': False, 'error': str(exc), 'log': ''}, status=400)
+    else:
+        sim_body = json.dumps({'params': overrides, 'remove_params': remove_params})
+        sim_req = RequestFactory().post('/', data=sim_body, content_type='application/json')
+        sim_resp = api_bot_simulate_view.__wrapped__(sim_req, bot_id=bot.id)
+        try:
+            sim_data = json.loads(sim_resp.content)
+        except ValueError:
+            return JsonResponse({'ok': False, 'error': 'Simulation did not return JSON.', 'log': ''}, status=500)
     if not sim_data.get('ok'):
         return JsonResponse(
             {'ok': False, 'error': sim_data.get('error') or 'Simulation failed.', 'log': ''},

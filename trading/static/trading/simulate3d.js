@@ -7,6 +7,7 @@ const simConfig = payload.sim_config || null;
 const paramRows = payload.param_rows || [];
 const paramFields = payload.param_fields || [];
 const simPage = document.body.dataset.simPage === '1';
+const simSource = document.body.dataset.simSource === 'trades' ? 'trades' : 'backtest';
 const returnUrl = document.body.dataset.returnUrl || payload.chart_url || '';
 
 const $ = (id) => document.getElementById(id);
@@ -50,6 +51,46 @@ let aiOriginalBefore = null;
 let aiRemovals = [];
 let aiUserImage = '';
 let aiUserImageName = '';
+
+const METRIC_GUIDE = {
+  mdd_calmar: {
+    title: 'Max Drawdown · Calmar',
+    definition: 'Max drawdown is the largest peak-to-trough decline in equity. Calmar here is net PnL divided by max drawdown for the sample (period Calmar; CAGR/MDD when annualised).',
+    values: 'Max DD: <10% very good, 10–25% normal for crypto trend, 30–50% high pain, >50% survival risk.\nCalmar: <0.5 weak, 0.5–1 acceptable, 1–2 good, 2–3 strong, >3 exceptional/rare.',
+    caution: 'Short samples can hide the real drawdown. Compare drawdown duration as well as depth, and size positions so the worst case is survivable.',
+  },
+  sortino_sharpe: {
+    title: 'Sortino · Sharpe',
+    definition: 'Sharpe = mean return / total volatility. Sortino = mean return / downside deviation, so only losing volatility is penalised. Values shown here use per-trade returns, not annualised figures.',
+    values: 'Sharpe: <0.5 weak, 0.5–1 okay, 1–2 good, >2 excellent.\nSortino: <1 weak, 1–2 okay/good, 2–3 strong, >3 excellent. Sortino is usually 1.2–1.5× Sharpe for trend systems.',
+    caution: 'These ratios are noisy with fewer than 30 trades. Annualised Sharpe/Sortino from 5m data can look artificially high; compare like-for-like and after costs.',
+  },
+  expectancy: {
+    title: 'Expectancy · Payoff · Win rate',
+    definition: 'Expectancy = (win rate × average win) − (loss rate × average loss): expected profit per trade. Payoff = average win / average loss. Win rate is only meaningful together with payoff.',
+    values: 'Win rate: 35–55% typical for trend following, 40–60% for mean reversion; >65% often means small targets or overfitting.\nPayoff: 1.5–3.0 typical for trend; <1 needs a high win rate.\nExpectancy: positive after fees; 0.1–0.5R is good, >0.5R strong.',
+    caution: 'A high win rate with poor payoff can still lose money. Always evaluate expectancy after spread, fees and slippage.',
+  },
+  pf_recovery: {
+    title: 'Profit Factor · Recovery',
+    definition: 'Profit factor = gross profit / gross loss. Recovery factor = net profit / max drawdown, i.e. how much profit the strategy made per unit of worst pain.',
+    values: 'Profit factor: <1 losing, 1–1.3 marginal, 1.3–1.7 good, 1.7–2.5 strong, >2.5 excellent (but check sample size).\nRecovery: <0.5 poor, 0.5–1 okay, 1–2 good, 2–3 strong, >3 excellent.',
+    caution: 'Both are sample-sensitive and can be inflated by one huge winner. Combine with trade count, drawdown and out-of-sample results.',
+  },
+  turnover: {
+    title: 'Trades · Fees · Exposure',
+    definition: 'Trade count is the sample size. Fees are estimated commission/slippage on entry + exit notional. Exposure is the share of the sample where a position was open.',
+    values: 'Trades: <20 noisy, 30–100 reasonable, 100+ stronger statistical confidence.\nFees: ideally <10–20% of gross profit; >30% is a red flag.\nExposure: 10–50% is typical; high exposure means more market risk and correlation.',
+    caution: 'An edge that disappears after costs is not an edge. More trades also mean more fee drag, especially on 5m crypto.',
+  },
+  oos: {
+    title: 'OOS · Parameter Stability',
+    definition: 'Out-of-sample (OOS) performance is measured on data not used for optimisation. Parameter stability means nearby parameter values still produce similar results rather than collapsing.',
+    values: 'OOS degradation: <20–30% acceptable, >50% suggests overfitting. Walk-forward: >60–70% of windows profitable is healthy. Parameter sensitivity: ±10–20% changes should not destroy the edge.',
+    caution: 'This dashboard does not compute OOS or walk-forward yet. Use AI Coach validation and a separate walk-forward run before trusting a parameter set.',
+  },
+};
+
 
 let renderer = null;
 let scene = null;
@@ -106,6 +147,9 @@ let state = {
   tradeAt: [],
   pnlActual: null,
   pnlPeak: null,
+  exitPnl: null,
+  exitPnlNet: 0,
+  tradeNotes: new Map(),
 };
 
 function setText(id, value) {
@@ -182,6 +226,9 @@ function disposeScene() {
   state.tradeAt = [];
   state.pnlActual = null;
   state.pnlPeak = null;
+  state.exitPnl = null;
+  state.exitPnlNet = 0;
+  state.tradeNotes = new Map();
   setPlaying(false);
 }
 
@@ -275,7 +322,8 @@ function fmtTime(iso) {
 async function callBacktest() {
   const botId = payload.bot?.id;
   if (!botId) throw new Error('Bot id is missing from the page payload.');
-  const res = await fetch(`/api/bot/${botId}/simulate/`, {
+  const endpoint = simSource === 'trades' ? 'trades-replay' : 'simulate';
+  const res = await fetch(`/api/bot/${botId}/${endpoint}/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getToken() },
     body: JSON.stringify({ params: collectParams(), remove_params: aiRemovals }),
@@ -522,6 +570,8 @@ function buildScene(data) {
   eventByIndex = new Map();
 
   const trades = data.recent_trades || [];
+  state.tradeNotes = new Map(trades.map((t) => [String(t.id), t]));
+  renderTradesTable(trades);
   const tradeById = new Map(trades.map((t) => [t.id, t]));
   const signals = data.recent_signals || [];
   const entrySignals = new Map();
@@ -680,10 +730,15 @@ function buildScene(data) {
   }
   state.pnlActual = pnlActual;
   state.pnlPeak = pnlPeak;
+  state.exitPnl = realizedAt;
+  state.exitPnlNet = 0;
+  for (let k = 0; k < n; k++) state.exitPnlNet += realizedAt[k];
   } catch (err) {
     state.tradeAt = [];
     state.pnlActual = null;
     state.pnlPeak = null;
+    state.exitPnl = null;
+    state.exitPnlNet = 0;
   }
 
   pivotGroup = new THREE.Group();
@@ -739,6 +794,7 @@ function buildScene(data) {
     if (state.windowSize === 'all') fitAll(); else applyWindow(Math.floor(state.index));
     scheduleAxes();
     try { drawPnlChart(Math.floor(state.index)); } catch (_) {}
+    try { drawExitPnlChart(Math.floor(state.index)); } catch (_) {}
   });
   resizeObserver.observe(container);
 
@@ -760,7 +816,8 @@ function buildScene(data) {
   const summary = data.summary || {};
   setText('sim-title', `${chart.symbol || simConfig.symbol} · ${chart.interval || simConfig.interval}`);
   setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · Heikin-Ashi · ${n} candles · windowed replay · press Play to pause`);
-  setText('sim-summary', `Trades ${summary.total_trades ?? 0} · Win ${summary.win_rate ?? 0}% · Net ${summary.net_pnl >= 0 ? '+' : ''}$${Number(summary.net_pnl ?? 0).toFixed(2)}`);
+  setText('sim-summary', `Trades ${summary.total_trades ?? 0} · W/L ${summary.wins ?? 0}/${summary.losses ?? 0} · Win ${summary.win_rate ?? 0}% · Net ${summary.net_pnl >= 0 ? '+' : ''}$${Number(summary.net_pnl ?? 0).toFixed(2)}`);
+  renderStats(data);
   if (scrub) scrub.max = String(Math.max(0, n - 1));
 }
 
@@ -800,6 +857,206 @@ function clearTradeLog() {
   setText('sim-trade-count', '0');
   const host = $('sim-trade-log');
   if (host) host.innerHTML = '<div class="text-gray-300">Trades will appear here as the playhead reaches entries and exits.</div>';
+}
+
+function renderTradesTable(trades) {
+  const body = $('sim-trades-body');
+  if (!body) return;
+  const rows = (trades || []).slice().sort((a, b) => String(b.entry_time || '').localeCompare(String(a.entry_time || '')));
+  let wins = 0;
+  let losses = 0;
+  for (const t of rows) {
+    if (t.status === 'CLOSED' && t.pnl !== null && t.pnl !== undefined && Number.isFinite(Number(t.pnl))) {
+      if (Number(t.pnl) > 0) wins += 1;
+      else losses += 1;
+    }
+  }
+  const total = wins + losses;
+  const ratio = losses > 0 ? (wins / losses).toFixed(2) : (wins > 0 ? '∞' : '0.00');
+  setText('sim-trades-count', String(rows.length));
+  setText('sim-trades-wl', `${wins}W / ${losses}L · ${ratio}`);
+  setText('sim-trades-winrate', `${total > 0 ? (wins / total * 100).toFixed(1) : '0.0'}%`);
+  body.innerHTML = rows.length ? rows.map((t) => {
+    const pnl = t.pnl;
+    const hasPnl = pnl !== null && pnl !== undefined && Number.isFinite(Number(pnl));
+    const pnlCls = hasPnl && Number(pnl) >= 0 ? 'text-emerald-400' : 'text-rose-400';
+    const status = t.status || (t.exit_time ? 'CLOSED' : 'OPEN');
+    const statusCls = status === 'OPEN' ? 'text-blue-300' : (hasPnl && Number(pnl) > 0 ? 'text-emerald-300' : 'text-rose-300');
+    const sideCls = String(t.side || '').toUpperCase() === 'SHORT' ? 'text-rose-300' : 'text-emerald-300';
+    const notes = String(t.notes || '');
+    return `<tr class="hover:bg-gray-800/40">
+      <td class="py-1 px-2 text-gray-500 whitespace-nowrap">#${escapeHtml(t.id ?? '')}</td>
+      <td class="py-1 px-2 ${sideCls} whitespace-nowrap">${escapeHtml(t.side || '')}</td>
+      <td class="py-1 px-2 ${statusCls} whitespace-nowrap">${escapeHtml(status)}</td>
+      <td class="py-1 px-2 text-gray-300 whitespace-nowrap">${escapeHtml(fmtTime(t.entry_time))}</td>
+      <td class="py-1 px-2 text-right text-white whitespace-nowrap">${escapeHtml(fmtPrice(t.entry_price))}</td>
+      <td class="py-1 px-2 text-right text-gray-400 whitespace-nowrap">${escapeHtml(Number(t.quantity || 0).toFixed(5))}</td>
+      <td class="py-1 px-2 text-gray-400 whitespace-nowrap">${escapeHtml(t.exit_time ? fmtTime(t.exit_time) : '--')}</td>
+      <td class="py-1 px-2 text-right text-gray-300 whitespace-nowrap">${escapeHtml(t.exit_price !== null && t.exit_price !== undefined ? fmtPrice(t.exit_price) : '--')}</td>
+      <td class="py-1 px-2 text-right ${pnlCls} whitespace-nowrap">${hasPnl ? `${Number(pnl) >= 0 ? '+' : '-'}$${Math.abs(Number(pnl)).toFixed(2)}` : '--'}</td>
+      <td class="py-1 px-2 text-center">
+        <button type="button" data-trade-note="${escapeHtml(t.id ?? '')}" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-gray-700 ${notes ? '' : 'opacity-40'}" title="${escapeHtml(notes || 'No notes recorded')}">
+          <i class="fa-solid fa-note-sticky"></i>
+        </button>
+      </td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="10" class="py-4 text-center text-gray-500">No trades recorded.</td></tr>';
+}
+
+function renderStats(data) {
+  const grid = $('sim-stats-grid');
+  const detail = $('sim-stats-detail');
+  if (!grid) return;
+  const summary = data.summary || {};
+  const trades = data.recent_trades || [];
+  const closed = trades.filter((t) => t.status === 'CLOSED' && t.pnl !== null && t.pnl !== undefined && Number.isFinite(Number(t.pnl)));
+  const pnls = closed.map((t) => Number(t.pnl));
+  const wins = pnls.filter((p) => p > 0);
+  const losses = pnls.filter((p) => p <= 0);
+  const grossWin = wins.reduce((a, b) => a + b, 0);
+  const grossLoss = Math.abs(losses.reduce((a, b) => a + b, 0));
+  const n = closed.length;
+  const net = Number(summary.net_pnl ?? pnls.reduce((a, b) => a + b, 0));
+  const mdd = Math.abs(Number(summary.max_drawdown ?? 0));
+  const winRate = n ? wins.length / n : 0;
+  const avgWin = wins.length ? grossWin / wins.length : 0;
+  const avgLoss = losses.length ? grossLoss / losses.length : 0;
+  const payoff = avgLoss > 0 ? avgWin / avgLoss : (avgWin > 0 ? Infinity : 0);
+  const expectancy = winRate * avgWin - (1 - winRate) * avgLoss;
+  const profitFactor = grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0);
+  const recovery = mdd > 0 ? net / mdd : (net > 0 ? Infinity : 0);
+  const calmar = recovery;
+  const returns = closed.map((t) => {
+    if (t.pnl_pct !== null && t.pnl_pct !== undefined && Number.isFinite(Number(t.pnl_pct))) return Number(t.pnl_pct) / 100;
+    const ep = Number(t.entry_price || 0);
+    const q = Number(t.quantity || 0);
+    return ep > 0 && q > 0 ? Number(t.pnl || 0) / (ep * q) : 0;
+  });
+  const mean = returns.length ? returns.reduce((a, b) => a + b, 0) / returns.length : 0;
+  const variance = returns.length > 1 ? returns.reduce((a, b) => a + (b - mean) ** 2, 0) / (returns.length - 1) : 0;
+  const std = Math.sqrt(variance);
+  const downsideVar = returns.length ? returns.reduce((a, b) => a + Math.min(0, b) ** 2, 0) / returns.length : 0;
+  const downsideStd = Math.sqrt(downsideVar);
+  const sharpe = std > 0 ? mean / std : 0;
+  const sortino = downsideStd > 0 ? mean / downsideStd : (mean > 0 ? Infinity : 0);
+  const feePct = Number(data?.sim_meta?.fee_pct ?? simConfig?.fee_pct ?? 0);
+  let fees = 0;
+  for (const t of closed) {
+    const ep = Number(t.entry_price || 0);
+    const xp = Number(t.exit_price || 0);
+    const q = Number(t.quantity || 0);
+    fees += (ep * q + xp * q) * feePct / 100;
+  }
+  const times = state.times || [];
+  const t0 = times.length ? new Date(times[0]).getTime() : 0;
+  const t1 = times.length ? new Date(times[times.length - 1]).getTime() : 0;
+  const span = Math.max(1, t1 - t0);
+  let exposureMs = 0;
+  let heldMs = 0;
+  let holdCount = 0;
+  for (const t of trades) {
+    const en = t.entry_time ? new Date(t.entry_time).getTime() : NaN;
+    if (!Number.isFinite(en)) continue;
+    const exRaw = t.exit_time ? new Date(t.exit_time).getTime() : t1;
+    const ex = Number.isFinite(exRaw) ? exRaw : t1;
+    const a = Math.max(en, t0);
+    const b = Math.min(ex, t1);
+    if (b > a) exposureMs += b - a;
+    heldMs += Math.max(0, ex - en);
+    holdCount += 1;
+  }
+  const exposure = Math.max(0, Math.min(100, exposureMs / span * 100));
+  const avgHold = holdCount ? heldMs / holdCount : 0;
+
+  const money = (v) => (Number(v) < 0 ? '-' : '') + '$' + Math.abs(Number(v || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ratio = (v) => (Number.isFinite(v) ? Number(v).toFixed(2) : (v > 0 ? '∞' : '—'));
+  const pct = (v) => `${(Number(v || 0) * 100).toFixed(1)}%`;
+  const dur = (ms) => (ms >= 3600000 ? `${(ms / 3600000).toFixed(1)}h` : `${Math.round(ms / 60000)}m`);
+
+  const tiles = [
+    { key: 'mdd_calmar', label: 'Max DD · Calmar', value: `${money(-mdd)} · ${ratio(calmar)}` },
+    { key: 'sortino_sharpe', label: 'Sortino · Sharpe', value: `${ratio(sortino)} · ${ratio(sharpe)}` },
+    { key: 'expectancy', label: 'Exp · Payoff · Win', value: `${money(expectancy)} · ${ratio(payoff)} · ${pct(winRate)}` },
+    { key: 'pf_recovery', label: 'PF · Recovery', value: `${ratio(profitFactor)} · ${ratio(recovery)}` },
+    { key: 'turnover', label: 'Trades · Fees · Exp', value: `${n} · ${money(fees)} · ${exposure.toFixed(0)}%` },
+    { key: 'oos', label: 'OOS · Stability', value: 'Not tracked' },
+  ];
+  grid.innerHTML = tiles.map((tile) => `
+    <div class="relative rounded-lg border border-gray-800 bg-[#0d1117] px-1.5 py-1">
+      <button type="button" data-metric="${escapeHtml(tile.key)}" class="absolute top-0.5 right-0.5 text-gray-600 hover:text-cyan-300" title="Explain this metric">
+        <i class="fa-solid fa-circle-info text-[8px]"></i>
+      </button>
+      <div class="pr-3 text-[8px] uppercase tracking-wide text-gray-500 truncate" title="${escapeHtml(tile.label)}">${escapeHtml(tile.label)}</div>
+      <div class="pr-3 text-[10px] font-mono text-gray-100 truncate" title="${escapeHtml(tile.value)}">${escapeHtml(tile.value)}</div>
+    </div>`).join('');
+
+  if (detail) {
+    const rows = [
+      ['Net PnL', money(net)],
+      ['Max drawdown', money(-mdd)],
+      ['Calmar* / Recovery', `${ratio(calmar)} / ${ratio(recovery)}`],
+      ['Sharpe (per trade)', ratio(sharpe)],
+      ['Sortino (per trade)', ratio(sortino)],
+      ['Win rate', pct(winRate)],
+      ['Avg win / Avg loss', `${money(avgWin)} / ${money(-avgLoss)}`],
+      ['Payoff ratio', ratio(payoff)],
+      ['Expectancy', money(expectancy)],
+      ['Profit factor', ratio(profitFactor)],
+      ['Closed trades', String(n)],
+      ['Avg hold', dur(avgHold)],
+      ['Exposure', `${exposure.toFixed(1)}%`],
+      ['Fees paid', money(fees)],
+      ['OOS / param stability', 'Not tracked — use AI validation / walk-forward'],
+    ];
+    detail.innerHTML = `
+      <div class="uppercase tracking-wider text-gray-500 mb-1">Details</div>
+      <div class="space-y-0.5">
+        ${rows.map(([k, v]) => `<div class="flex justify-between gap-2"><span class="text-gray-500">${escapeHtml(k)}</span><span class="text-gray-200 text-right">${escapeHtml(v)}</span></div>`).join('')}
+      </div>
+      <div class="mt-1.5 text-[9px] text-gray-600 leading-snug">*Calmar here is net PnL / max drawdown for this sample. Sharpe/Sortino use per-trade returns, not annualised.</div>`;
+  }
+}
+
+function openMetricGuide(key) {
+  const guide = METRIC_GUIDE[String(key || '')];
+  const modal = $('sim-metric-modal');
+  if (!guide || !modal) return;
+  setText('sim-metric-title', guide.title);
+  setText('sim-metric-def', guide.definition);
+  setText('sim-metric-values', guide.values);
+  setText('sim-metric-caution', guide.caution);
+  modal.style.display = 'flex';
+}
+
+function closeMetricGuide() {
+  const modal = $('sim-metric-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+function openTradeNote(tradeId) {
+  const modal = $('sim-note-modal');
+  if (!modal) return;
+  const trade = state.tradeNotes ? state.tradeNotes.get(String(tradeId)) : null;
+  const body = $('sim-note-body');
+  const meta = $('sim-note-meta');
+  setText('sim-note-trade-id', trade ? `#${trade.id} · ${trade.side || ''}` : '');
+  if (meta && trade) {
+    const bits = [];
+    if (trade.status) bits.push(trade.status);
+    if (trade.entry_time) bits.push(`entry ${fmtTime(trade.entry_time)}`);
+    if (trade.exit_time) bits.push(`exit ${fmtTime(trade.exit_time)}`);
+    if (trade.pnl !== null && trade.pnl !== undefined) bits.push(`PnL ${Number(trade.pnl) >= 0 ? '+' : '-'}$${Math.abs(Number(trade.pnl)).toFixed(2)}`);
+    meta.textContent = bits.join(' · ');
+  } else if (meta) {
+    meta.textContent = '';
+  }
+  if (body) body.textContent = String(trade?.notes || 'No notes recorded for this trade.');
+  modal.style.display = 'flex';
+}
+
+function closeTradeNote() {
+  const modal = $('sim-note-modal');
+  if (modal) modal.style.display = 'none';
 }
 
 function actionLabel(ev) {
@@ -893,8 +1150,9 @@ function fmtPnlTick(v) {
 function drawPnlChart(index) {
   const canvas = $('sim-pnl-chart');
   if (!canvas || !state.pnlActual || !state.pnlPeak) return;
-  const cssW = Math.max(120, canvas.parentElement ? canvas.parentElement.clientWidth : 320);
-  const cssH = 80;
+  canvas.style.width = '100%';
+  const cssW = Math.max(120, canvas.clientWidth || (canvas.parentElement ? canvas.parentElement.clientWidth : 320));
+  const cssH = 64;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const targetW = Math.round(cssW * dpr);
   const targetH = Math.round(cssH * dpr);
@@ -1009,6 +1267,101 @@ function drawPnlChart(index) {
   ctx.fillText(`Peak ${fmtPnlTick(peak[pi])}`, cssW - right, top + 8);
   ctx.fillStyle = '#34d399';
   ctx.fillText(`Actual ${fmtPnlTick(actual[pi])}`, cssW - right, top + 20);
+}
+
+function drawExitPnlChart(index) {
+  const canvas = $('sim-exit-pnl-chart');
+  if (!canvas || !state.exitPnl) return;
+  canvas.style.width = '100%';
+  const cssW = Math.max(120, canvas.clientWidth || (canvas.parentElement ? canvas.parentElement.clientWidth : 320));
+  const cssH = 72;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const targetW = Math.round(cssW * dpr);
+  const targetH = Math.round(cssH * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const vals = state.exitPnl;
+  const n = vals.length;
+  if (n < 1) return;
+  const left = 8;
+  const right = 8;
+  const top = 8;
+  const bottom = 16;
+  const plotW = Math.max(1, cssW - left - right);
+  const plotH = Math.max(1, cssH - top - bottom);
+  let yMin = 0;
+  let yMax = 0;
+  for (let k = 0; k < n; k++) {
+    const v = Number(vals[k]);
+    if (!Number.isFinite(v)) continue;
+    if (v < yMin) yMin = v;
+    if (v > yMax) yMax = v;
+  }
+  if (yMax - yMin < 1e-9) { yMax = 1; yMin = -1; }
+  const pad = (yMax - yMin) * 0.12;
+  yMin -= pad;
+  yMax += pad;
+  const xOf = (k) => left + (k / Math.max(1, n - 1)) * plotW;
+  const yOf = (v) => top + ((yMax - v) / (yMax - yMin)) * plotH;
+  const zeroY = yOf(0);
+
+  ctx.strokeStyle = '#30363d';
+  ctx.lineWidth = 1;
+  if (ctx.setLineDash) ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(left, zeroY);
+  ctx.lineTo(left + plotW, zeroY);
+  ctx.stroke();
+  if (ctx.setLineDash) ctx.setLineDash([]);
+
+  const barW = Math.max(2, Math.min(12, plotW / 140));
+  for (let k = 0; k < n; k++) {
+    const v = Number(vals[k]);
+    if (!Number.isFinite(v) || Math.abs(v) < 1e-9) continue;
+    const x = xOf(k);
+    const yA = yOf(Math.max(0, v));
+    const yB = yOf(Math.min(0, v));
+    ctx.fillStyle = v >= 0 ? 'rgba(16,185,129,0.85)' : 'rgba(244,63,94,0.85)';
+    ctx.fillRect(x - barW / 2, Math.min(yA, yB), barW, Math.max(1, Math.abs(yB - yA)));
+  }
+
+  const pi = Math.max(0, Math.min(n - 1, Math.floor(Number(index) || 0)));
+  ctx.strokeStyle = 'rgba(103,232,249,0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(xOf(pi), top);
+  ctx.lineTo(xOf(pi), top + plotH);
+  ctx.stroke();
+
+  ctx.font = '9px ui-monospace, SFMono-Regular, monospace';
+  ctx.fillStyle = '#8b949e';
+  ctx.textAlign = 'center';
+  const ticks = Math.min(6, Math.max(2, Math.floor(plotW / 120)));
+  const seen = new Set();
+  for (let t = 0; t < ticks; t++) {
+    const k = Math.round((t / Math.max(1, ticks - 1)) * (n - 1));
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const iso = state.times[k];
+    const dt = iso ? new Date(iso) : null;
+    if (!dt || Number.isNaN(dt.getTime())) continue;
+    const label = dt.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+    ctx.fillText(label, Math.max(26, Math.min(cssW - 26, xOf(k))), cssH - 4);
+  }
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = state.exitPnlNet >= 0 ? '#34d399' : '#f43f5e';
+  ctx.fillText(`Net ${fmtPnlTick(state.exitPnlNet)}`, cssW - right, top + 8);
+  setText('sim-exit-pnl-net', `Net ${fmtPnlTick(state.exitPnlNet)}`);
 }
 
 let axesRaf = null;
@@ -1190,6 +1543,7 @@ function updateHud(index) {
     if (guardEl) guardEl.className = 'text-right text-gray-200';
   }
   try { drawPnlChart(i); } catch (_) {}
+  try { drawExitPnlChart(i); } catch (_) {}
 
   const zoomScale = camera ? Math.max(0.001, camera.zoom) : 1;
   const markerBase = (state.markerScale || 1) / zoomScale;
@@ -1658,6 +2012,7 @@ async function requestAiAnalysis(params, images) {
     body: JSON.stringify({
       params,
       remove_params: aiRemovals,
+      source: simSource,
       chart_image: images.chart_image,
       pnl_image: images.pnl_image,
       user_image: aiUserImage,
@@ -1828,11 +2183,52 @@ async function reapplyAiChanges() {
 function bindControls() {
   $('simulate-btn')?.addEventListener('click', openSimulation);
   $('sim-run')?.addEventListener('click', openSimulation);
+  for (const [toggleId, bodyId, chevronId] of [
+    ['sim-live-toggle', 'sim-live-body', 'sim-live-chevron'],
+    ['sim-open-toggle', 'sim-open-body', 'sim-open-chevron'],
+    ['sim-condition-toggle', 'sim-condition-body', 'sim-condition-chevron'],
+    ['sim-legend-toggle', 'sim-legend-body', 'sim-legend-chevron'],
+    ['sim-stats-toggle', 'sim-stats-detail', 'sim-stats-chevron'],
+    ['sim-stats-main-toggle', 'sim-stats-body', 'sim-stats-main-chevron'],
+    ['sim-controls-toggle', 'sim-controls-wrap', 'sim-controls-chevron'],
+  ]) {
+    $(toggleId)?.addEventListener('click', () => {
+      const body = $(bodyId);
+      if (!body) return;
+      const hidden = body.classList.toggle('hidden');
+      const btn = $(toggleId);
+      if (btn) btn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+      const chev = $(chevronId);
+      if (chev) chev.className = `fa-solid ${hidden ? 'fa-chevron-right' : 'fa-chevron-down'} text-[8px]`;
+    });
+  }
+  $('sim-params-toggle')?.addEventListener('click', () => {
+    const wrap = $('sim-params-wrap');
+    if (!wrap) return;
+    const hidden = wrap.classList.toggle('hidden');
+    const btn = $('sim-params-toggle');
+    if (btn) btn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+    const chev = $('sim-params-chevron');
+    if (chev) chev.className = `fa-solid ${hidden ? 'fa-chevron-right' : 'fa-chevron-down'} text-[8px]`;
+  });
   $('sim-close')?.addEventListener('click', closeSimulation);
   $('sim-reset-view')?.addEventListener('click', resetView);
   $('sim-zoom-in')?.addEventListener('click', () => zoomBy(1.3));
   $('sim-zoom-out')?.addEventListener('click', () => zoomBy(1 / 1.3));
   $('sim-log-clear')?.addEventListener('click', clearTradeLog);
+  $('sim-trades-body')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-trade-note]');
+    if (btn) openTradeNote(btn.dataset.tradeNote);
+  });
+  $('sim-stats-grid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-metric]');
+    if (btn) openMetricGuide(btn.dataset.metric);
+  });
+  $('sim-metric-close')?.addEventListener('click', closeMetricGuide);
+  $('sim-metric-modal')?.addEventListener('click', (e) => { if (e.target === $('sim-metric-modal')) closeMetricGuide(); });
+  $('sim-note-close')?.addEventListener('click', closeTradeNote);
+  $('sim-note-modal')?.addEventListener('click', (e) => { if (e.target === $('sim-note-modal')) closeTradeNote(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeTradeNote(); closeMetricGuide(); } });
   $('sim-ai')?.addEventListener('click', openAiCoach);
   $('sim-ai-run')?.addEventListener('click', runAiCoach);
   aiFileEl?.addEventListener('change', async () => {

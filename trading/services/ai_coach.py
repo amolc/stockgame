@@ -213,8 +213,10 @@ def build_simulation_log(bot, result: Dict[str, Any], overrides: Optional[Dict[s
             early_exits += 1
         peak_rows.append((trade, stats, giveback))
 
+    source = str(sim_meta.get("source") or "backtest").lower()
     lines: List[str] = []
-    lines.append("=== SIMULATION LOG ===")
+    lines.append("=== EXECUTED TRADES LOG ===" if source == "trades" else "=== SIMULATION LOG ===")
+    lines.append(f"Source: {'actual executed trades' if source == 'trades' else 'strategy backtest'}")
     lines.append(f"Generated: {datetime.utcnow().isoformat()}Z")
     lines.append(f"Symbol: {sim_meta.get('symbol') or chart.get('symbol') or bot.symbol}")
     lines.append(f"Interval: {sim_meta.get('interval') or chart.get('interval') or bot.interval}")
@@ -446,8 +448,10 @@ def analyze_simulation(
 ) -> Dict[str, Any]:
     strat = _strategy_key(bot)
     sim_meta = result.get("sim_meta") or {}
+    source = str(sim_meta.get("source") or "backtest").lower()
+    subject = "these actual executed trades" if source == "trades" else "this backtest"
     prompt = f"""You are a senior quantitative trading coach and risk manager.
-Analyze this backtest and find concrete mistakes that hurt profitability. Be honest and specific.
+Analyze {subject} and find concrete mistakes that hurt profitability. Be honest and specific.
 
 Instrument: {sim_meta.get('symbol') or bot.symbol} {sim_meta.get('interval') or bot.interval}
 Strategy: {strat}

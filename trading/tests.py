@@ -1036,12 +1036,82 @@ class OptimizedArchitectureTests(TestCase):
         self.assertEqual(payload["sim_config"]["params"]["stop_loss_sigma"], 2.5)
         self.assertIn("Min Deg", [row["label"] for row in payload["param_rows"]])
         sim_html = sim.content.decode("utf-8", "ignore")
-        for token in ('data-sim-page="1"', "simulate3d.js", 'id="sim-canvas"', "Back to Chart"):
+        for token in ('data-sim-page="1"', "simulate3d.js", 'id="sim-canvas"', "AI Coach", "Fit All"):
             self.assertIn(token, sim_html)
         data = json.loads(api.content)
         self.assertTrue(data.get("ok"), data.get("error"))
         self.assertEqual(data["sim_meta"]["symbol"], "BTCUSDT")
         self.assertIn("degree_series", data["chart"])
+
+    def test_trades_replay_uses_actual_trades(self):
+        """The trades-chart page replays real executed trades in the simulator payload shape."""
+        from django.test import RequestFactory
+        from trading import views
+
+        bot = BotConfig.objects.create(
+            name="Replay BTC", symbol="BTCUSDT", interval="5m", strategy_type="stddev",
+            strategy_params={"stop_loss_sigma": 2.5, "slope_decay_deg": 20.0},
+            mode="PAPER", is_active=True,
+        )
+        n = 160
+        idx = pd.date_range("2026-12-09", periods=n, freq="5min", tz="UTC")
+        close = 3000.0 + np.cumsum(np.sin(np.arange(n) / 5.0) * 2.0)
+        df = pd.DataFrame({
+            "open": close - 1.0, "high": close + 3.0, "low": close - 3.0,
+            "close": close, "volume": [100.0] * n,
+        }, index=idx)
+        Trade.objects.create(
+            bot_config=bot, symbol="BTCUSDT", status="CLOSED", side="LONG",
+            entry_time=idx[10], entry_price=float(close[10]), quantity=1.0, cost=float(close[10]),
+            exit_time=idx[20], exit_price=float(close[20]), pnl=12.5, pnl_pct=0.5, is_win=True,
+            notes="actual trade",
+        )
+        client = MagicMock(fetch_klines_history=MagicMock(return_value=df), is_demo=False, testnet=False)
+        mock_cls = MagicMock()
+        mock_cls.for_bot.return_value = client
+        with patch("trading.views.BinanceService", mock_cls):
+            page = views.bot_trades_chart_view.__wrapped__(RequestFactory().get("/"), bot_id=bot.id)
+            resp = views.api_bot_trades_replay_view.__wrapped__(
+                RequestFactory().post("/", data=json.dumps({"params": {}}), content_type="application/json"),
+                bot_id=bot.id,
+            )
+        self.assertEqual(page.status_code, 200)
+        html = page.content.decode("utf-8", "ignore")
+        self.assertIn("Executed Trades Replay", html)
+        data = json.loads(resp.content)
+        self.assertTrue(data.get("ok"), data.get("error"))
+        self.assertEqual(data["sim_meta"]["source"], "trades")
+        self.assertEqual(data["summary"]["total_trades"], 1)
+        self.assertEqual(data["summary"]["net_pnl"], 12.5)
+        self.assertEqual(data["recent_trades"][0]["status"], "CLOSED")
+        self.assertEqual(len(data["chart"]["trade_markers"]), 1)
+        self.assertIn("degree_series", data["chart"])
+
+    def test_update_bot_persists_all_stddev_parameters(self):
+        from django.test import RequestFactory
+        from trading import views
+
+        bot = BotConfig.objects.create(
+            name="Params BTC", symbol="SOXLUSDT", interval="1h", strategy_type="stddev",
+            strategy_params={}, mode="PAPER", is_active=True,
+        )
+        params = {
+            "deviation_factor": 1.95, "chunk_size": 350, "rolling": False,
+            "min_degree": 25.0, "use_slope": True, "slope_lookback": 40,
+            "entry_vwap_window": 40, "exit_vwap_window": 30,
+            "entry_confirm_bars": 2, "exit_confirm_bars": 2,
+            "exit_body_multiplier": 1.5, "stop_loss_sigma": 3.5,
+            "profit_arm_sigma": 2.3, "profit_giveback_sigma": 0.8,
+            "slope_decay_deg": 25.0, "exit_trend_gate": 2,
+        }
+        resp = views.update_bot_view.__wrapped__(
+            RequestFactory().post("/", data=json.dumps({"strategy_params": params}), content_type="application/json"),
+            bot_id=bot.id,
+        )
+        self.assertEqual(resp.status_code, 200)
+        bot.refresh_from_db()
+        for key, value in params.items():
+            self.assertEqual(bot.strategy_params.get(key), value, key)
 
     def test_ai_simulation_view_builds_log_and_sanitizes_suggestions(self):
         from django.test import RequestFactory

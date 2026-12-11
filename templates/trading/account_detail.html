@@ -186,7 +186,7 @@
                         <td class="px-4 py-2.5">
                             <div class="flex items-center gap-1.5">
                                 <input type="text" id="bot-symbol-{{ bot.id }}" value="{{ bot.symbol }}" class="form-input font-mono uppercase !w-28 !py-1">
-                                <a href="{% url 'trading:bot_trades_chart' bot.id %}" target="_blank" class="px-1.5 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[11px] rounded border border-gray-700" title="View executed trades chart">
+                                <a href="{% url 'trading:bot_compare' bot.id %}" target="_blank" class="px-1.5 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[11px] rounded border border-gray-700" title="Open compare view">
                                     <i class="fa-solid fa-chart-line"></i>
                                 </a>
                             </div>
@@ -247,7 +247,7 @@
                                     <span class="text-[9px] uppercase tracking-wide text-gray-500">SL%</span>
                                 </div>
                             </div>
-                            <div id="bot-params-stddev-{{ bot.id }}" class="flex items-end gap-1 {% if bot.strategy_type != 'stddev' %}hidden{% endif %}">
+                            <div id="bot-params-stddev-{{ bot.id }}" class="flex flex-wrap items-end gap-1 w-[560px] max-w-full {% if bot.strategy_type != 'stddev' %}hidden{% endif %}">
                                 <div class="flex flex-col items-center gap-0.5">
                                     <select id="bot-stddev-mode-{{ bot.id }}" class="form-input !w-20 !py-1" title="Rolling / Static">
                                         {% if bot.strategy_params.rolling == False %}
@@ -287,6 +287,34 @@
                                 <div class="flex flex-col items-center gap-0.5">
                                     <input type="number" min="0" step="1" id="bot-stddev-decay-{{ bot.id }}" value="{{ bot.strategy_params.slope_decay_deg|default:20 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Slope Exit (degrees lost)">
                                     <span class="text-[9px] uppercase tracking-wide text-gray-500">Decay°</span>
+                                </div>
+                                <div class="flex flex-col items-center gap-0.5">
+                                    <input type="number" min="2" step="1" id="bot-stddev-slope-bars-{{ bot.id }}" value="{{ bot.strategy_params.slope_lookback|default:50 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Slope lookback bars">
+                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">SlopeBars</span>
+                                </div>
+                                <div class="flex flex-col items-center gap-0.5">
+                                    <input type="number" min="1" step="1" id="bot-stddev-entry-vwap-{{ bot.id }}" value="{{ bot.strategy_params.entry_vwap_window|default:21 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Entry VWAP window">
+                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">EntryVWAP</span>
+                                </div>
+                                <div class="flex flex-col items-center gap-0.5">
+                                    <input type="number" min="1" step="1" id="bot-stddev-exit-vwap-{{ bot.id }}" value="{{ bot.strategy_params.exit_vwap_window|default:9 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Exit VWAP window">
+                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">ExitVWAP</span>
+                                </div>
+                                <div class="flex flex-col items-center gap-0.5">
+                                    <input type="number" min="0" max="5" step="1" id="bot-stddev-entry-confirm-{{ bot.id }}" value="{{ bot.strategy_params.entry_confirm_bars|default:1 }}" class="form-input font-mono !w-12 !py-1 text-center" title="Entry confirmation bars">
+                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">EC</span>
+                                </div>
+                                <div class="flex flex-col items-center gap-0.5">
+                                    <input type="number" min="0" max="5" step="1" id="bot-stddev-exit-confirm-{{ bot.id }}" value="{{ bot.strategy_params.exit_confirm_bars|default:1 }}" class="form-input font-mono !w-12 !py-1 text-center" title="Exit confirmation bars">
+                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">XC</span>
+                                </div>
+                                <div class="flex flex-col items-center gap-0.5">
+                                    <input type="number" min="0.1" step="0.05" id="bot-stddev-body-{{ bot.id }}" value="{{ bot.strategy_params.exit_body_multiplier|default:0.75 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Exit strong-candle body multiplier">
+                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Body×</span>
+                                </div>
+                                <div class="flex flex-col items-center gap-0.5">
+                                    <input type="number" min="0" max="4" step="1" id="bot-stddev-gate-{{ bot.id }}" value="{{ bot.strategy_params.exit_trend_gate|default:0 }}" class="form-input font-mono !w-12 !py-1 text-center" title="Exit trend gate 0-4">
+                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Gate</span>
                                 </div>
                                 <label class="flex flex-col items-center gap-0.5 cursor-pointer pb-0.5" title="Use Slope Filter">
                                     <input type="checkbox" id="bot-stddev-slope-{{ bot.id }}" {% if bot.strategy_params.use_slope != False %}checked{% endif %} class="accent-cyan-500">
@@ -545,7 +573,7 @@
             const botList = bots || (lastStatusPayload && lastStatusPayload.bots) || [];
             const bot = botList.find(b => b.symbol === symbol);
             if (!bot) return '';
-            return `<a href="/bots/${bot.id}/trades-chart/" target="_blank" class="ml-1.5 inline-flex items-center px-1.5 py-0.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="View executed trades chart"><i class="fa-solid fa-chart-line"></i></a>`;
+            return `<a href="/bots/${bot.id}/compare/" target="_blank" class="ml-1.5 inline-flex items-center px-1.5 py-0.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Open compare view"><i class="fa-solid fa-chart-line"></i></a>`;
         }
 
         function renderTables(data) {
@@ -768,6 +796,53 @@
                     if (cashEl) cashEl.textContent = `$${b.current_cash.toFixed(2)}`;
                     const lastEl = document.getElementById(`bot-lastrun-${b.id}`);
                     if (lastEl && b.last_run_at) lastEl.textContent = formatIST(b.last_run_at, true);
+
+                    const sp = b.strategy_params || null;
+                    const setInput = (id, val) => {
+                        const el = document.getElementById(id);
+                        if (!el || document.activeElement === el) return;
+                        if (val === undefined || val === null) return;
+                        if (el.value !== String(val)) el.value = String(val);
+                    };
+                    const setChecked = (id, val) => {
+                        const el = document.getElementById(id);
+                        if (!el || document.activeElement === el) return;
+                        el.checked = !!val;
+                    };
+                    if (b.strategy_type) {
+                        const stratEl = document.getElementById(`bot-strategy-${b.id}`);
+                        if (stratEl && document.activeElement !== stratEl && stratEl.value !== b.strategy_type) {
+                            stratEl.value = b.strategy_type;
+                            onBotStrategyChange(b.id);
+                        }
+                    }
+                    setInput(`bot-fast-${b.id}`, b.fast_ema);
+                    setInput(`bot-slow-${b.id}`, b.slow_ema);
+                    setInput(`bot-vslow-${b.id}`, b.vslow_ema);
+                    setInput(`bot-interval-${b.id}`, b.interval);
+                    if (sp) {
+                        setInput(`bot-vwap-win-${b.id}`, sp.vwap_window);
+                        setInput(`bot-vwap-dev-${b.id}`, sp.deviation_factor);
+                        setInput(`bot-vwap-tp-${b.id}`, sp.tp_pct);
+                        setInput(`bot-vwap-sl-${b.id}`, sp.sl_pct);
+                        const modeEl = document.getElementById(`bot-stddev-mode-${b.id}`);
+                        if (modeEl && document.activeElement !== modeEl) modeEl.value = sp.rolling === false ? 'static' : 'rolling';
+                        setInput(`bot-stddev-chunk-${b.id}`, sp.chunk_size);
+                        setInput(`bot-stddev-dev-${b.id}`, sp.deviation_factor);
+                        setInput(`bot-stddev-deg-${b.id}`, sp.min_degree);
+                        setInput(`bot-stddev-stop-${b.id}`, sp.stop_loss_sigma);
+                        setInput(`bot-stddev-arm-${b.id}`, sp.profit_arm_sigma);
+                        setInput(`bot-stddev-giveback-${b.id}`, sp.profit_giveback_sigma);
+                        setInput(`bot-stddev-decay-${b.id}`, sp.slope_decay_deg);
+                        setInput(`bot-stddev-slope-bars-${b.id}`, sp.slope_lookback);
+                        setInput(`bot-stddev-entry-vwap-${b.id}`, sp.entry_vwap_window);
+                        setInput(`bot-stddev-exit-vwap-${b.id}`, sp.exit_vwap_window);
+                        setInput(`bot-stddev-entry-confirm-${b.id}`, sp.entry_confirm_bars);
+                        setInput(`bot-stddev-exit-confirm-${b.id}`, sp.exit_confirm_bars);
+                        setInput(`bot-stddev-body-${b.id}`, sp.exit_body_multiplier);
+                        setInput(`bot-stddev-gate-${b.id}`, sp.exit_trend_gate);
+                        setChecked(`bot-stddev-slope-${b.id}`, sp.use_slope !== false);
+                    }
                 }
                 renderTables(data);
             } catch (err) {
@@ -819,6 +894,13 @@
                     profit_arm_sigma: Number.isFinite(armNum) ? armNum : 1.0,
                     profit_giveback_sigma: Number.isFinite(givebackNum) ? givebackNum : 0.5,
                     slope_decay_deg: Number.isFinite(decayNum) ? decayNum : 10,
+                    slope_lookback: parseInt(document.getElementById(`bot-stddev-slope-bars-${botId}`).value) || 50,
+                    entry_vwap_window: parseInt(document.getElementById(`bot-stddev-entry-vwap-${botId}`).value) || 21,
+                    exit_vwap_window: parseInt(document.getElementById(`bot-stddev-exit-vwap-${botId}`).value) || 9,
+                    entry_confirm_bars: parseInt(document.getElementById(`bot-stddev-entry-confirm-${botId}`).value) || 0,
+                    exit_confirm_bars: parseInt(document.getElementById(`bot-stddev-exit-confirm-${botId}`).value) || 0,
+                    exit_body_multiplier: parseFloat(document.getElementById(`bot-stddev-body-${botId}`).value) || 0.75,
+                    exit_trend_gate: parseInt(document.getElementById(`bot-stddev-gate-${botId}`).value) || 0,
                 };
             }
             const payload = {

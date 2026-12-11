@@ -44,6 +44,10 @@ CSRF_TRUSTED_ORIGINS = [
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = True
 
+# Allow same-origin iframes for the side-by-side compare page while still
+# blocking cross-site framing.
+X_FRAME_OPTIONS = 'SAMEORIGIN'
+
 
 # Application definition
 
