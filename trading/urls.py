@@ -27,6 +27,7 @@ urlpatterns = [
     path('api/accounts/<int:account_id>/toggle/', views.toggle_account_view, name='toggle_account'),
     path('api/accounts/<int:account_id>/seed-symbols/', views.seed_account_symbols_view, name='seed_account_symbols'),
     path('api/accounts/<int:account_id>/toggle-bots/', views.toggle_account_bots_view, name='toggle_account_bots'),
+    path('api/accounts/<int:account_id>/sync-positions/', views.sync_account_positions_view, name='sync_account_positions'),
     path('api/bot/create/', views.create_bot_view, name='create_bot'),
     path('api/bot/<int:bot_id>/update/', views.update_bot_view, name='update_bot'),
     path('api/bot/<int:bot_id>/toggle/', views.toggle_bot_view, name='toggle_bot'),

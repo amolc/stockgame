@@ -56,6 +56,9 @@
             <button onclick="bulkToggleAccountBots({{ account.id }}, 'pause')" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-amber-300 font-medium text-xs rounded-lg border border-gray-700">
                 Pause All
             </button>
+            <button onclick="syncAccountPositions({{ account.id }})" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 font-medium text-xs rounded-lg border border-cyan-500/30">
+                <i class="fa-solid fa-arrows-rotate mr-1"></i> Sync Positions
+            </button>
         </div>
         <div class="flex flex-wrap items-center justify-start lg:justify-end gap-2 text-[11px] font-mono text-gray-400">
             <span class="text-gray-500">PM2 ({{ code_version }}):</span>
@@ -699,10 +702,13 @@
                     if (!entryTimeBySymbol[b.symbol]) entryTimeBySymbol[b.symbol] = b.open_position.entry_time;
                 }
             }
-            const exchPositions = (data.exchange_positions || []).map(p => ({
-                ...p,
-                entry_time: p.entry_time || entryTimeByKey[`${p.symbol}:${p.side || 'LONG'}`] || entryTimeBySymbol[p.symbol] || null,
-            }));
+            const exchPositionsOk = !!data.exchange_positions_ok;
+            const exchPositions = (data.exchange_positions || [])
+                .filter(p => Number(p.qty) > 0)
+                .map(p => ({
+                    ...p,
+                    entry_time: p.entry_time || entryTimeByKey[`${p.symbol}:${p.side || 'LONG'}`] || entryTimeBySymbol[p.symbol] || null,
+                }));
 
             const paperPositions = bots
                 .filter(b => b.has_open_position && b.open_position)
@@ -716,28 +722,11 @@
                     unrealized_pnl: b.open_position.unrealized_pnl,
                 }));
 
-            const demoBotPositions = bots
-                .filter(b => (b.mode === 'DEMO' || b.mirror_to_demo) && b.has_open_position && b.open_position)
-                .map(b => ({
-                    symbol: b.symbol,
-                    side: b.open_position.side || 'LONG',
-                    qty: b.open_position.quantity,
-                    entry_price: b.open_position.entry_price,
-                    entry_time: b.open_position.entry_time || null,
-                    mark_price: b.live_price,
-                    unrealized_pnl: b.open_position.unrealized_pnl,
-                }));
-
             const isDemoEnv = (acct.environment === 'DEMO' || acct.environment === 'TESTNET');
             const isLiveEnv = (acct.environment === 'LIVE');
-            const demoPositions = (isDemoEnv && exchPositions.length > 0) ? exchPositions : demoBotPositions;
-            const livePositions = isLiveEnv
-                ? (exchPositions.length > 0 ? exchPositions : bots.filter(b => b.mode === 'LIVE' && b.has_open_position && b.open_position).map(b => ({
-                    symbol: b.symbol, side: b.open_position.side || 'LONG', qty: b.open_position.quantity,
-                    entry_price: b.open_position.entry_price, entry_time: b.open_position.entry_time || null,
-                    mark_price: b.live_price, unrealized_pnl: b.open_position.unrealized_pnl,
-                })))
-                : [];
+            // Exchange-backed tabs only show positions the exchange confirms are open.
+            const demoPositions = isDemoEnv ? exchPositions : [];
+            const livePositions = isLiveEnv ? exchPositions : [];
 
             document.getElementById('tab-count-paper').textContent = `(${paperPositions.length})`;
             document.getElementById('tab-count-demo').textContent = `(${demoPositions.length})`;
@@ -1019,6 +1008,26 @@
             });
             const data = await res.json();
             if (data.ok) window.location.reload();
+        }
+
+        async function syncAccountPositions(accountId) {
+            showBanner('Syncing DB trades with live Exchange positions...', 'info');
+            const res = await fetch(`/api/accounts/${accountId}/sync-positions/`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify({})
+            });
+            const data = await res.json();
+            if (!data.ok) {
+                showBanner(data.error || 'Sync failed', 'error');
+                return;
+            }
+            const parts = [];
+            if (data.closed && data.closed.length) parts.push(`Closed in DB: ${data.closed.join(', ')}`);
+            if (data.opened && data.opened.length) parts.push(`Adopted from Exchange: ${data.opened.join(', ')}`);
+            if (data.updated && data.updated.length) parts.push(`Qty adjusted: ${data.updated.join(', ')}`);
+            showBanner(parts.length ? `Synced! ${parts.join(' | ')}` : 'Already in sync with Exchange.', 'success');
+            setTimeout(() => window.location.reload(), 900);
         }
 
         function openBotModal() { document.getElementById('bot-modal').classList.remove('hidden'); }

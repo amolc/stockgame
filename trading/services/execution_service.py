@@ -181,6 +181,147 @@ class ExecutionService:
             f"Demo #{order_ref}: {quantity} {bot_config.symbol}"
         )
 
+    @classmethod
+    def reconcile_account_positions(
+        cls,
+        account,
+        binance: Optional[BinanceService] = None,
+    ) -> dict:
+        """Reconcile DB OPEN trades with authoritative Binance exchange positions."""
+        from django.utils import timezone
+        if account.environment == "PAPER" or not account.has_credentials:
+            return {"ok": False, "error": "Account is Paper or missing API credentials."}
+        if binance is None:
+            binance = BinanceService.from_account(account)
+        if not binance.is_authenticated:
+            return {"ok": False, "error": "Binance client is not authenticated."}
+
+        exch_by_sym = {}
+        try:
+            if binance.market == "futures" and not binance.portfolio_margin:
+                raw_list = binance.client.futures_position_information()
+                for p in raw_list:
+                    amt = float(p.get("positionAmt", 0) or 0)
+                    if amt == 0:
+                        continue
+                    sym = (p.get("symbol") or "").upper()
+                    exch_by_sym[sym] = {
+                        "symbol": sym,
+                        "side": "LONG" if amt > 0 else "SHORT",
+                        "qty": Decimal(str(abs(amt))),
+                        "entry_price": Decimal(str(p.get("entryPrice", 0) or 0)),
+                        "mark_price": Decimal(str(p.get("markPrice", 0) or 0)),
+                    }
+            else:
+                for p in binance.get_exchange_positions():
+                    sym = (p.get("symbol") or "").upper()
+                    qty = Decimal(str(p.get("qty", 0) or 0))
+                    if qty <= 0:
+                        continue
+                    exch_by_sym[sym] = {
+                        "symbol": sym,
+                        "side": (p.get("side") or "LONG").upper(),
+                        "qty": qty,
+                        "entry_price": Decimal(str(p.get("entry_price", 0) or 0)),
+                        "mark_price": Decimal(str(p.get("mark_price", 0) or 0)),
+                    }
+        except Exception as exc:
+            logger.exception("Failed to fetch exchange positions for account %s", account.id)
+            return {"ok": False, "error": f"Failed to fetch exchange positions: {exc}"}
+
+        bots_by_sym = {}
+        for b in BotConfig.objects.filter(account=account).order_by("id"):
+            bots_by_sym.setdefault(b.symbol.upper(), b)
+
+        open_trades = list(
+            Trade.objects.filter(bot_config__account=account, status="OPEN")
+            .select_related("bot_config")
+        )
+        closed_symbols = []
+        opened_symbols = []
+        updated_symbols = []
+
+        now_ts = timezone.now()
+        with transaction.atomic():
+            active_db_syms = set()
+            for tr in open_trades:
+                bot = tr.bot_config
+                is_exchange_backed = bot.mode in ("DEMO", "LIVE") or getattr(bot, "mirror_to_demo", False)
+                if not is_exchange_backed:
+                    continue
+                sym = tr.symbol.upper()
+                ex = exch_by_sym.get(sym)
+                if ex is None or ex["side"] != tr.side:
+                    exit_p = ex["mark_price"] if (ex and ex["mark_price"] > 0) else None
+                    if exit_p is None:
+                        try:
+                            lp = binance.get_live_price(sym)
+                            exit_p = Decimal(str(lp)) if lp else tr.entry_price
+                        except Exception:
+                            exit_p = tr.entry_price
+                    qty = tr.quantity
+                    cost = tr.cost
+                    fee_pct = bot.fee_pct
+                    entry_fee = cost * fee_pct
+                    exit_fee = qty * exit_p * fee_pct
+                    if tr.side == "LONG":
+                        pnl = qty * exit_p - cost - entry_fee - exit_fee
+                        net_rev = cost + pnl
+                    else:
+                        pnl = (tr.entry_price - exit_p) * qty - entry_fee - exit_fee
+                        net_rev = cost + pnl
+                    pnl_pct = (pnl / cost * Decimal("100.0")) if cost else Decimal("0.00")
+                    tr.status = "CLOSED"
+                    tr.exit_time = now_ts
+                    tr.exit_price = exit_p
+                    tr.net_revenue = net_rev
+                    tr.pnl = pnl
+                    tr.pnl_pct = pnl_pct
+                    tr.is_win = pnl > 0
+                    tr.notes = (tr.notes or "") + f"\n[Synced: Position closed on Exchange @ ${exit_p:,.2f}]"
+                    tr.save()
+                    bot.current_cash += net_rev
+                    bot.save(update_fields=["current_cash", "updated_at"])
+                    closed_symbols.append(f"{sym} (#{tr.id})")
+                else:
+                    active_db_syms.add(sym)
+                    if abs(tr.quantity - ex["qty"]) > Decimal("0.00001"):
+                        tr.quantity = ex["qty"]
+                        tr.cost = ex["qty"] * tr.entry_price
+                        tr.notes = (tr.notes or "") + f"\n[Synced: Qty adjusted to Exchange {ex['qty']}]"
+                        tr.save(update_fields=["quantity", "cost", "notes"])
+                        updated_symbols.append(f"{sym} ({ex['qty']})")
+
+            for sym, ex in exch_by_sym.items():
+                if sym in active_db_syms:
+                    continue
+                bot = bots_by_sym.get(sym)
+                if bot is None:
+                    continue
+                if not (bot.mode in ("DEMO", "LIVE") or getattr(bot, "mirror_to_demo", False)):
+                    continue
+                spend = ex["qty"] * ex["entry_price"]
+                Trade.objects.create(
+                    bot_config=bot,
+                    symbol=sym,
+                    status="OPEN",
+                    side=ex["side"],
+                    entry_time=now_ts,
+                    entry_price=ex["entry_price"],
+                    quantity=ex["qty"],
+                    cost=spend,
+                    notes=f"Synced from Exchange ({account.environment}) | {ex['side']} {ex['qty']} @ ${ex['entry_price']:,.2f}",
+                )
+                opened_symbols.append(f"{sym} ({ex['side']} {ex['qty']})")
+
+        return {
+            "ok": True,
+            "closed": closed_symbols,
+            "opened": opened_symbols,
+            "updated": updated_symbols,
+            "exchange_count": len(exch_by_sym),
+        }
+
     @staticmethod
     def _strategy_label(bot_config: BotConfig) -> str:
         strat = getattr(bot_config, "strategy_type", "ema") or "ema"

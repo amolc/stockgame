@@ -9,6 +9,20 @@ const paramFields = payload.param_fields || [];
 const simPage = document.body.dataset.simPage === '1';
 const simSource = document.body.dataset.simSource === 'trades' ? 'trades' : 'backtest';
 const returnUrl = document.body.dataset.returnUrl || payload.chart_url || '';
+const queryParams = new URLSearchParams(window.location.search);
+const startAtEnd = queryParams.get('at') === 'end';
+const liveEnabled = queryParams.get('live') !== '0';
+const liveMarket = (queryParams.get('market') || 'futures').toLowerCase();
+const liveFeed = (queryParams.get('feed') || document.body.dataset.liveFeed || 'demo').toLowerCase();
+let liveForceDemoHost = (liveFeed === 'demo' || liveFeed === 'testnet');
+let liveSocket = null;
+let liveTickTimeout = null;
+let liveRefreshTimer = null;
+let liveKey = '';
+let liveLastPrice = null;
+let liveSymbol = '';
+let liveInterval = '';
+let liveFailures = 0;
 
 const $ = (id) => document.getElementById(id);
 const overlay = $('sim-overlay');
@@ -150,7 +164,16 @@ let state = {
   exitPnl: null,
   exitPnlNet: 0,
   tradeNotes: new Map(),
+  targetUpper: null,
+  targetLower: null,
+  intervalMs: 300000,
+  projEnabled: true,
+  projHorizonMin: 30,
+  projCandles: 6,
+  projLevels: null,
 };
+
+let projectionGroup = null;
 
 function setText(id, value) {
   const el = $(id);
@@ -229,6 +252,10 @@ function disposeScene() {
   state.exitPnl = null;
   state.exitPnlNet = 0;
   state.tradeNotes = new Map();
+  state.targetUpper = null;
+  state.targetLower = null;
+  state.projLevels = null;
+  projectionGroup = null;
   setPlaying(false);
 }
 
@@ -293,6 +320,61 @@ function collectParams() {
     }
   });
   return out;
+}
+
+async function saveParamsToPortfolio() {
+  const botId = payload.bot && payload.bot.id;
+  const btn = $('sim-save-params');
+  if (!botId) return;
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>Saving…';
+  }
+  try {
+    const collected = collectParams();
+    const body = {};
+    if (collected.interval) {
+      body.interval = String(collected.interval);
+    }
+    delete collected.qty;
+    delete collected.interval;
+    if (collected.fast_ema_period !== undefined) {
+      body.fast_ema_period = Number(collected.fast_ema_period);
+      delete collected.fast_ema_period;
+    }
+    if (collected.slow_ema_period !== undefined) {
+      body.slow_ema_period = Number(collected.slow_ema_period);
+      delete collected.slow_ema_period;
+    }
+    if (collected.vslow_ema_period !== undefined) {
+      body.vslow_ema_period = Number(collected.vslow_ema_period);
+      delete collected.vslow_ema_period;
+    }
+    const cleanParams = {};
+    for (const [k, v] of Object.entries(collected)) {
+      if (typeof v === 'boolean') cleanParams[k] = v;
+      else if (v !== '' && v !== null && v !== undefined && !Number.isNaN(Number(v))) cleanParams[k] = Number(v);
+      else cleanParams[k] = v;
+    }
+    body.strategy_params = cleanParams;
+    const res = await fetch(`/api/bot/${botId}/update/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getToken() },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (btn) {
+      btn.innerHTML = '<i class="fa-solid fa-check mr-1"></i>Saved';
+      setTimeout(() => { btn.innerHTML = origHtml; btn.disabled = false; }, 2000);
+    }
+  } catch (err) {
+    if (btn) {
+      btn.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1"></i>${escapeHtml(err.message || 'Failed')}`;
+      setTimeout(() => { btn.innerHTML = origHtml; btn.disabled = false; }, 3000);
+    }
+  }
 }
 
 function escapeHtml(value) {
@@ -425,6 +507,19 @@ function buildScene(data) {
   state.slope = slope ? slope.slice(0, n) : null;
   state.bandUpper = bands.upper2 ? bands.upper2.slice(0, n) : (bands.upper1 ? bands.upper1.slice(0, n) : null);
   state.bandLower = bands.lower2 ? bands.lower2.slice(0, n) : (bands.lower1 ? bands.lower1.slice(0, n) : null);
+  state.targetUpper = bands.upper2 ? bands.upper2.slice(0, n) : null;
+  state.targetLower = bands.lower2 ? bands.lower2.slice(0, n) : null;
+  state.intervalMs = (() => {
+    const diffs = [];
+    for (let k = 1; k < n; k++) {
+      const d = new Date(times[k]).getTime() - new Date(times[k - 1]).getTime();
+      if (Number.isFinite(d) && d > 0) diffs.push(d);
+    }
+    if (!diffs.length) return 300000;
+    diffs.sort((a, b) => a - b);
+    return diffs[Math.floor(diffs.length / 2)] || 300000;
+  })();
+  recomputeProjCandles();
   state.priceMin = minP;
   state.priceMax = maxP;
   state.midPrice = midPrice;
@@ -540,6 +635,12 @@ function buildScene(data) {
   }));
   scene.add(glow);
 
+  state.liveCandlesMesh = candles;
+  state.livePathGeo = pathGeo;
+  state.liveGlowGeo = glowGeo;
+  state.liveXAt = xAt;
+  state.liveYScale = yScale;
+  state.liveLastIdx = n - 1;
   channelGroup = new THREE.Group();
   scene.add(channelGroup);
 
@@ -691,6 +792,7 @@ function buildScene(data) {
         entryIdx,
         exitIdx,
         qty,
+        entryDev,
         peakPnl: Math.max(0, peakPnl),
         guard,
       };
@@ -770,6 +872,9 @@ function buildScene(data) {
     pivotMeshes.push(mesh);
   }
 
+  projectionGroup = new THREE.Group();
+  scene.add(projectionGroup);
+
   playheadGroup = new THREE.Group();
   playheadLine = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints([
@@ -801,6 +906,11 @@ function buildScene(data) {
   clock = new THREE.Clock();
   state.follow = !!$('sim-follow')?.checked;
   state.pauseOnTrade = !!$('sim-pause-trade')?.checked;
+  const projToggle = $('sim-projection');
+  if (projToggle) state.projEnabled = !!projToggle.checked;
+  const projHorizonSel = $('sim-projection-horizon');
+  if (projHorizonSel) state.projHorizonMin = parseInt(projHorizonSel.value, 10) || 30;
+  recomputeProjCandles();
   state.speed = parseInt(speedSel?.value, 10) || 10;
   const winSel = $('sim-window');
   state.windowSize = winSel ? (winSel.value === 'all' ? 'all' : parseInt(winSel.value, 10)) : 250;
@@ -814,6 +924,8 @@ function buildScene(data) {
   animate();
 
   const summary = data.summary || {};
+  liveSymbol = String(chart.symbol || simConfig?.symbol || '').toLowerCase();
+  liveInterval = String(chart.interval || simConfig?.interval || '').toLowerCase();
   setText('sim-title', `${chart.symbol || simConfig.symbol} · ${chart.interval || simConfig.interval}`);
   setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · Heikin-Ashi · ${n} candles · windowed replay · press Play to pause`);
   setText('sim-summary', `Trades ${summary.total_trades ?? 0} · W/L ${summary.wins ?? 0}/${summary.losses ?? 0} · Win ${summary.win_rate ?? 0}% · Net ${summary.net_pnl >= 0 ? '+' : ''}$${Number(summary.net_pnl ?? 0).toFixed(2)}`);
@@ -848,6 +960,10 @@ function updateMarkerScales() {
       mesh.position.y = state.yAt(ud.price) + (ud.above ? gap : -gap);
     }
     mesh.scale.setScalar(base);
+  }
+  if (playheadDot) {
+    const dotRadius = Math.max(0.015, state.xStep * 0.65);
+    playheadDot.scale.setScalar(dotRadius / z);
   }
 }
 
@@ -1402,7 +1518,126 @@ function updateAxes() {
     const ty = Math.max(10, Math.min(h - 10, py));
     parts.push(`<div class="absolute -translate-y-1/2 text-[9px] text-gray-500 font-mono bg-[#05080c]/70 px-1 rounded" style="top:${ty}px;right:2px">${fmtAxisPrice(price)}</div>`);
   }
+  if (state.projLevels) {
+    const levels = [
+      ['SL', state.projLevels.stop, '#f87171'],
+      ['TP', state.projLevels.target, '#34d399'],
+      ['TRAIL', state.projLevels.guard, '#fbbf24'],
+    ];
+    for (const [label, raw, color] of levels) {
+      const price = Number(raw);
+      if (!Number.isFinite(price)) continue;
+      const y = state.yAt(price);
+      if (y < viewB || y > viewT) continue;
+      const py = ((viewT - y) / (viewT - viewB)) * h;
+      const ty = Math.max(10, Math.min(h - 10, py));
+      parts.push(`<div class="absolute -translate-y-1/2 text-[9px] font-mono font-bold bg-[#05080c]/85 px-1 rounded border" style="top:${ty}px;right:58px;color:${color};border-color:${color}66">${label} ${fmtAxisPrice(price)}</div>`);
+    }
+  }
   host.innerHTML = parts.join('');
+}
+
+function recomputeProjCandles() {
+  const mins = Math.max(1, Number(state.projHorizonMin) || 30);
+  const interval = Math.max(1000, Number(state.intervalMs) || 300000);
+  state.projCandles = Math.max(1, Math.round((mins * 60000) / interval));
+}
+
+function stopSigma() {
+  const field = document.querySelector('#sim-params [data-param="stop_loss_sigma"]');
+  const raw = field && field.value !== '' ? field.value : simConfig?.params?.stop_loss_sigma;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function projectionFor(index) {
+  if (!state.projEnabled) return null;
+  const i = Math.max(0, Math.min(dataLen - 1, Math.floor(index)));
+  const ot = state.tradeAt && state.tradeAt[i] ? state.tradeAt[i] : null;
+  if (!ot) return null;
+  if (ot.exitIdx != null && i >= ot.exitIdx) return null;
+  const entryDev = Number(ot.entryDev) || 0;
+  const sigma = stopSigma();
+  let stop = null;
+  if (sigma > 0 && entryDev > 0) {
+    stop = ot.isShort ? ot.entryPrice + sigma * entryDev : ot.entryPrice - sigma * entryDev;
+  }
+  const targetArr = ot.isShort ? state.targetLower : state.targetUpper;
+  const targetVal = targetArr ? Number(targetArr[i]) : NaN;
+  const target = Number.isFinite(targetVal) ? targetVal : null;
+  const guard = ot.guard != null && Number.isFinite(Number(ot.guard)) ? Number(ot.guard) : null;
+  return { idx: i, ot, stop, target, guard, horizonIdx: i + state.projCandles };
+}
+
+function clearProjection() {
+  if (!projectionGroup) return;
+  while (projectionGroup.children.length) {
+    const child = projectionGroup.children[projectionGroup.children.length - 1];
+    projectionGroup.remove(child);
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      mats.forEach((m) => m.dispose());
+    }
+  }
+  state.projLevels = null;
+}
+
+function addProjectionLine(points, color, opacity, dashed) {
+  if (!projectionGroup || points.length < 2) return;
+  const geo = new THREE.BufferGeometry().setFromPoints(points);
+  const material = dashed
+    ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, dashSize: 0.9, gapSize: 0.6 })
+    : new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+  const line = new THREE.Line(geo, material);
+  if (dashed) line.computeLineDistances();
+  projectionGroup.add(line);
+}
+
+function updateProjection(index) {
+  if (!projectionGroup) return;
+  clearProjection();
+  const proj = projectionFor(index);
+  if (!proj) { scheduleAxes(); return; }
+  const x0 = state.xAt(proj.idx);
+  const x1 = state.xAt(proj.horizonIdx);
+  const z = 4.2;
+  if (proj.stop != null) {
+    addProjectionLine([
+      new THREE.Vector3(x0, state.yAt(proj.stop), z),
+      new THREE.Vector3(x1, state.yAt(proj.stop), z),
+    ], 0xf87171, 0.9, true);
+  }
+  if (proj.guard != null) {
+    addProjectionLine([
+      new THREE.Vector3(x0, state.yAt(proj.guard), z),
+      new THREE.Vector3(x1, state.yAt(proj.guard), z),
+    ], 0xfbbf24, 0.8, true);
+  }
+  const targetArr = proj.ot.isShort ? state.targetLower : state.targetUpper;
+  if (proj.target != null && targetArr) {
+    const pts = [];
+    const lastData = dataLen - 1;
+    for (let k = proj.idx; k <= proj.horizonIdx; k++) {
+      const val = Number(targetArr[Math.min(lastData, k)]);
+      if (!Number.isFinite(val)) continue;
+      pts.push(new THREE.Vector3(state.xAt(k), state.yAt(val), z));
+    }
+    if (pts.length === 1) pts.push(pts[0].clone());
+    addProjectionLine(pts, 0x34d399, 0.85, true);
+  }
+  const future = [];
+  for (let k = proj.idx; k <= Math.min(dataLen - 1, proj.horizonIdx); k++) {
+    const px = Number(state.close[k]);
+    if (Number.isFinite(px)) future.push(new THREE.Vector3(state.xAt(k), state.yAt(px), 3.6));
+  }
+  addProjectionLine(future, 0x93c5fd, 0.35, false);
+  addProjectionLine([
+    new THREE.Vector3(x1, state.yMin, 3.5),
+    new THREE.Vector3(x1, state.yMax, 3.5),
+  ], 0x64748b, 0.4, true);
+  state.projLevels = { stop: proj.stop, target: proj.target, guard: proj.guard };
+  scheduleAxes();
 }
 
 function applyWindow(index) {
@@ -1425,17 +1660,39 @@ function applyWindow(index) {
   for (let i = left; i <= right; i++) {
     if (Number.isFinite(state.low[i])) lo = Math.min(lo, state.low[i]);
     if (Number.isFinite(state.high[i])) hi = Math.max(hi, state.high[i]);
-    if (state.bandLower && Number.isFinite(state.bandLower[i])) lo = Math.min(lo, state.bandLower[i]);
-    if (state.bandUpper && Number.isFinite(state.bandUpper[i])) hi = Math.max(hi, state.bandUpper[i]);
   }
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) { fitAll(); return; }
+  const priceSpan = Math.max(hi - lo, Math.abs((hi + lo) / 2) * 0.001, 1e-9);
+  const margin = priceSpan * 1.0;
+  const limitLo = lo - margin;
+  const limitHi = hi + margin;
+  for (let i = left; i <= right; i++) {
+    const bl = state.bandLower ? Number(state.bandLower[i]) : NaN;
+    const bu = state.bandUpper ? Number(state.bandUpper[i]) : NaN;
+    if (Number.isFinite(bl) && bl >= limitLo && bl <= limitHi) lo = Math.min(lo, bl);
+    if (Number.isFinite(bu) && bu >= limitLo && bu <= limitHi) hi = Math.max(hi, bu);
+  }
+  const proj = projectionFor(index);
+  if (proj) {
+    const projLimitLo = lo - priceSpan * 2.5;
+    const projLimitHi = hi + priceSpan * 2.5;
+    for (const level of [proj.stop, proj.target, proj.guard]) {
+      const v = Number(level);
+      if (Number.isFinite(v) && v >= projLimitLo && v <= projLimitHi) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    }
+  }
   const yPad = (hi - lo) * 0.08;
   let yLo = state.yAt(lo - yPad);
   let yHi = state.yAt(hi + yPad);
   let xL = state.xAt(left) - state.xStep * 0.5;
   let xR = state.xAt(right) + state.xStep * 0.5;
+  if (state.projEnabled && proj) {
+    xR = Math.max(xR, state.xAt(index + state.projCandles) + state.xStep);
+  }
   const aspect = Math.max(0.35, container.clientWidth / Math.max(1, container.clientHeight));
-  const minYRange = (xR - xL) / aspect;
+  const aspectRange = (xR - xL) / aspect;
+  const priceCap = Math.max(priceSpan * 3, Math.abs((hi + lo) / 2) * 0.002);
+  const minYRange = Math.min(aspectRange, priceCap * state.yScale);
   if (yHi - yLo < minYRange) {
     const cy = (yHi + yLo) / 2;
     yLo = cy - minYRange / 2;
@@ -1461,7 +1718,10 @@ function fitAll() {
   const w = Math.max(1, container.clientWidth);
   const h = Math.max(1, container.clientHeight);
   const aspect = Math.max(0.35, w / h);
-  const bw = Math.max(1, state.xMax - state.xMin);
+  const projFit = projectionFor(state.index);
+  const projRight = (state.projEnabled && projFit) ? state.xAt(state.index + state.projCandles) + state.xStep : state.xMax;
+  const xMaxView = Math.max(state.xMax, projRight);
+  const bw = Math.max(1, xMaxView - state.xMin);
   const bh = Math.max(1, state.yMax - state.yMin);
   let viewW = bw * 1.06;
   let viewH = viewW / aspect;
@@ -1469,7 +1729,7 @@ function fitAll() {
     viewH = bh * 1.16;
     viewW = viewH * aspect;
   }
-  const cx = (state.xMin + state.xMax) / 2;
+  const cx = (state.xMin + xMaxView) / 2;
   const cy = (state.yMin + state.yMax) / 2;
   camera.left = -viewW / 2;
   camera.right = viewW / 2;
@@ -1492,7 +1752,8 @@ function updatePlayhead(index) {
   if (playheadDot) {
     playheadDot.position.set(0, state.yAt(state.close[i]), 4);
     const z = camera ? Math.max(0.001, camera.zoom) : 1;
-    playheadDot.scale.setScalar((state.markerScale || 1) / z);
+    const dotRadius = Math.max(0.015, state.xStep * 0.65);
+    playheadDot.scale.setScalar(dotRadius / z);
   }
   if (scrub) scrub.value = String(i);
   if (progressEl) progressEl.textContent = `${Math.round((i / Math.max(1, dataLen - 1)) * 100)}%`;
@@ -1513,6 +1774,8 @@ function updateHud(index) {
   setText('sim-live-degree', degree != null && Number.isFinite(degree) ? `${degree >= 0 ? '+' : ''}${degree.toFixed(1)}°` : '--');
 
   const ot = state.tradeAt && state.tradeAt[i] ? state.tradeAt[i] : null;
+  updateProjection(i);
+  const proj = projectionFor(i);
   const actionEl = $('sim-open-action');
   const pnlEl = $('sim-open-pnl');
   const peakEl = $('sim-open-peak');
@@ -1526,6 +1789,8 @@ function updateHud(index) {
     setText('sim-open-pnl', `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`);
     setText('sim-open-peak', `${peak >= 0 ? '+' : '-'}$${Math.abs(peak).toFixed(2)}`);
     setText('sim-open-guard', ot.guard != null ? fmtPrice(ot.guard) : '--');
+    setText('sim-open-stop', proj && proj.stop != null ? fmtPrice(proj.stop) : '--');
+    setText('sim-open-target', proj && proj.target != null ? fmtPrice(proj.target) : '--');
     if (actionEl) actionEl.className = `text-right font-bold ${ot.isShort ? 'text-rose-300' : 'text-emerald-300'}`;
     if (pnlEl) pnlEl.className = `text-right ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
     if (peakEl) peakEl.className = `text-right ${peak - pnl > 0.01 ? 'text-amber-300' : 'text-gray-200'}`;
@@ -1537,6 +1802,8 @@ function updateHud(index) {
     setText('sim-open-pnl', '--');
     setText('sim-open-peak', '--');
     setText('sim-open-guard', '--');
+    setText('sim-open-stop', '--');
+    setText('sim-open-target', '--');
     if (actionEl) actionEl.className = 'text-right text-white';
     if (pnlEl) pnlEl.className = 'text-right text-gray-200';
     if (peakEl) peakEl.className = 'text-right text-gray-200';
@@ -1671,7 +1938,18 @@ async function openSimulation() {
     const intervalField = document.querySelector('#sim-params [data-param="interval"]');
     if (intervalField && meta.interval) intervalField.value = meta.interval;
     if (loading) loading.classList.add('hidden');
-    setPlaying(true);
+    if (startAtEnd && dataLen > 1) {
+      state.index = dataLen - 1;
+      state.lastHudIndex = dataLen - 1;
+      updatePlayhead(dataLen - 1);
+      updateHud(dataLen - 1);
+      if (state.windowSize === 'all') fitAll(); else applyWindow(dataLen - 1);
+      setPlaying(false);
+    } else {
+      setPlaying(true);
+    }
+    connectLiveStream();
+    if (liveLastPrice != null) applyLivePrice(liveLastPrice);
     return data;
   } catch (err) {
     if (loadingText) loadingText.textContent = `Simulation error: ${err.message || err}`;
@@ -1689,6 +1967,130 @@ function closeSimulation() {
   }
   if (overlay) overlay.classList.add('hidden');
   disposeScene();
+}
+
+function liveStreamUrl(symbol, interval) {
+  const sym = String(symbol || '').toLowerCase();
+  if (liveMarket === 'spot') {
+    return `wss://stream.binance.com:9443/ws/${sym}@kline_${interval}`;
+  }
+  const host = liveForceDemoHost ? 'wss://fstream.binancefuture.com' : 'wss://fstream.binance.com';
+  return `${host}/ws/${sym}@kline_${interval}`;
+}
+
+function applyLivePrice(price, kline = null) {
+  if (!Number.isFinite(price)) return;
+  const prevPrice = liveLastPrice;
+  liveLastPrice = price;
+  const formatted = fmtPrice(price);
+  setText('sim-live-price', formatted);
+  setText('sim-ws-price', formatted);
+  const wsPriceEl = $('sim-ws-price');
+  if (wsPriceEl && prevPrice !== null && prevPrice !== price) {
+    wsPriceEl.className = `font-bold ${price > prevPrice ? 'text-emerald-400' : 'text-rose-400'}`;
+  }
+
+  if (kline && dataLen > 0 && state.liveCandlesMesh && state.liveLastIdx != null) {
+    const idx = state.liveLastIdx;
+    const o = Number(kline.o);
+    const h = Math.max(Number(kline.h), Number(state.high?.[idx] ?? kline.h));
+    const l = Math.min(Number(kline.l), Number(state.low?.[idx] ?? kline.l));
+    if (state.open) state.open[idx] = o;
+    if (state.high) state.high[idx] = h;
+    if (state.low) state.low[idx] = l;
+    if (state.close) state.close[idx] = price;
+    if (state.yAt && state.liveXAt && state.liveYScale) {
+      const dummy = new THREE.Object3D();
+      const ch = Math.max(0.08, (h - l) * state.liveYScale);
+      const mid = (h + l) / 2;
+      dummy.position.set(state.liveXAt(idx), state.yAt(mid), 0);
+      dummy.scale.set(1, ch, 1);
+      dummy.updateMatrix();
+      state.liveCandlesMesh.setMatrixAt(idx, dummy.matrix);
+      state.liveCandlesMesh.setColorAt(idx, new THREE.Color(price >= o ? 0x10b981 : 0xf43f5e));
+      state.liveCandlesMesh.instanceMatrix.needsUpdate = true;
+      if (state.liveCandlesMesh.instanceColor) state.liveCandlesMesh.instanceColor.needsUpdate = true;
+
+      const yClose = state.yAt(price);
+      for (const geo of [state.livePathGeo, state.liveGlowGeo]) {
+        const pos = geo && geo.attributes && geo.attributes.position;
+        if (pos) {
+          pos.setY(idx, yClose);
+          pos.needsUpdate = true;
+        }
+      }
+    }
+  }
+
+  if (!playheadDot || dataLen < 1) return;
+  if (Math.floor(state.index) >= dataLen - 1) {
+    playheadDot.position.y = state.yAt(price);
+  }
+}
+
+async function refreshLiveData() {
+  try {
+    const keepIndex = state.windowSize === 'all' ? null : Math.floor(state.index);
+    const data = await callBacktest();
+    buildScene(data);
+    const target = startAtEnd ? dataLen - 1 : Math.min(dataLen - 1, keepIndex == null ? dataLen - 1 : keepIndex);
+    state.index = target;
+    state.lastHudIndex = target;
+    updatePlayhead(target);
+    updateHud(target);
+    if (state.windowSize === 'all') fitAll(); else applyWindow(target);
+    if (liveLastPrice != null) applyLivePrice(liveLastPrice);
+    connectLiveStream();
+  } catch (_) {}
+}
+
+function connectLiveStream() {
+  if (!liveEnabled) return;
+  const symbol = liveSymbol || String(payload.bot?.symbol || simConfig?.symbol || '').toLowerCase();
+  const interval = liveInterval || String(payload.bot?.interval || simConfig?.interval || '').toLowerCase();
+  if (!symbol || !interval) return;
+  const key = `${liveMarket}:${symbol}:${interval}`;
+  if (key === liveKey && liveSocket && (liveSocket.readyState === WebSocket.OPEN || liveSocket.readyState === WebSocket.CONNECTING)) return;
+  liveKey = key;
+  try { if (liveSocket) liveSocket.close(); } catch (_) {}
+  let ws;
+  try { ws = new WebSocket(liveStreamUrl(symbol, interval)); } catch (_) { return; }
+  liveSocket = ws;
+  ws.onopen = () => {
+    liveFailures = 0;
+    clearTimeout(liveTickTimeout);
+    liveTickTimeout = setTimeout(() => {
+      if (!liveForceDemoHost && liveMarket !== 'spot') {
+        liveForceDemoHost = true;
+        try { ws.close(); } catch (_) {}
+      }
+    }, 5000);
+    const dot = $('sim-ws-dot');
+    if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+  };
+  ws.onmessage = (ev) => {
+    clearTimeout(liveTickTimeout);
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    const k = msg && msg.k;
+    if (!k) return;
+    applyLivePrice(Number(k.c), k);
+    if (k.x) {
+      clearTimeout(liveRefreshTimer);
+      liveRefreshTimer = setTimeout(refreshLiveData, 1000);
+    }
+  };
+  ws.onclose = () => {
+    clearTimeout(liveTickTimeout);
+    const dot = $('sim-ws-dot');
+    if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400';
+    if (!liveEnabled) return;
+    liveSocket = null;
+    liveFailures += 1;
+    const delay = Math.min(60000, 3000 * Math.pow(2, Math.min(liveFailures, 4)));
+    setTimeout(connectLiveStream, delay);
+  };
+  ws.onerror = () => { try { ws.close(); } catch (_) {} };
 }
 
 function resetView() {
@@ -2183,6 +2585,7 @@ async function reapplyAiChanges() {
 function bindControls() {
   $('simulate-btn')?.addEventListener('click', openSimulation);
   $('sim-run')?.addEventListener('click', openSimulation);
+  $('sim-save-params')?.addEventListener('click', saveParamsToPortfolio);
   for (const [toggleId, bodyId, chevronId] of [
     ['sim-live-toggle', 'sim-live-body', 'sim-live-chevron'],
     ['sim-open-toggle', 'sim-open-body', 'sim-open-chevron'],
@@ -2286,6 +2689,19 @@ function bindControls() {
     if (state.follow && state.windowSize !== 'all') applyWindow(Math.floor(state.index));
   });
   $('sim-pause-trade')?.addEventListener('change', (e) => { state.pauseOnTrade = e.target.checked; });
+  $('sim-projection')?.addEventListener('change', (e) => {
+    state.projEnabled = e.target.checked;
+    recomputeProjCandles();
+    if (!state.projEnabled) clearProjection();
+    updateProjection(Math.floor(state.index));
+    if (state.windowSize === 'all') fitAll(); else applyWindow(Math.floor(state.index));
+  });
+  $('sim-projection-horizon')?.addEventListener('change', (e) => {
+    state.projHorizonMin = parseInt(e.target.value, 10) || 30;
+    recomputeProjCandles();
+    updateProjection(Math.floor(state.index));
+    if (state.windowSize === 'all') fitAll(); else applyWindow(Math.floor(state.index));
+  });
   $('sim-window')?.addEventListener('change', (e) => {
     state.windowSize = e.target.value === 'all' ? 'all' : parseInt(e.target.value, 10);
     if (state.windowSize === 'all') fitAll(); else applyWindow(Math.floor(state.index));

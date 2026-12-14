@@ -22,7 +22,7 @@
         .form-input:focus { border-color: #38bdf8; }
     </style>
 </head>
-<body data-sim-page="1" data-sim-source="{{ sim_source|default:'backtest' }}" data-return-url="{{ chart_url }}">
+<body data-sim-page="1" data-sim-source="{{ sim_source|default:'backtest' }}" data-return-url="{{ chart_url }}" data-live-feed="{{ bot.account.environment|default:'DEMO'|lower }}">
     <div id="sim-overlay" class="h-screen w-screen bg-[#05080c] flex flex-col overflow-hidden">
         <div class="flex items-center justify-between gap-3 px-5 py-3 border-b border-gray-800 bg-[#0d1117]/90 shrink-0">
             <div class="min-w-0">
@@ -73,15 +73,24 @@
                     <button type="button" id="sim-controls-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1.5">
                         <i id="sim-controls-chevron" class="fa-solid fa-chevron-right text-[8px]"></i> Controls
                     </button>
-                    <button type="button" id="sim-run" class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/40">
-                        <i class="fa-solid fa-play mr-0.5"></i> Run
-                    </button>
+                    <div class="flex items-center gap-1.5">
+                        <span id="sim-ws-badge" class="inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-0.5 rounded bg-gray-900 border border-gray-700 text-gray-300" title="Live WebSocket price">
+                            <span id="sim-ws-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                            <span id="sim-ws-price" class="font-bold text-cyan-300">--</span>
+                        </span>
+                        <button type="button" id="sim-run" class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/40">
+                            <i class="fa-solid fa-play mr-0.5"></i> Run
+                        </button>
+                    </div>
                 </div>
                 <div id="sim-controls-wrap" class="hidden">
                 <div class="flex items-center justify-between mb-1.5">
                     <button type="button" id="sim-params-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1.5">
                         <i id="sim-params-chevron" class="fa-solid fa-chevron-right text-[8px]"></i>
                         Parameters <span class="text-gray-600 normal-case tracking-normal">· editable</span>
+                    </button>
+                    <button type="button" id="sim-save-params" class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40" title="Save parameters to portfolio bot (keeps existing Qty)">
+                        <i class="fa-solid fa-floppy-disk mr-1"></i>Save
                     </button>
                 </div>
                 <div id="sim-params-wrap" class="hidden">
@@ -111,6 +120,8 @@
                             <div class="flex justify-between gap-1.5"><span class="text-gray-500">P/L</span><span id="sim-open-pnl" class="text-gray-200 text-right">--</span></div>
                             <div class="flex justify-between gap-1.5"><span class="text-gray-500">Peak P/L</span><span id="sim-open-peak" class="text-gray-200 text-right">--</span></div>
                             <div class="flex justify-between gap-1.5"><span class="text-gray-500">Guard</span><span id="sim-open-guard" class="text-gray-200 text-right">--</span></div>
+                            <div class="flex justify-between gap-1.5"><span class="text-gray-500">Stop-loss</span><span id="sim-open-stop" class="text-rose-300 text-right">--</span></div>
+                            <div class="flex justify-between gap-1.5"><span class="text-gray-500">Target</span><span id="sim-open-target" class="text-emerald-300 text-right">--</span></div>
                         </div>
                     </div>
                 </div>
@@ -127,6 +138,13 @@
                     <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="sim-show-trades" checked class="accent-cyan-500"> Trades</label>
                     <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="sim-follow" checked class="accent-cyan-500"> Follow</label>
                     <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="sim-pause-trade" class="accent-cyan-500"> Pause on trade</label>
+                    <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="sim-projection" checked class="accent-cyan-500"> Projection</label>
+                    <select id="sim-projection-horizon" class="form-input !py-0.5 !px-1 text-[10px] font-mono" title="Forward projection window">
+                        <option value="15">15m</option>
+                        <option value="30" selected>30m</option>
+                        <option value="60">60m</option>
+                        <option value="120">120m</option>
+                    </select>
                 </div>
                 <div class="mt-4 pt-3 border-t border-gray-800">
                     <button type="button" id="sim-legend-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 mb-1.5 flex items-center gap-1.5">
@@ -137,6 +155,8 @@
                         <span class="text-cyan-300">━</span> close path &nbsp; <span class="text-amber-300">━</span> VWAP / middle<br>
                         <span class="text-emerald-300">▲</span> BUY &nbsp; <span class="text-rose-300">▼</span> SELL &nbsp; <span class="text-blue-400">●</span> BUYCLOSE &nbsp; <span class="text-rose-400">●</span> SELLCLOSE<br>
                         <span class="text-white">▲▼</span> 2σ pivot high / low<br>
+                        <span class="text-rose-400">┄</span> stop-loss &nbsp; <span class="text-emerald-400">┄</span> target &nbsp; <span class="text-amber-300">┄</span> trail guard<br>
+                        Forward projection · next 15/30/60/120m from the playhead<br>
                         Windowed replay · scroll to zoom · drag to pan
                     </div>
                 </div>

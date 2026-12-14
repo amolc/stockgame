@@ -331,6 +331,7 @@ def account_detail_view(request, account_id: int):
         iv = s.bot_config.interval if s.bot_config else '5m'
         s.close_timestamp = s.timestamp + _interval_timedelta(iv)
         s.visual_html = _signal_visual_html(s)
+    signals_list.sort(key=lambda s: (s.close_timestamp, s.id), reverse=True)
     active_count = sum(1 for b in bots if b.is_active)
     context = {
         'account': account,
@@ -786,10 +787,12 @@ def api_bot_trades_replay_view(request, bot_id: int):
 def bot_compare_view(request, bot_id: int):
     """Side-by-side executed-trades replay and strategy backtest for one bot."""
     bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
+    market = (bot.account.market if bot.account_id else 'futures') or 'futures'
+    query = f'?at=end&live=1&market={market}'
     return render(request, 'trading/bot_compare.html', {
         'bot': bot,
-        'trades_url': reverse('trading:bot_trades_chart', args=[bot.id]),
-        'backtest_url': reverse('trading:bot_simulate', args=[bot.id]),
+        'trades_url': reverse('trading:bot_trades_chart', args=[bot.id]) + query,
+        'backtest_url': reverse('trading:bot_simulate', args=[bot.id]) + query,
     })
 
 
@@ -1229,18 +1232,23 @@ def api_status_view(request):
         }
         for s in signal_qs[:500]
     ]
+    recent_signals.sort(key=lambda s: (s['close_timestamp'], s['id']), reverse=True)
 
     # Deduplicate market error summary while preserving order
     unique_errors = list(dict.fromkeys(market_errors))
 
     exchange_positions = []
+    exchange_positions_ok = False
     if account_id is not None and account_id in client_cache and account_id not in failed_accounts:
         try:
-            pos_list = client_cache[account_id].get_exchange_positions()
+            pos_client = client_cache[account_id]
+            pos_list = pos_client.get_exchange_positions()
             if isinstance(pos_list, list):
                 exchange_positions = pos_list
+                exchange_positions_ok = bool(getattr(pos_client, 'is_authenticated', False))
         except Exception:
             exchange_positions = []
+            exchange_positions_ok = False
 
     return JsonResponse({
         'ok': True,
@@ -1253,6 +1261,7 @@ def api_status_view(request):
         'accounts': accounts_data,
         'bots': bots_data,
         'exchange_positions': exchange_positions,
+        'exchange_positions_ok': exchange_positions_ok,
         'total_trades': trade_qs.count(),
         'total_signals': signal_qs.count(),
         'recent_trades': recent_trades,
@@ -1994,6 +2003,17 @@ def toggle_account_bots_view(request, account_id: int):
         'is_active': active_flag,
         'updated_count': updated,
     })
+
+
+@_superadmin_required(api=True)
+@require_POST
+def sync_account_positions_view(request, account_id: int):
+    """Reconcile DB OPEN trades with live Binance exchange positions for an account."""
+    from trading.services.execution_service import ExecutionService
+    account = get_object_or_404(TradingAccount, id=account_id)
+    res = ExecutionService.reconcile_account_positions(account)
+    status_code = 200 if res.get('ok') else 400
+    return JsonResponse(res, status=status_code)
 
 
 @_superadmin_required(api=True)
