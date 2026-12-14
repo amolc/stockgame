@@ -70,8 +70,19 @@
         </div>
     </header>
 
-    <!-- Status Banner -->
-    <div id="status-banner" class="hidden mt-4 p-3 rounded-lg border text-xs font-mono"></div>
+    <!-- Status Modal -->
+    <div id="status-modal" class="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" style="display:none" onclick="if (event.target === this) hideStatusModal()">
+        <div class="w-full max-w-md rounded-xl border border-gray-700 bg-[#0d1117] shadow-2xl overflow-hidden">
+            <div class="flex items-center justify-between px-4 py-3 border-b border-gray-800">
+                <div id="status-modal-title" class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-circle-check text-emerald-400"></i> Success</div>
+                <button type="button" onclick="hideStatusModal()" class="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div id="status-modal-body" class="p-4 text-xs font-mono text-gray-200 whitespace-pre-wrap break-words"></div>
+            <div class="px-4 pb-4 flex justify-end">
+                <button type="button" onclick="hideStatusModal()" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium">OK</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Active Strategy Rules (BUY / BUYCLOSE / SELL / SELLCLOSE) -->
     <div class="mt-6 glass-card p-4">
@@ -636,13 +647,29 @@
             }
         }
 
+        let statusModalTimer = null;
         function showBanner(msg, type = 'info') {
-            const el = document.getElementById('status-banner');
-            el.classList.remove('hidden', 'bg-emerald-950/60', 'border-emerald-500/40', 'text-emerald-300', 'bg-rose-950/60', 'border-rose-500/40', 'text-rose-300', 'bg-gray-900', 'border-gray-700', 'text-gray-300');
-            if (type === 'success') el.classList.add('bg-emerald-950/60', 'border-emerald-500/40', 'text-emerald-300');
-            else if (type === 'error') el.classList.add('bg-rose-950/60', 'border-rose-500/40', 'text-rose-300');
-            else el.classList.add('bg-gray-900', 'border-gray-700', 'text-gray-300');
-            el.textContent = msg;
+            const modal = document.getElementById('status-modal');
+            const title = document.getElementById('status-modal-title');
+            const body = document.getElementById('status-modal-body');
+            if (!modal || !title || !body) return;
+            const isError = type === 'error';
+            const isSuccess = type === 'success';
+            const icon = isError ? 'fa-circle-exclamation text-rose-400' : (isSuccess ? 'fa-circle-check text-emerald-400' : 'fa-circle-info text-cyan-400');
+            const label = isError ? 'Error' : (isSuccess ? 'Success' : 'Info');
+            title.innerHTML = `<i class="fa-solid ${icon}"></i> ${label}`;
+            title.className = `text-sm font-bold ${isError ? 'text-rose-300' : (isSuccess ? 'text-emerald-300' : 'text-cyan-300')} flex items-center gap-2`;
+            body.textContent = msg;
+            modal.style.display = 'flex';
+            if (statusModalTimer) clearTimeout(statusModalTimer);
+            statusModalTimer = null;
+            if (!isError) statusModalTimer = setTimeout(hideStatusModal, 4000);
+        }
+        function hideStatusModal() {
+            if (statusModalTimer) clearTimeout(statusModalTimer);
+            statusModalTimer = null;
+            const modal = document.getElementById('status-modal');
+            if (modal) modal.style.display = 'none';
         }
 
         function switchAccountTab(tab) {
