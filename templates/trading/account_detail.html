@@ -433,10 +433,37 @@
         </div>
 
         <div class="glass-card p-5">
-            <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
-                <span><i class="fa-solid fa-receipt text-amber-400 mr-2"></i> {{ account.name }} Executed Trades</span>
-                <span id="trades-count-label" class="text-xs text-gray-400">{{ total_trades_count }} total</span>
-            </h2>
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <h2 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-receipt text-amber-400"></i> {{ account.name }} Executed Trades
+                    <span id="trades-count-label" class="text-xs font-normal text-gray-400">{{ total_trades_count }} total</span>
+                </h2>
+                <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                    <select id="trades-filter-symbol" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
+                        <option value="">All Pairs</option>
+                    </select>
+                    <select id="trades-filter-side" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
+                        <option value="">All Sides</option>
+                        <option value="LONG">LONG</option>
+                        <option value="SHORT">SHORT</option>
+                    </select>
+                    <select id="trades-filter-status" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
+                        <option value="">All Status</option>
+                        <option value="OPEN">HOLDING</option>
+                        <option value="WIN">WIN</option>
+                        <option value="LOSS">LOSS</option>
+                    </select>
+                    <select id="trades-sort" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
+                        <option value="entry_desc">Newest Entry</option>
+                        <option value="entry_asc">Oldest Entry</option>
+                        <option value="exit_desc">Latest Exit</option>
+                        <option value="pnl_desc">Highest PnL</option>
+                        <option value="pnl_asc">Lowest PnL</option>
+                        <option value="symbol_asc">Pair A-Z</option>
+                    </select>
+                    <span id="trades-filtered-summary" class="text-gray-400"></span>
+                </div>
+            </div>
             <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
                 <table class="w-full text-xs text-left">
                     <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
@@ -590,6 +617,82 @@
             return `<a href="/bots/${bot.id}/compare/" target="_blank" class="ml-1.5 inline-flex items-center px-1.5 py-0.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Open compare view"><i class="fa-solid fa-chart-line"></i></a>`;
         }
 
+        function applyTradesFilterSort() {
+            if (lastStatusPayload) renderTradesTable(lastStatusPayload);
+        }
+
+        function renderTradesTable(data) {
+            const bots = data.bots || [];
+            const allTrades = data.recent_trades || [];
+            const symSel = document.getElementById('trades-filter-symbol');
+            if (symSel) {
+                const curSym = symSel.value;
+                const syms = Array.from(new Set(allTrades.map(t => t.symbol).filter(Boolean))).sort();
+                symSel.innerHTML = '<option value="">All Pairs</option>' + syms.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+                if (syms.includes(curSym)) symSel.value = curSym;
+            }
+            const fSym = symSel ? symSel.value : '';
+            const fSide = document.getElementById('trades-filter-side')?.value || '';
+            const fStatus = document.getElementById('trades-filter-status')?.value || '';
+            const sortBy = document.getElementById('trades-sort')?.value || 'entry_desc';
+
+            let rows = allTrades.filter(t => {
+                if (fSym && t.symbol !== fSym) return false;
+                if (fSide && (t.side || 'LONG') !== fSide) return false;
+                if (fStatus === 'OPEN' && t.status !== 'OPEN') return false;
+                if (fStatus === 'WIN' && !(t.status !== 'OPEN' && t.is_win)) return false;
+                if (fStatus === 'LOSS' && !(t.status !== 'OPEN' && !t.is_win)) return false;
+                return true;
+            });
+
+            rows.sort((a, b) => {
+                if (sortBy === 'entry_asc') return (a.entry_time || '').localeCompare(b.entry_time || '') || a.id - b.id;
+                if (sortBy === 'exit_desc') return (b.exit_time || '').localeCompare(a.exit_time || '') || b.id - a.id;
+                if (sortBy === 'pnl_desc') return (b.pnl ?? -1e12) - (a.pnl ?? -1e12);
+                if (sortBy === 'pnl_asc') return (a.pnl ?? 1e12) - (b.pnl ?? 1e12);
+                if (sortBy === 'symbol_asc') return (a.symbol || '').localeCompare(b.symbol || '') || b.id - a.id;
+                return (b.entry_time || '').localeCompare(a.entry_time || '') || b.id - a.id;
+            });
+
+            const summaryEl = document.getElementById('trades-filtered-summary');
+            if (summaryEl) {
+                const closed = rows.filter(t => t.status !== 'OPEN');
+                const wins = closed.filter(t => t.is_win).length;
+                const net = closed.reduce((acc, t) => acc + (Number(t.pnl) || 0), 0);
+                const netCls = net >= 0 ? 'text-emerald-400' : 'text-rose-400';
+                summaryEl.innerHTML = `${rows.length}/${allTrades.length} · W/L ${wins}/${closed.length - wins} · <span class="${netCls} font-bold">${net >= 0 ? '+' : '-'}$${Math.abs(net).toFixed(2)}</span>`;
+            }
+
+            const tradesBody = document.getElementById('trades-tbody');
+            if (!tradesBody) return;
+            if (rows.length === 0) {
+                tradesBody.innerHTML = '<tr><td colspan="10" class="py-4 text-center text-gray-500">No matching trades.</td></tr>';
+                return;
+            }
+            tradesBody.innerHTML = rows.map(t => {
+                const exitStr = t.exit_price !== null ? fmtPrice(t.exit_price) : '-';
+                const entryTimeStr = t.entry_time ? formatIST(t.entry_time) : '-';
+                const exitTimeStr = t.exit_time ? formatIST(t.exit_time) : '-';
+                const pnlStr = t.pnl !== null ? `${t.pnl >= 0 ? '+' : ''}$${t.pnl.toFixed(2)}` : '-';
+                const pnlCls = t.pnl === null ? 'text-gray-400' : (t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+                let badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>';
+                if (t.status === 'OPEN') badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>';
+                else if (t.is_win) badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>';
+                return `<tr>
+                    <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">#${t.id}</td>
+                    <td class="py-2.5 pr-3 text-cyan-400 whitespace-nowrap">${escapeHtml(t.symbol)}${chartLinkHtml(t.symbol, bots)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
+                    <td class="py-2.5 pr-3 text-white whitespace-nowrap">${fmtPrice(t.entry_price)}</td>
+                    <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(entryTimeStr)}</td>
+                    <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${t.quantity.toFixed(5)}</td>
+                    <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${exitStr}</td>
+                    <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(exitTimeStr)}</td>
+                    <td class="py-2.5 pr-3 font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
+                    <td class="py-2.5 pr-3 whitespace-nowrap">${badge}</td>
+                    <td class="py-2.5 pr-4 text-[11px] text-gray-300 truncate max-w-[240px]" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</td>
+                </tr>`;
+            }).join('');
+        }
+
         function renderTables(data) {
             const bots = data.bots || [];
             const tc = document.getElementById('trades-count-label');
@@ -597,35 +700,7 @@
             if (tc && data.total_trades !== undefined) tc.textContent = `${data.total_trades} total`;
             if (sc && data.total_signals !== undefined) sc.textContent = `${data.total_signals} total`;
 
-            const tradesBody = document.getElementById('trades-tbody');
-            if (tradesBody) {
-                if (!data.recent_trades || data.recent_trades.length === 0) {
-                    tradesBody.innerHTML = '<tr><td colspan="10" class="py-4 text-center text-gray-500">No executed trades recorded yet.</td></tr>';
-                } else {
-                    tradesBody.innerHTML = data.recent_trades.map(t => {
-                        const exitStr = t.exit_price !== null ? fmtPrice(t.exit_price) : '-';
-                        const entryTimeStr = t.entry_time ? formatIST(t.entry_time) : '-';
-                        const exitTimeStr = t.exit_time ? formatIST(t.exit_time) : '-';
-                        const pnlStr = t.pnl !== null ? `${t.pnl >= 0 ? '+' : ''}$${t.pnl.toFixed(2)}` : '-';
-                        const pnlCls = t.pnl === null ? 'text-gray-400' : (t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
-                        let badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>';
-                        if (t.status === 'OPEN') badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>';
-                        else if (t.is_win) badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>';
-                        return `<tr>
-                            <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">#${t.id}</td>
-                            <td class="py-2.5 pr-3 text-cyan-400 whitespace-nowrap">${escapeHtml(t.symbol)}${chartLinkHtml(t.symbol, bots)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
-                            <td class="py-2.5 pr-3 text-white whitespace-nowrap">${fmtPrice(t.entry_price)}</td>
-                            <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(entryTimeStr)}</td>
-                            <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${t.quantity.toFixed(5)}</td>
-                            <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${exitStr}</td>
-                            <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(exitTimeStr)}</td>
-                            <td class="py-2.5 pr-3 font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
-                            <td class="py-2.5 pr-3 whitespace-nowrap">${badge}</td>
-                            <td class="py-2.5 pr-4 text-[11px] text-gray-300 truncate max-w-[240px]" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</td>
-                        </tr>`;
-                    }).join('');
-                }
-            }
+            renderTradesTable(data);
 
             const sigBody = document.getElementById('signals-tbody');
             if (sigBody) {

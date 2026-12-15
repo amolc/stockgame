@@ -424,6 +424,8 @@ class StdDevStrategyService:
         """
         close_p = float(row["close"])
         open_p = float(row["open"])
+        high_p = float(row.get("high", close_p))
+        low_p = float(row.get("low", close_p))
         vwap = float(row["vwap"]) if not pd.isna(row.get("vwap", np.nan)) else float(row["middle"])
         prev_close = float(prev_row["close"])
         prev_vwap = (
@@ -487,13 +489,16 @@ class StdDevStrategyService:
                         f"StdDev Short Catastrophe SL {stop_size:.2f}σ: {slope_txt} | Close (${close_p:,.2f}) >= Stop (${stop:,.2f})",
                     )
 
-        if entry_p is not None and entry_dev > 0 and arm > 0 and giveback > 0:
+        if entry_p is not None and dev > 0 and arm > 0 and giveback > 0:
             if side == "LONG":
                 peak = max(float(state.get("peak_close", entry_p)), close_p)
                 state["peak_close"] = peak
-                gain_sigma = (peak - float(entry_p)) / entry_dev
-                if gain_sigma >= arm:
-                    guard = peak - giveback * entry_dev
+                gain_sigma = (peak - float(entry_p)) / entry_dev if entry_dev > 0 else 0.0
+                arm_level = vwap + arm * dev
+                if high_p >= arm_level or close_p >= arm_level:
+                    state["guard_armed"] = True
+                if state.get("guard_armed"):
+                    guard = peak - giveback * dev
                     state["guard_stop"] = max(float(state.get("guard_stop", guard)), guard)
                 guard = state.get("guard_stop")
                 if guard is not None and close_p <= guard:
@@ -504,9 +509,12 @@ class StdDevStrategyService:
             else:
                 trough = min(float(state.get("peak_close", entry_p)), close_p)
                 state["peak_close"] = trough
-                gain_sigma = (float(entry_p) - trough) / entry_dev
-                if gain_sigma >= arm:
-                    guard = trough + giveback * entry_dev
+                gain_sigma = (float(entry_p) - trough) / entry_dev if entry_dev > 0 else 0.0
+                arm_level = vwap - arm * dev
+                if low_p <= arm_level or close_p <= arm_level:
+                    state["guard_armed"] = True
+                if state.get("guard_armed"):
+                    guard = trough + giveback * dev
                     state["guard_stop"] = min(float(state.get("guard_stop", guard)), guard)
                 guard = state.get("guard_stop")
                 if guard is not None and close_p >= guard:
@@ -517,17 +525,28 @@ class StdDevStrategyService:
 
         exit_vwap_raw = row.get("exit_vwap", np.nan)
         exit_vwap = float(exit_vwap_raw) if not pd.isna(exit_vwap_raw) else vwap
+        flipped = (slope_lbl == "negative") if side == "LONG" else (slope_lbl == "positive")
         if side == "LONG":
             if bool(row.get("exit_long_signal")) and is_red and strong and _trend_gate_ok():
                 return (
                     "BUYCLOSE",
                     f"StdDev Long Exit: strong red candle crossed below exit VWAP (${exit_vwap:,.2f}) at ${close_p:,.2f} | {slope_txt}",
                 )
+            if gate_mode >= 1 and flipped and close_p < exit_vwap:
+                return (
+                    "BUYCLOSE",
+                    f"StdDev Long Exit: slope flipped negative while Close (${close_p:,.2f}) < exit VWAP (${exit_vwap:,.2f}) | {slope_txt}",
+                )
         else:
             if bool(row.get("exit_short_signal")) and is_green and strong and _trend_gate_ok():
                 return (
                     "SELLCLOSE",
                     f"StdDev Short Exit: strong green candle crossed above exit VWAP (${exit_vwap:,.2f}) at ${close_p:,.2f} | {slope_txt}",
+                )
+            if gate_mode >= 1 and flipped and close_p > exit_vwap:
+                return (
+                    "SELLCLOSE",
+                    f"StdDev Short Exit: slope flipped positive while Close (${close_p:,.2f}) > exit VWAP (${exit_vwap:,.2f}) | {slope_txt}",
                 )
         return None, ""
 

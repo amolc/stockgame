@@ -771,15 +771,27 @@ function buildScene(data) {
     const entryDev = Number.isFinite(bandDev) && bandDev > 0 ? bandDev : 0;
     let peak = entryPrice;
     let guard = null;
+    let armed = false;
     let spanAtEnd = null;
     for (let k = entryIdx; k <= end; k++) {
       const px = Number(state.close[k]);
+      const hiK = Number(state.high?.[k]);
+      const loK = Number(state.low?.[k]);
+      const midK = Number(bands.middle?.[k]);
+      const devK = Number(bands.upper1?.[k]) - midK;
+      const curDev = Number.isFinite(devK) && devK > 0 ? devK : entryDev;
       if (Number.isFinite(px)) {
         const nextPeak = isShort ? Math.min(peak, px) : Math.max(peak, px);
         peak = nextPeak;
-        const gainSigma = entryDev > 0 ? (isShort ? (entryPrice - peak) : (peak - entryPrice)) / entryDev : 0;
-        if (armSigma > 0 && givebackSigma > 0 && gainSigma >= armSigma) {
-          const candidate = isShort ? peak + givebackSigma * entryDev : peak - givebackSigma * entryDev;
+        const armLvl = Number.isFinite(midK) && curDev > 0
+          ? (isShort ? midK - armSigma * curDev : midK + armSigma * curDev)
+          : (isShort ? entryPrice - armSigma * entryDev : entryPrice + armSigma * entryDev);
+        const touchPx = isShort ? (Number.isFinite(loK) ? Math.min(loK, px) : px) : (Number.isFinite(hiK) ? Math.max(hiK, px) : px);
+        if (armSigma > 0 && givebackSigma > 0 && (isShort ? touchPx <= armLvl : touchPx >= armLvl)) {
+          armed = true;
+        }
+        if (armed && curDev > 0) {
+          const candidate = isShort ? peak + givebackSigma * curDev : peak - givebackSigma * curDev;
           guard = guard == null ? candidate : (isShort ? Math.min(guard, candidate) : Math.max(guard, candidate));
         }
       }
