@@ -19,7 +19,7 @@ jobs:
       - name: Deploy over SSH
         env:
           PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          HOSTNAME: stockgame.80startups.com
+          HOSTNAME: stockgame.quantbots.co
           USER_NAME: ubuntu
           TARGET_DIR: /home/ubuntu/stockgame
         run: |
@@ -68,7 +68,8 @@ jobs:
 
           echo "Restarting all 4 PM2 services..."
           pm2 restart stockgame 
-          pm2 restart stockgame-ws-hub 
+          pm2 restart stockgame-bot
+          pm2 restart stockgame-ws-hub
           pm2 restart stockgame-celery 
           pm2 restart stockgame-celery-beat 
           pm2 save
