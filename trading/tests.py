@@ -1171,7 +1171,7 @@ class OptimizedArchitectureTests(TestCase):
         self.assertIn("=== SIMULATION LOG ===", data["log"])
         self.assertIn("--- SUMMARY ---", data["log"])
         self.assertEqual(data["report"]["diagnosis"], "Gives back profit.")
-        self.assertEqual(data["suggestions"]["profit_arm_sigma"], 5.0)
+        self.assertEqual(data["suggestions"]["profit_arm_sigma"], 2.0)
         self.assertEqual(data["suggestions"]["stop_loss_sigma"], 0.5)
         self.assertIs(data["suggestions"]["use_slope"], False)
         self.assertNotIn("not_a_param", data["suggestions"])
@@ -1184,7 +1184,7 @@ class OptimizedArchitectureTests(TestCase):
         self.assertEqual(stored.after_summary.get("net_pnl"), 1.0)
         self.assertIn("profit_arm_sigma", stored.suggestions)
         bot.refresh_from_db()
-        self.assertEqual(bot.strategy_params.get("profit_arm_sigma"), 5.0)
+        self.assertEqual(bot.strategy_params.get("profit_arm_sigma"), 2.0)
         self.assertEqual(bot.strategy_params.get("stop_loss_sigma"), 0.5)
 
         history_resp = views.api_bot_simulate_ai_history_view.__wrapped__(
@@ -1402,16 +1402,16 @@ class OptimizedArchitectureTests(TestCase):
         state = {"entry_price": 101.0, "entry_dev": 1.0, "entry_degree": 40.0}
         prev = row(100.0, 100.0, 100.0, "positive", 40.0)
         # No confirmed exit signal -> hold.
-        self.assertIsNone(S._step_reversal_exit("LONG", row(99.0, 101.0, 100.0, "positive", 39.0), prev, state)[0])
+        self.assertIsNone(S._step_reversal_exit("LONG", row(99.0, 101.0, 100.0, "positive", 39.0), prev, state, stop_loss_sigma=2.5)[0])
         # Confirmed long-exit signal from the separate exit VWAP -> close even if slope is positive.
         self.assertEqual(
-            S._step_reversal_exit("LONG", row(99.0, 101.0, 100.0, "positive", 39.0, long_exit=True), prev, state)[0],
+            S._step_reversal_exit("LONG", row(99.0, 101.0, 100.0, "positive", 39.0, long_exit=True), prev, state, stop_loss_sigma=2.5)[0],
             "BUYCLOSE",
         )
         # Confirmed short-exit signal from the separate exit VWAP -> close even if slope is negative.
-        self.assertIsNone(S._step_reversal_exit("SHORT", row(101.0, 99.0, 100.0, "negative", -39.0), prev, state)[0])
+        self.assertIsNone(S._step_reversal_exit("SHORT", row(101.0, 99.0, 100.0, "negative", -39.0), prev, state, stop_loss_sigma=2.5)[0])
         self.assertEqual(
-            S._step_reversal_exit("SHORT", row(101.0, 99.0, 100.0, "negative", -39.0, short_exit=True), prev, state)[0],
+            S._step_reversal_exit("SHORT", row(101.0, 99.0, 100.0, "negative", -39.0, short_exit=True), prev, state, stop_loss_sigma=2.5)[0],
             "SELLCLOSE",
         )
 

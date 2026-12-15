@@ -33,9 +33,9 @@ PARAM_SPECS: Dict[str, Dict[str, Tuple[Any, Optional[float], Optional[float]]]] 
         "entry_confirm_bars": (int, 0, 5),
         "exit_confirm_bars": (int, 0, 5),
         "exit_body_multiplier": (float, 0.1, 3.0),
-        "stop_loss_sigma": (float, 0.5, 6.0),
-        "profit_arm_sigma": (float, 0.2, 5.0),
-        "profit_giveback_sigma": (float, 0.1, 3.0),
+        "stop_loss_sigma": (float, 0.5, 2.0),
+        "profit_arm_sigma": (float, 0.5, 2.0),
+        "profit_giveback_sigma": (float, 0.1, 0.5),
         "slope_decay_deg": (float, 5.0, 60.0),
         "exit_trend_gate": (int, 0, 4),
     },
@@ -346,8 +346,9 @@ def _strategy_description(strategy: str) -> str:
         "StdDev regression strategy: trend-following entries on an entry-VWAP crossover, "
         "confirmed on the next candle and gated by the slope angle. Exits use a separate "
         "exit-VWAP window (different from the entry VWAP) confirmed on the next candle. When the "
-        "opposite side's confirmed entry also exists, the position flips. A profit-guard "
-        "give-back trail and a wide catastrophe stop also close trades. The exit_trend_gate keeps "
+        "opposite side's confirmed entry also exists, the position flips. A tight profit-guard "
+        "trail (default arm=1.2σ, give-back=0.25σ) and a strict 1.0σ stop loss (-1σ for LONG, "
+        "+1σ for SHORT; never wide 3σ/4σ stops) also close trades. The exit_trend_gate keeps "
         "the fast exit-VWAP cross from cutting a still-valid trend: 0=off, 1=slope flip, "
         "2=slope decay, 3=below minimum angle, 4=cut losers only. Heikin-Ashi candles are used."
     )
@@ -465,6 +466,10 @@ The attached images are:
 User feedback and instructions (treat these as high priority where consistent with the data):
 {user_note or "none"}
 
+Core StdDev risk & trailing principles (MUST follow):
+- Default stop_loss_sigma is 1.0 (-1σ for LONG, +1σ for SHORT). Never suggest wide stops like 3.0σ or 4.0σ (max 2.0σ).
+- Keep a tight trailing target: profit_arm_sigma around 1.0-1.5σ and profit_giveback_sigma around 0.15-0.35σ (max 0.5σ) so winners lock in profit quickly.
+
 Tune ONLY these parameters (do not propose code changes). Keep changes modest and justified:
 {_param_help(bot)}
 
@@ -530,10 +535,10 @@ def _run_stddev(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: fl
         entry_confirm_bars=int(params.get("entry_confirm_bars", 1)),
         exit_confirm_bars=int(params.get("exit_confirm_bars", 1)),
         exit_body_multiplier=float(params.get("exit_body_multiplier", 0.75)),
-        stop_loss_sigma=float(params.get("stop_loss_sigma", 2.5)),
+        stop_loss_sigma=float(params.get("stop_loss_sigma", 1.0)),
         slope_decay_deg=float(params.get("slope_decay_deg", 20.0)),
-        profit_arm_sigma=float(params.get("profit_arm_sigma", 1.0)),
-        profit_giveback_sigma=float(params.get("profit_giveback_sigma", 0.5)),
+        profit_arm_sigma=float(params.get("profit_arm_sigma", 1.2)),
+        profit_giveback_sigma=float(params.get("profit_giveback_sigma", 0.25)),
         exit_trend_gate=int(params.get("exit_trend_gate", 0)),
         qty=qty,
         fee_pct=fee_pct,
@@ -607,9 +612,9 @@ def validate_suggestions(
 
     candidates: List[Dict[str, Any]] = [proposed]
     tweaks = {
-        "profit_arm_sigma": [-0.5, -0.25, 0.25, 0.5],
-        "profit_giveback_sigma": [-0.2, -0.1, 0.1, 0.2],
-        "stop_loss_sigma": [-0.5, 0.5],
+        "profit_arm_sigma": [-0.3, -0.15, 0.15, 0.3],
+        "profit_giveback_sigma": [-0.1, -0.05, 0.05, 0.1],
+        "stop_loss_sigma": [-0.25, 0.25],
         "min_degree": [-10.0, -5.0, 5.0, 10.0],
         "deviation_factor": [-0.3, -0.15, 0.15, 0.3],
         "slope_lookback": [-20, -10, 10, 20],

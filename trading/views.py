@@ -374,12 +374,12 @@ def _bot_strategy_payload(bot):
             'slope_lookback': int(params.get('slope_lookback', 50)),
             'profit_lock_sigma': float(params.get('profit_lock_sigma', 1.25)),
             'profit_lock_gap_sigma': float(params.get('profit_lock_gap_sigma', 0.75)),
-            'stop_loss_sigma': float(params.get('stop_loss_sigma', 2.5)),
+            'stop_loss_sigma': float(params.get('stop_loss_sigma', 1.0)),
             'trail_sigma': float(params.get('trail_sigma', 1.0)),
             'slope_decay_deg': float(params.get('slope_decay_deg', 20.0)),
             'slope_exit_mid_confirm': bool(params.get('slope_exit_mid_confirm', True)),
-            'profit_arm_sigma': float(params.get('profit_arm_sigma', 1.0)),
-            'profit_giveback_sigma': float(params.get('profit_giveback_sigma', 0.5)),
+            'profit_arm_sigma': float(params.get('profit_arm_sigma', 1.2)),
+            'profit_giveback_sigma': float(params.get('profit_giveback_sigma', 0.25)),
             'entry_vwap_window': int(params.get('entry_vwap_window', 21)),
             'exit_vwap_window': int(params.get('exit_vwap_window', 9)),
             'entry_confirm_bars': int(params.get('entry_confirm_bars', 1)),
@@ -1340,10 +1340,10 @@ def api_backtest_view(request):
             rolling = raw_rolling if isinstance(raw_rolling, bool) else str(raw_rolling).strip().lower() in ('1', 'true', 'yes', 'rolling')
             profit_lock_sigma = max(0.0, float(payload.get('profit_lock_sigma', 1.25)))
             profit_lock_gap_sigma = max(0.0, float(payload.get('profit_lock_gap_sigma', 0.75)))
-            profit_arm_sigma = max(0.0, float(payload.get('profit_arm_sigma', 1.0)))
-            profit_giveback_sigma = max(0.0, float(payload.get('profit_giveback_sigma', 0.5)))
+            profit_arm_sigma = max(0.0, float(payload.get('profit_arm_sigma', 1.2)))
+            profit_giveback_sigma = max(0.0, float(payload.get('profit_giveback_sigma', 0.25)))
             exit_trend_gate = max(0, min(4, int(payload.get('exit_trend_gate', 0))))
-            stop_loss_sigma = max(0.0, float(payload.get('stop_loss_sigma', 2.5)))
+            stop_loss_sigma = max(0.0, float(payload.get('stop_loss_sigma', 1.0)))
             trail_sigma = max(0.1, float(payload.get('trail_sigma', 1.0)))
             slope_decay_deg = max(0.0, float(payload.get('slope_decay_deg', 20.0)))
             raw_mid_confirm = payload.get('slope_exit_mid_confirm', True)
@@ -1502,10 +1502,10 @@ def api_bot_simulate_view(request, bot_id: int):
                 exit_body_multiplier=max(0.1, pick_float('exit_body_multiplier', float(params.get('exit_body_multiplier', 0.75)))),
                 profit_lock_sigma=pick_float('profit_lock_sigma', float(params.get('profit_lock_sigma', 1.25))),
                 profit_lock_gap_sigma=pick_float('profit_lock_gap_sigma', float(params.get('profit_lock_gap_sigma', 0.75))),
-                profit_arm_sigma=pick_float('profit_arm_sigma', float(params.get('profit_arm_sigma', 1.0))),
-                profit_giveback_sigma=pick_float('profit_giveback_sigma', float(params.get('profit_giveback_sigma', 0.5))),
+                profit_arm_sigma=pick_float('profit_arm_sigma', float(params.get('profit_arm_sigma', 1.2))),
+                profit_giveback_sigma=pick_float('profit_giveback_sigma', float(params.get('profit_giveback_sigma', 0.25))),
                 exit_trend_gate=max(0, min(4, pick_int('exit_trend_gate', int(params.get('exit_trend_gate', 0))))),
-                stop_loss_sigma=pick_float('stop_loss_sigma', float(params.get('stop_loss_sigma', 2.5))),
+                stop_loss_sigma=pick_float('stop_loss_sigma', float(params.get('stop_loss_sigma', 1.0))),
                 trail_sigma=pick_float('trail_sigma', float(params.get('trail_sigma', 1.0))),
                 slope_decay_deg=pick_float('slope_decay_deg', float(params.get('slope_decay_deg', 20.0))),
                 slope_exit_mid_confirm=pick_bool('slope_exit_mid_confirm', bool(params.get('slope_exit_mid_confirm', True))),
