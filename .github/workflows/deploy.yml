@@ -66,17 +66,11 @@ jobs:
           echo "Running database migrations..."
           python manage.py migrate --noinput
 
-          echo "Starting/restarting all PM2 services..."
-          for app in stockgame stockgame-ws-hub stockgame-celery stockgame-celery-beat; do
-            if pm2 describe "$app" >/dev/null 2>&1; then
-              pm2 restart "$app" --update-env
-            else
-              pm2 start ecosystem.config.js --only "$app" --update-env
-            fi
-          done
-          if pm2 describe stockgame-bot >/dev/null 2>&1; then
-            pm2 restart stockgame-bot --update-env
-          fi
+          echo "Restarting all 4 PM2 services..."
+          pm2 restart stockgame 
+          pm2 restart stockgame-ws-hub 
+          pm2 restart stockgame-celery 
+          pm2 restart stockgame-celery-beat 
           pm2 save
           pm2 status
 
