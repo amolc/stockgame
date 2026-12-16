@@ -166,6 +166,8 @@ let state = {
   tradeNotes: new Map(),
   targetUpper: null,
   targetLower: null,
+  stopUpper1: null,
+  stopLower1: null,
   intervalMs: 300000,
   projEnabled: true,
   projHorizonMin: 30,
@@ -254,6 +256,8 @@ function disposeScene() {
   state.tradeNotes = new Map();
   state.targetUpper = null;
   state.targetLower = null;
+  state.stopUpper1 = null;
+  state.stopLower1 = null;
   state.projLevels = null;
   projectionGroup = null;
   setPlaying(false);
@@ -509,6 +513,8 @@ function buildScene(data) {
   state.bandLower = bands.lower2 ? bands.lower2.slice(0, n) : (bands.lower1 ? bands.lower1.slice(0, n) : null);
   state.targetUpper = bands.upper2 ? bands.upper2.slice(0, n) : null;
   state.targetLower = bands.lower2 ? bands.lower2.slice(0, n) : null;
+  state.stopUpper1 = bands.upper1 ? bands.upper1.slice(0, n) : null;
+  state.stopLower1 = bands.lower1 ? bands.lower1.slice(0, n) : null;
   state.intervalMs = (() => {
     const diffs = [];
     for (let k = 1; k < n; k++) {
@@ -754,8 +760,8 @@ function buildScene(data) {
   tradeGroup.visible = !!$('sim-show-trades')?.checked;
 
   state.tradeAt = new Array(n).fill(null);
-  const armSigma = Number(simConfig?.params?.profit_arm_sigma ?? 1.0);
-  const givebackSigma = Number(simConfig?.params?.profit_giveback_sigma ?? 0.5);
+  const armSigma = Number(simConfig?.params?.profit_arm_sigma ?? 1.2);
+  const givebackSigma = Number(simConfig?.params?.profit_giveback_sigma ?? 0.25);
   try {
   for (const marker of (chart.trade_markers || [])) {
     const entryIdx = idxOf(marker.entry_time);
@@ -890,14 +896,14 @@ function buildScene(data) {
   playheadGroup = new THREE.Group();
   playheadLine = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, yAt(minP) - 4, 4),
-      new THREE.Vector3(0, yAt(maxP) + 4, 4),
+      new THREE.Vector3(0, yAt(minP) - 4, -1),
+      new THREE.Vector3(0, yAt(maxP) + 4, -1),
     ]),
-    new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.85 })
+    new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.22 })
   );
   playheadDot = new THREE.Mesh(
-    new THREE.SphereGeometry(1.0, 16, 12),
-    new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x0e7490, emissiveIntensity: 0.9 })
+    new THREE.SphereGeometry(0.55, 14, 10),
+    new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x0e7490, emissiveIntensity: 0.7, transparent: true, opacity: 0.75 })
   );
   playheadGroup.add(playheadLine, playheadDot);
   scene.add(playheadGroup);
@@ -1532,6 +1538,7 @@ function updateAxes() {
   }
   if (state.projLevels) {
     const levels = [
+      ['1σ SL', state.projLevels.bandStop, '#fb7185'],
       ['SL', state.projLevels.stop, '#f87171'],
       ['TP', state.projLevels.target, '#34d399'],
       ['TRAIL', state.projLevels.guard, '#fbbf24'],
@@ -1574,11 +1581,14 @@ function projectionFor(index) {
   if (sigma > 0 && entryDev > 0) {
     stop = ot.isShort ? ot.entryPrice + sigma * entryDev : ot.entryPrice - sigma * entryDev;
   }
+  const bandStopArr = ot.isShort ? state.stopUpper1 : state.stopLower1;
+  const bandStopVal = bandStopArr ? Number(bandStopArr[i]) : NaN;
+  const bandStop = Number.isFinite(bandStopVal) ? bandStopVal : null;
   const targetArr = ot.isShort ? state.targetLower : state.targetUpper;
   const targetVal = targetArr ? Number(targetArr[i]) : NaN;
   const target = Number.isFinite(targetVal) ? targetVal : null;
   const guard = ot.guard != null && Number.isFinite(Number(ot.guard)) ? Number(ot.guard) : null;
-  return { idx: i, ot, stop, target, guard, horizonIdx: i + state.projCandles };
+  return { idx: i, ot, stop, bandStop, target, guard, horizonIdx: i + state.projCandles };
 }
 
 function clearProjection() {
@@ -1614,6 +1624,12 @@ function updateProjection(index) {
   const x0 = state.xAt(proj.idx);
   const x1 = state.xAt(proj.horizonIdx);
   const z = 4.2;
+  if (proj.bandStop != null) {
+    addProjectionLine([
+      new THREE.Vector3(x0, state.yAt(proj.bandStop), z),
+      new THREE.Vector3(x1, state.yAt(proj.bandStop), z),
+    ], 0xfb7185, 0.85, true);
+  }
   if (proj.stop != null) {
     addProjectionLine([
       new THREE.Vector3(x0, state.yAt(proj.stop), z),
@@ -1648,7 +1664,7 @@ function updateProjection(index) {
     new THREE.Vector3(x1, state.yMin, 3.5),
     new THREE.Vector3(x1, state.yMax, 3.5),
   ], 0x64748b, 0.4, true);
-  state.projLevels = { stop: proj.stop, target: proj.target, guard: proj.guard };
+  state.projLevels = { stop: proj.stop, bandStop: proj.bandStop, target: proj.target, guard: proj.guard };
   scheduleAxes();
 }
 
