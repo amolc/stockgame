@@ -2009,9 +2009,11 @@ def toggle_account_bots_view(request, account_id: int):
 @require_POST
 def sync_account_positions_view(request, account_id: int):
     """Reconcile DB OPEN trades with live Binance exchange positions for an account."""
+    """Check Demo/Exchange positions against Paper/DB trades and close any orphan/excess positions."""
     from trading.services.execution_service import ExecutionService
     account = get_object_or_404(TradingAccount, id=account_id)
     res = ExecutionService.reconcile_account_positions(account)
+    res = ExecutionService.sync_exchange_to_paper(account)
     status_code = 200 if res.get('ok') else 400
     return JsonResponse(res, status=status_code)
 

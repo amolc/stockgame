@@ -161,6 +161,50 @@ class StdDevStrategyService:
                 frames.append(du)
             out = pd.concat(frames)
 
+        # Pivot + Continuation Protection: confirm ±2σ pivots on VWAP cross; invalidate failed pivots.
+        from trading.services.pivots import find_stddev_pivots
+        pivots = find_stddev_pivots(out, left=2, right=2)
+        if pivots:
+            piv_by_confirm: Dict[int, List[Dict[str, Any]]] = {}
+            for pv in pivots:
+                ci = pv["index"] + 2
+                if ci < len(out):
+                    piv_by_confirm.setdefault(ci, []).append(pv)
+            slope_arr = list(out["slope"])
+            deg_arr = list(out["degree"])
+            closes_arr = out["close"].to_numpy(dtype=float)
+            vwap_arr = out["vwap"].to_numpy(dtype=float)
+            cur_trend = str(slope_arr[0]) if slope_arr else "positive"
+            last_lo: Optional[float] = None
+            last_hi: Optional[float] = None
+            pending: Optional[str] = None
+            for i in range(len(out)):
+                c = float(closes_arr[i])
+                vw = float(vwap_arr[i])
+                for pv in piv_by_confirm.get(i, []):
+                    if pv["kind"] == "low":
+                        last_lo = float(pv["price"])
+                        pending = "positive"
+                    else:
+                        last_hi = float(pv["price"])
+                        pending = "negative"
+                if last_lo is not None and c < last_lo:
+                    cur_trend = "negative"
+                    pending = None
+                elif last_hi is not None and c > last_hi:
+                    cur_trend = "positive"
+                    pending = None
+                elif pending == "positive" and c > vw:
+                    cur_trend = "positive"
+                    pending = None
+                elif pending == "negative" and c < vw:
+                    cur_trend = "negative"
+                    pending = None
+                slope_arr[i] = cur_trend
+                deg_arr[i] = abs(float(deg_arr[i])) if cur_trend == "positive" else -abs(float(deg_arr[i]))
+            out["slope"] = slope_arr
+            out["degree"] = deg_arr
+
         # Candle body strength used by the reversal exit ("strong" reversal candle).
         out["body"] = (out["close"] - out["open"]).abs()
         out["body_avg"] = out["body"].rolling(window=14, min_periods=1).mean()

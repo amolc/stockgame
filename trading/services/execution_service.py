@@ -182,6 +182,87 @@ class ExecutionService:
         )
 
     @classmethod
+    def sync_exchange_to_paper(
+        cls,
+        account,
+        binance: Optional[BinanceService] = None,
+    ) -> dict:
+        """Close any open Demo/Exchange positions that are closed (or smaller) in Paper/DB."""
+        if account.environment == "PAPER" or not account.has_credentials:
+            return {"ok": False, "error": "Account is Paper or missing API credentials."}
+        if binance is None:
+            binance = BinanceService.from_account(account)
+        if not binance.is_authenticated:
+            return {"ok": False, "error": "Binance client is not authenticated."}
+        if binance.market != "futures" or binance.portfolio_margin:
+            return {"ok": True, "closed": [], "trimmed": [], "errors": []}
+
+        try:
+            raw_list = binance.client.futures_position_information()
+        except Exception as exc:
+            logger.exception("Failed to fetch futures positions for sync on account %s", account.id)
+            return {"ok": False, "error": f"Failed to fetch exchange positions: {exc}"}
+
+        db_net_by_sym: dict[str, Decimal] = {}
+        open_trades = Trade.objects.filter(
+            bot_config__account=account, status="OPEN"
+        ).select_related("bot_config")
+        for tr in open_trades:
+            bot = tr.bot_config
+            if not (bot.mode in ("DEMO", "LIVE") or getattr(bot, "mirror_to_demo", False) or getattr(bot, "execute_live", False)):
+                continue
+            sym = tr.symbol.upper()
+            signed = tr.quantity if tr.side == "LONG" else -tr.quantity
+            db_net_by_sym[sym] = db_net_by_sym.get(sym, Decimal("0")) + signed
+
+        closed = []
+        trimmed = []
+        errors = []
+        for p in raw_list:
+            amt = Decimal(str(p.get("positionAmt", 0) or 0))
+            if amt == 0:
+                continue
+            sym = (p.get("symbol") or "").upper()
+            db_amt = db_net_by_sym.get(sym, Decimal("0"))
+            # Determine excess on exchange relative to Paper/DB
+            if db_amt == 0:
+                close_side = Client.SIDE_SELL if amt > 0 else Client.SIDE_BUY
+                close_qty = binance.round_quantity(sym, abs(amt))
+                kind = "closed"
+            elif (amt > 0 and db_amt > 0 and amt > db_amt) or (amt < 0 and db_amt < 0 and abs(amt) > abs(db_amt)):
+                excess = abs(amt) - abs(db_amt)
+                close_side = Client.SIDE_SELL if amt > 0 else Client.SIDE_BUY
+                close_qty = binance.round_quantity(sym, excess)
+                kind = "trimmed"
+            elif (amt > 0 and db_amt < 0) or (amt < 0 and db_amt > 0):
+                close_side = Client.SIDE_SELL if amt > 0 else Client.SIDE_BUY
+                close_qty = binance.round_quantity(sym, abs(amt))
+                kind = "closed"
+            else:
+                continue
+
+            if close_qty <= 0:
+                continue
+            try:
+                res = binance.place_market_order(sym, close_side, close_qty, reduce_only=True)
+                oid = res.get("orderId")
+                entry = f"{sym} ({close_side} {close_qty} #{oid})"
+                if kind == "closed":
+                    closed.append(entry)
+                else:
+                    trimmed.append(entry)
+            except Exception as exc:
+                logger.exception("Failed to close orphan/excess %s on account %s", sym, account.id)
+                errors.append(f"{sym}: {exc}")
+
+        return {
+            "ok": len(errors) == 0,
+            "closed": closed,
+            "trimmed": trimmed,
+            "errors": errors,
+        }
+
+    @classmethod
     def reconcile_account_positions(
         cls,
         account,

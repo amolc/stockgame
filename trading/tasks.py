@@ -164,6 +164,20 @@ def run_all_active_bots(account_id: Optional[int] = None):
                 "error": str(e),
             })
 
+    # Auto-sync Exchange/Demo against Paper/DB: close any orphan positions already closed in Paper
+    synced_accounts = set()
+    for bot in active_bots:
+        if not bot.account_id or bot.account_id in synced_accounts:
+            continue
+        synced_accounts.add(bot.account_id)
+        if bot.account.environment in ('DEMO', 'TESTNET', 'LIVE') and bot.account.has_credentials:
+            try:
+                ExecutionService.sync_exchange_to_paper(
+                    bot.account, binance=client_cache.get(bot.account_id)
+                )
+            except Exception as exc:
+                logger.warning(f"Exchange->Paper sync skipped for {bot.account.name}: {exc}")
+
     return results
 
 
