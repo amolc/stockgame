@@ -729,26 +729,34 @@ function buildScene(data) {
     let mesh;
     let above;
     if (isEntry) {
-      const size = 1.0;
       above = isShort;
       mesh = new THREE.Mesh(
-        new THREE.ConeGeometry(size, size * 2.2, 10),
-        new THREE.MeshStandardMaterial({ color: isShort ? 0xf43f5e : 0x10b981, emissive: isShort ? 0x4c0519 : 0x052e16, emissiveIntensity: 0.55, metalness: 0.2, roughness: 0.4 })
+        new THREE.ConeGeometry(0.45, 0.95, 4),
+        new THREE.MeshStandardMaterial({
+          color: isShort ? 0xf43f5e : 0x10b981,
+          emissive: isShort ? 0x881337 : 0x064e3b,
+          emissiveIntensity: 0.45,
+          metalness: 0.15,
+          roughness: 0.35,
+        })
       );
-      mesh.position.set(xAt(idx), yAt(price) + (above ? 1.1 : -1.1), 3);
+      mesh.position.set(xAt(idx), yAt(price), 3);
       if (isShort) mesh.rotation.z = Math.PI;
     } else {
       const isLong = !isShort;
       above = isLong; // BUYCLOSE above, SELLCLOSE below
+      const isWin = trade && trade.pnl != null ? Number(trade.pnl) >= 0 : true;
       mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.62, 16, 12),
+        new THREE.OctahedronGeometry(0.38, 0),
         new THREE.MeshStandardMaterial({
-          color: isLong ? 0x3b82f6 : 0xf43f5e,
-          emissive: isLong ? 0x1e3a8a : 0x4c0519,
-          emissiveIntensity: 0.6, metalness: 0.25, roughness: 0.4,
+          color: isWin ? 0x38bdf8 : 0xf59e0b,
+          emissive: isWin ? 0x0c4a6e : 0x78350f,
+          emissiveIntensity: 0.45,
+          metalness: 0.15,
+          roughness: 0.35,
         })
       );
-      mesh.position.set(xAt(idx), yAt(price) + (above ? 0.75 : -0.75), 3);
+      mesh.position.set(xAt(idx), yAt(price), 3);
     }
     mesh.userData = { kind, marker, trade, idx, price, isEntry, above, baseScale: 1 };
     tradeGroup.add(mesh);
@@ -986,26 +994,37 @@ function zoomBy(factor) {
 
 function updateMarkerScales() {
   const z = camera ? Math.max(0.001, camera.zoom) : 1;
-  const base = (state.markerScale || 1) / z;
+  const pxW = container ? Math.max(1, container.clientWidth) : 1000;
+  const pxH = container ? Math.max(1, container.clientHeight) : 500;
+  const worldW = camera ? Math.abs(camera.right - camera.left) / z : 100;
+  const worldH = camera ? Math.abs(camera.top - camera.bottom) / z : 50;
+  const unitX = worldW / pxW;
+  const unitY = worldH / pxH;
+  const pxSize = 13;
   for (const mesh of tradeMeshes) {
     const ud = mesh.userData || {};
+    const mult = mesh === state.lastHighlight ? 1.35 : 1;
+    const sx = pxSize * unitX * mult;
+    const sy = pxSize * unitY * mult;
     if (ud.price != null && state.yAt) {
-      const gap = (ud.isEntry ? 1.1 : 0.75) * base;
+      const gapPx = ud.isEntry ? 14 : 11;
+      const gap = gapPx * unitY;
       mesh.position.y = state.yAt(ud.price) + (ud.above ? gap : -gap);
     }
-    mesh.scale.setScalar((mesh === state.lastHighlight ? 1.35 : 1) * base);
+    mesh.scale.set(sx, sy, sx);
   }
   for (const mesh of pivotMeshes) {
     const ud = mesh.userData || {};
+    const sx = 9 * unitX;
+    const sy = 9 * unitY;
     if (ud.price != null && state.yAt) {
-      const gap = 1.2 * base;
+      const gap = 11 * unitY;
       mesh.position.y = state.yAt(ud.price) + (ud.above ? gap : -gap);
     }
-    mesh.scale.setScalar(base);
+    mesh.scale.set(sx, sy, sx);
   }
   if (playheadDot) {
-    const dotRadius = Math.max(0.015, state.xStep * 0.65);
-    playheadDot.scale.setScalar(dotRadius / z);
+    playheadDot.scale.set(6 * unitX, 6 * unitY, 6 * unitX);
   }
 }
 
