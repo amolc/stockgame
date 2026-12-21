@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>StockGame - {{ bot.symbol }} Strategy Simulation</title>
+    <title>StockGame - {{ page_title|default:"Strategy Simulation" }} - {{ bot.symbol }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <script type="importmap">
@@ -24,6 +24,7 @@
 </head>
 <body data-sim-page="1" data-sim-source="{{ sim_source|default:'backtest' }}" data-return-url="{{ chart_url }}" data-live-feed="{{ bot.account.environment|default:'DEMO'|lower }}">
     <div id="sim-overlay" class="h-screen w-screen bg-[#05080c] flex flex-col overflow-hidden">
+        {% if sim_source != 'trades' %}
         <div class="flex items-center justify-between gap-3 px-5 py-3 border-b border-gray-800 bg-[#0d1117]/90 shrink-0">
             <div class="min-w-0">
                 <h2 class="text-sm font-bold text-white flex items-center gap-2">
@@ -36,6 +37,14 @@
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <span id="sim-summary" class="hidden md:inline text-[11px] font-mono text-gray-400"></span>
+                {% if sim_source != 'trades' %}
+                <button type="button" id="sim-panel-toggle" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium rounded-lg border border-gray-700 flex items-center gap-1.5" title="Toggle controls panel">
+                    <i class="fa-solid fa-sliders"></i> Controls
+                </button>
+                <span id="sim-ws-badge" class="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-1 rounded-lg bg-gray-900 border border-gray-700 text-gray-300" title="Live WebSocket price">
+                    <span id="sim-ws-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                    <span id="sim-ws-price" class="font-bold text-cyan-300">--</span>
+                </span>
                 <div class="inline-flex rounded-lg overflow-hidden border border-gray-700">
                     <button type="button" id="sim-zoom-out" class="px-2.5 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-bold border-r border-gray-700" title="Zoom out">−</button>
                     <button type="button" id="sim-zoom-in" class="px-2.5 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-bold" title="Zoom in">+</button>
@@ -43,6 +52,7 @@
                 <button type="button" id="sim-reset-view" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium rounded-lg border border-gray-700">
                     <i class="fa-solid fa-expand"></i> Fit All
                 </button>
+                {% endif %}
                 {% if bot.account_id %}
                 <a href="{% url 'trading:account_detail' bot.account_id %}" target="_top" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium rounded-lg border border-gray-700 flex items-center gap-1.5">
                     <i class="fa-solid fa-briefcase"></i> Portfolio
@@ -53,33 +63,99 @@
                 </button>
             </div>
         </div>
-        <div class="flex-1 min-h-0 flex flex-col lg:flex-row">
-            <aside class="lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-gray-800 bg-[#0d1117]/60 p-4 overflow-y-auto max-h-[38vh] lg:max-h-none min-h-0">
-                <div class="mb-4">
-                    <button type="button" id="sim-stats-main-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1.5">
-                        <i id="sim-stats-main-chevron" class="fa-solid fa-chevron-right text-[8px]"></i> Strategy Stats
-                    </button>
-                    <div id="sim-stats-body" class="hidden">
-                        <div id="sim-stats-grid" class="grid grid-cols-3 gap-1.5 mt-1.5"></div>
-                        <div class="flex justify-end mt-1">
-                            <button type="button" id="sim-stats-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1">
-                                <i id="sim-stats-chevron" class="fa-solid fa-chevron-right text-[8px]"></i> Details
-                            </button>
-                        </div>
-                        <div id="sim-stats-detail" class="hidden mt-2 rounded-lg border border-gray-800 bg-[#0d1117] p-2 text-[10px] font-mono leading-relaxed"></div>
-                    </div>
+        {% endif %}
+        {% if sim_source == 'trades' %}
+        <div id="sim-kpi-row" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[1.6fr_repeat(5,1fr)] gap-2 px-5 py-2 shrink-0 border-b border-gray-800 bg-[#0d1117]/40">
+            <div id="sim-kpi-net-card" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 flex items-center gap-2 min-w-0">
+                <span id="sim-kpi-net-icon" class="w-7 h-7 shrink-0 rounded-full bg-emerald-500/15 text-emerald-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-up text-[11px]"></i></span>
+                <div class="min-w-0">
+                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Net P&amp;L</div>
+                    <div id="sim-kpi-net" class="text-sm font-bold font-mono text-emerald-300 truncate">--</div>
+                    <div id="sim-kpi-net-pct" class="text-[9px] font-mono text-emerald-400/80 truncate">--</div>
                 </div>
+            </div>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
+                <span class="w-7 h-7 shrink-0 rounded-full bg-cyan-500/10 text-cyan-300 flex items-center justify-center"><i class="fa-solid fa-bullseye text-[11px]"></i></span>
+                <div class="min-w-0">
+                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Win Rate</div>
+                    <div id="sim-kpi-winrate" class="text-sm font-bold font-mono text-white truncate">--</div>
+                    <div id="sim-kpi-wl" class="text-[9px] font-mono text-gray-500 truncate">--</div>
+                </div>
+            </div>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
+                <span class="w-7 h-7 shrink-0 rounded-full bg-purple-500/10 text-purple-300 flex items-center justify-center"><i class="fa-solid fa-scale-balanced text-[11px]"></i></span>
+                <div class="min-w-0">
+                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Profit Factor</div>
+                    <div id="sim-kpi-pf" class="text-sm font-bold font-mono text-white truncate">--</div>
+                </div>
+            </div>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
+                <span class="w-7 h-7 shrink-0 rounded-full bg-rose-500/10 text-rose-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-down text-[11px]"></i></span>
+                <div class="min-w-0">
+                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Max Drawdown</div>
+                    <div id="sim-kpi-dd" class="text-sm font-bold font-mono text-rose-300 truncate">--</div>
+                    <div id="sim-kpi-dd-pct" class="text-[9px] font-mono text-rose-300/70 truncate">--</div>
+                </div>
+            </div>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
+                <span class="w-7 h-7 shrink-0 rounded-full bg-amber-500/10 text-amber-300 flex items-center justify-center"><i class="fa-solid fa-coins text-[11px]"></i></span>
+                <div class="min-w-0">
+                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Avg Trade</div>
+                    <div id="sim-kpi-avg" class="text-sm font-bold font-mono text-white truncate">--</div>
+                </div>
+            </div>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
+                <span class="w-7 h-7 shrink-0 rounded-full bg-blue-500/10 text-blue-300 flex items-center justify-center"><i class="fa-solid fa-repeat text-[11px]"></i></span>
+                <div class="min-w-0">
+                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Trades</div>
+                    <div id="sim-kpi-trades" class="text-sm font-bold font-mono text-white truncate">--</div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+        <div class="px-5 py-2 border-b border-gray-800 bg-[#0d1117]/70 shrink-0">
+            <button type="button" id="sim-stats-main-toggle" aria-expanded="{% if sim_source == 'trades' %}true{% else %}false{% endif %}" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1.5">
+                <i id="sim-stats-main-chevron" class="fa-solid {% if sim_source == 'trades' %}fa-chevron-down{% else %}fa-chevron-right{% endif %} text-[8px]"></i> Strategy Stats
+            </button>
+            <div id="sim-stats-body" class="{% if sim_source != 'trades' %}hidden{% endif %}">
+                <div id="sim-stats-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-0 mt-1.5 rounded-lg border border-gray-800 bg-[#0d1117]/60 overflow-hidden divide-x divide-gray-800/60"></div>
+                <div class="flex justify-end mt-1">
+                    <button type="button" id="sim-stats-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1">
+                        <i id="sim-stats-chevron" class="fa-solid fa-chevron-right text-[8px]"></i> Details
+                    </button>
+                </div>
+                <div id="sim-stats-detail" class="hidden mt-2 rounded-lg border border-gray-800 bg-[#0d1117] p-2 text-[10px] font-mono leading-relaxed"></div>
+            </div>
+        </div>
+        {% if sim_source == 'trades' %}
+        <div class="px-5 py-1.5 border-b border-emerald-500/20 bg-emerald-500/5 shrink-0 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1 min-w-0">
+                <span class="text-[11px] font-mono font-semibold text-emerald-300 truncate">{{ bot.symbol }}</span>
+                <span class="text-[10px] font-mono text-gray-500 mr-1">{{ bot.interval }}</span>
+                <button type="button" id="sim-zoom-out" class="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/30" title="Zoom out">−</button>
+                <button type="button" id="sim-zoom-in" class="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/30" title="Zoom in">+</button>
+                <button type="button" id="sim-reset-view" class="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] font-medium border border-emerald-500/30">
+                    <i class="fa-solid fa-expand mr-1"></i>Fit All
+                </button>
+            </div>
+            <span id="sim-ws-badge" class="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300" title="Latest price">
+                <span id="sim-ws-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                <span id="sim-ws-price" class="font-bold">--</span>
+            </span>
+        </div>
+        {% endif %}
+        <div class="relative flex-1 min-h-0 flex flex-col">
+            <aside id="sim-controls-panel" class="hidden absolute inset-y-0 left-0 z-40 w-80 max-w-[85vw] border-r border-gray-800 bg-[#0d1117]/95 backdrop-blur p-4 overflow-y-auto min-h-0 shadow-2xl">
                 <div class="flex items-center justify-between mb-3">
                     <button type="button" id="sim-controls-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1.5">
                         <i id="sim-controls-chevron" class="fa-solid fa-chevron-right text-[8px]"></i> Controls
                     </button>
                     <div class="flex items-center gap-1.5">
-                        <span id="sim-ws-badge" class="inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-0.5 rounded bg-gray-900 border border-gray-700 text-gray-300" title="Live WebSocket price">
-                            <span id="sim-ws-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-                            <span id="sim-ws-price" class="font-bold text-cyan-300">--</span>
-                        </span>
                         <button type="button" id="sim-run" class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/40">
                             <i class="fa-solid fa-play mr-0.5"></i> Run
+                        </button>
+                        <button type="button" id="sim-panel-close" class="text-[11px] text-gray-400 hover:text-gray-200 px-1.5 py-0.5 rounded hover:bg-gray-800" title="Close panel">
+                            <i class="fa-solid fa-xmark"></i>
                         </button>
                     </div>
                 </div>
@@ -163,7 +239,7 @@
                 </div>
             </aside>
             <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div class="relative h-[34vh] min-h-[220px] shrink-0">
+                <div class="relative flex-1 min-h-[220px]">
                     <div id="sim-canvas" class="absolute inset-0"></div>
                     <div id="sim-axis" class="absolute inset-0 pointer-events-none"></div>
                     <div id="sim-tooltip" class="hidden absolute z-30 pointer-events-none max-w-xs rounded-lg border border-cyan-500/40 bg-[#0d1117]/95 px-3 py-2 text-[11px] font-mono shadow-2xl"></div>
@@ -189,8 +265,9 @@
                         </select>
                         <label for="sim-window" class="text-[10px] uppercase tracking-wider text-gray-500 shrink-0">Window</label>
                         <select id="sim-window" class="form-input !py-1 !w-20 text-xs shrink-0">
+                            <option value="110" selected>110</option>
                             <option value="120">120</option>
-                            <option value="250" selected>250</option>
+                            <option value="250">250</option>
                             <option value="500">500</option>
                             <option value="1000">1000</option>
                             <option value="all">All</option>
@@ -221,6 +298,7 @@
                     </div>
                     <canvas id="sim-exit-pnl-chart" class="w-full block rounded border border-gray-800 bg-[#05080c]" height="72" style="height:72px"></canvas>
                 </div>
+                {% if sim_source != 'trades' %}
                 <div class="border-t border-gray-800 bg-[#0d1117]/80 flex flex-col h-[30vh] min-h-[180px] shrink-0">
                     <div class="flex items-center justify-between px-5 py-2 shrink-0">
                         <div class="text-[10px] uppercase tracking-wider text-gray-400">
@@ -255,6 +333,7 @@
                         </table>
                     </div>
                 </div>
+                {% endif %}
 
             </div>
         </div>

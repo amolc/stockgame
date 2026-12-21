@@ -1,6 +1,11 @@
 import json
+import logging
+import re
+import time as _time
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
+from zoneinfo import ZoneInfo
 from django.contrib.auth import authenticate, login, logout
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -8,12 +13,14 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
-from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount
+from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount, WatchlistItem
 from trading.presentation import stddev_band_ladder_html
 from trading.services.binance_service import BinanceService
 from trading.services.heikin_ashi import to_heikin_ashi
 from trading.services.strategy_service import StrategyService
 from trading.tasks import run_all_active_bots
+
+logger = logging.getLogger(__name__)
 
 EXIT_TREND_GATE_CHOICES = (
     (0, "Off"),
@@ -81,6 +88,111 @@ def _resolve_account_id(request):
         return int(raw)
     except ValueError:
         return None
+
+
+_SESSION_OPEN_CACHE: dict = {}
+_SESSION_OPEN_IST = ZoneInfo("Asia/Kolkata")
+_SESSION_OPEN_HOUR = 6
+
+
+def _session_open_reference() -> datetime:
+    """Return the most recent 06:00 IST reference point (today, or yesterday before 6am)."""
+    now = datetime.now(_SESSION_OPEN_IST)
+    ref = now.replace(hour=_SESSION_OPEN_HOUR, minute=0, second=0, microsecond=0)
+    if now < ref:
+        ref -= timedelta(days=1)
+    return ref
+
+
+def _session_open_price(binance, env_key, symbol: str):
+    """Price at the 06:00 IST session open, cached per symbol per day (REST, light call)."""
+    sym = (symbol or "").upper()
+    if not sym:
+        return None
+    ref = _session_open_reference()
+    key = (env_key, sym, ref.date().isoformat())
+    cached = _SESSION_OPEN_CACHE.get(key)
+    if cached is not None and (cached[0] is not None or _time.monotonic() - cached[1] < 120):
+        return cached[0]
+    start_ms = int(ref.timestamp() * 1000)
+    price = None
+    market = env_key[2] if isinstance(env_key, tuple) and len(env_key) > 2 else "futures"
+    try:
+        client = _public_client(market)
+        if client.is_futures:
+            raw = client.client.futures_klines(symbol=sym, interval="1m", startTime=start_ms, limit=1)
+        else:
+            raw = client.client.get_klines(symbol=sym, interval="1m", startTime=start_ms, limit=1)
+        if raw:
+            price = float(raw[0][1])
+    except Exception:
+        try:
+            if binance.is_futures:
+                raw = binance.client.futures_klines(symbol=sym, interval="1m", startTime=start_ms, limit=1)
+            else:
+                raw = binance.client.get_klines(symbol=sym, interval="1m", startTime=start_ms, limit=1)
+            if raw:
+                price = float(raw[0][1])
+        except Exception:
+            price = None
+    _SESSION_OPEN_CACHE[key] = (price, _time.monotonic())
+    return price
+
+
+_PUBLIC_CLIENTS: dict = {}
+_WATCHLIST_QUOTE_CACHE: dict = {}
+_WATCHLIST_QUOTE_TTL = 10.0
+
+
+def _public_client(market: str = "futures") -> BinanceService:
+    m = (market or "futures").lower()
+    if m not in ("futures", "spot"):
+        m = "futures"
+    if m not in _PUBLIC_CLIENTS:
+        _PUBLIC_CLIENTS[m] = BinanceService(
+            allow_env_credentials=False, demo=False, testnet=False, market=m
+        )
+    return _PUBLIC_CLIENTS[m]
+
+
+def _normalize_watch_symbol(raw) -> str:
+    sym = re.sub(r"[^A-Za-z0-9]", "", str(raw or "")).upper()
+    if not sym:
+        return ""
+    if sym.isalpha() and not sym.endswith(("USDT", "USDC", "BUSD")):
+        sym += "USDT"
+    return sym[:20]
+
+
+def _watchlist_quote(symbol: str, market: str = "futures") -> dict:
+    """24h ticker quote for one watchlist symbol, lightly cached to avoid rate limits."""
+    sym = (symbol or "").upper()
+    key = (market, sym)
+    now = _time.monotonic()
+    cached = _WATCHLIST_QUOTE_CACHE.get(key)
+    if cached and now - cached["at"] < _WATCHLIST_QUOTE_TTL:
+        return dict(cached["quote"])
+
+    quote = {"symbol": sym, "ok": False, "error": "Unknown symbol"}
+    try:
+        client = _public_client(market)
+        ticker = (
+            client.client.futures_ticker(symbol=sym)
+            if client.is_futures
+            else client.client.get_ticker(symbol=sym)
+        )
+        quote = {
+            "symbol": sym,
+            "ok": True,
+            "price": float(ticker["lastPrice"]),
+            "high": float(ticker["highPrice"]),
+            "low": float(ticker["lowPrice"]),
+            "change_pct": float(ticker["priceChangePercent"]),
+        }
+    except Exception as exc:
+        quote = {"symbol": sym, "ok": False, "error": str(exc)}
+    _WATCHLIST_QUOTE_CACHE[key] = {"at": now, "quote": quote}
+    return dict(quote)
 
 
 def _compute_kpis(account_id=None, bot_id=None) -> dict:
@@ -498,13 +610,23 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
     params = dict(bot.strategy_params or {})
     for key in (remove_params or []):
         params.pop(key, None)
+    valid_intervals = {k for k, _ in BotConfig.INTERVAL_CHOICES}
+    req_iv = str((overrides or {}).get("interval") or "").strip()
+    chart_interval = req_iv if req_iv in valid_intervals else bot.interval
     for key, value in (overrides or {}).items():
         if key not in ("interval", "qty"):
             params[key] = value
     strat = (bot.strategy_type or 'ema').lower()
 
-    client = BinanceService.for_bot(bot)
-    raw_df = client.fetch_klines_history(symbol=bot.symbol, interval=bot.interval, limit=3000)
+    try:
+        market = (bot.account.market if bot.account_id else "futures") or "futures"
+        raw_df = _public_client(market).fetch_klines_history(
+            symbol=bot.symbol, interval=chart_interval, limit=3000
+        )
+    except Exception:
+        raw_df = BinanceService.for_bot(bot).fetch_klines_history(
+            symbol=bot.symbol, interval=chart_interval, limit=3000
+        )
     if raw_df is None or len(raw_df) < 20:
         raise ValueError("Not enough candles to build the executed-trades replay.")
     df = to_heikin_ashi(raw_df)
@@ -653,7 +775,7 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
 
     chart = {
         'symbol': bot.symbol,
-        'interval': bot.interval,
+        'interval': chart_interval,
         'strategy': strat,
         'timestamps': times,
         'open': _arr('open'),
@@ -741,6 +863,7 @@ def bot_trades_chart_view(request, bot_id: int):
                 )
             ),
             'account_id': bot.account_id,
+            'initial_capital': float(bot.initial_capital),
         },
         'param_rows': param_rows,
         'param_fields': param_fields,
@@ -816,6 +939,7 @@ def bot_simulate_view(request, bot_id: int):
                 )
             ),
             'account_id': bot.account_id,
+            'initial_capital': float(bot.initial_capital),
         },
         'param_rows': param_rows,
         'param_fields': param_fields,
@@ -929,6 +1053,12 @@ def api_status_view(request):
                 'entry_time': open_trade.entry_time.isoformat(),
             }
 
+        session_open = _session_open_price(binance, env_key, sym) if live_price is not None else None
+        if live_price is not None and session_open:
+            session_change_pct = round((live_price - session_open) / session_open * 100.0, 2)
+        else:
+            session_change_pct = None
+
         bots_data.append({
             'id': bot.id,
             'account_id': bot.account_id,
@@ -953,6 +1083,8 @@ def api_status_view(request):
             'execute_live': bot.execute_live,
             'is_active': bot.is_active,
             'live_price': live_price,
+            'session_open_price': session_open,
+            'session_change_pct': session_change_pct,
             'real_usdt_balance': balances['usdt'],
             'real_asset_balance': balances['asset'],
             'has_open_position': open_trade is not None,
@@ -2016,6 +2148,240 @@ def sync_account_positions_view(request, account_id: int):
     res = ExecutionService.sync_exchange_to_paper(account)
     status_code = 200 if res.get('ok') else 400
     return JsonResponse(res, status=status_code)
+
+
+@_superadmin_required(api=True)
+@require_POST
+def api_account_ai_optimize_view(request, account_id: int):
+    """Queue the AI Coach optimizer for every active bot in an account."""
+    account = get_object_or_404(TradingAccount, id=account_id)
+    bot_count = BotConfig.objects.filter(account=account, is_active=True).count()
+    if bot_count == 0:
+        return JsonResponse({'ok': False, 'error': 'No active bots to optimize for this account.'}, status=400)
+
+    from trading.services.ai_optimizer import lock_held
+
+    if lock_held(f"account:{account.id}"):
+        return JsonResponse({
+            'ok': True,
+            'queued': False,
+            'message': 'AI optimization is already running for this account.',
+        })
+
+    try:
+        from trading.tasks import optimize_account_bots_task
+
+        task = optimize_account_bots_task.delay(account.id)
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': f'Could not queue AI optimization: {exc}'}, status=503)
+
+    return JsonResponse({
+        'ok': True,
+        'queued': True,
+        'task_id': task.id,
+        'bots': bot_count,
+        'message': f'AI Coach queued for {bot_count} bot(s). Settings update as each backtest is validated.',
+    })
+
+
+@_superadmin_required(api=True)
+def api_account_watchlist_view(request, account_id: int):
+    """List watchlist symbols with 24h quotes, or add a symbol with POST."""
+    account = get_object_or_404(TradingAccount, id=account_id)
+    market = (account.market or "futures").lower()
+
+    if request.method == "POST":
+        try:
+            body = _parse_json_or_post(request)
+        except json.JSONDecodeError:
+            return JsonResponse({'ok': False, 'error': 'Invalid JSON payload.'}, status=400)
+        symbol = _normalize_watch_symbol(body.get('symbol'))
+        if not symbol:
+            return JsonResponse({'ok': False, 'error': 'Enter a symbol to add.'}, status=400)
+        quote = _watchlist_quote(symbol, market)
+        if not quote.get('ok'):
+            return JsonResponse(
+                {'ok': False, 'error': f'Could not find {symbol} on Binance {market} market.'},
+                status=400,
+            )
+        item, created = WatchlistItem.objects.get_or_create(account=account, symbol=symbol)
+        return JsonResponse({
+            'ok': True,
+            'created': created,
+            'item': {'id': item.id, 'symbol': item.symbol, **quote},
+        })
+
+    rows = []
+    bots_by_symbol = {
+        b.symbol.upper(): b.id
+        for b in BotConfig.objects.filter(account=account)
+    }
+    for item in WatchlistItem.objects.filter(account=account).order_by('symbol'):
+        rows.append({
+            'id': item.id,
+            'symbol': item.symbol,
+            'has_bot': item.symbol.upper() in bots_by_symbol,
+            'bot_id': bots_by_symbol.get(item.symbol.upper()),
+            **_watchlist_quote(item.symbol, market),
+        })
+    return JsonResponse({'ok': True, 'items': rows})
+
+
+@_superadmin_required(api=True)
+@require_POST
+def api_account_watchlist_add_bot_view(request, account_id: int, item_id: int):
+    """Create a 5m bot for a watchlist symbol and auto-tune its parameters."""
+    account = get_object_or_404(TradingAccount, id=account_id)
+    item = get_object_or_404(WatchlistItem, id=item_id, account_id=account_id)
+    symbol = item.symbol.upper()
+
+    existing = BotConfig.objects.filter(account=account, symbol=symbol).first()
+    if existing is not None:
+        return JsonResponse({
+            'ok': True,
+            'existing': True,
+            'bot_id': existing.id,
+            'symbol': symbol,
+            'message': f'{symbol} already has bot #{existing.id}.',
+        })
+
+    market = (account.market or "futures").lower()
+    try:
+        df = _public_client(market).fetch_klines_history(symbol=symbol, interval="5m", limit=2000)
+    except Exception as exc:
+        return JsonResponse(
+            {'ok': False, 'error': f'Could not load {symbol} 5m candles: {exc}'},
+            status=400,
+        )
+    if df is None or len(df) < 100:
+        return JsonResponse({'ok': False, 'error': f'Not enough 5m candles for {symbol}.'}, status=400)
+
+    last_price = float(df["close"].iloc[-1])
+    source = (
+        BotConfig.objects.filter(account=account, strategy_type="stddev").order_by("-updated_at").first()
+        or BotConfig.objects.filter(account=account).order_by("-updated_at").first()
+    )
+    strategy = (source.strategy_type if source else "stddev") or "stddev"
+    if source is None:
+        strategy = "stddev"
+    default_params = {
+        "deviation_factor": 1.4, "chunk_size": 500, "rolling": True,
+        "min_degree": 45.0, "use_slope": True, "slope_lookback": 50,
+        "entry_vwap_window": 21, "exit_vwap_window": 9,
+        "entry_confirm_bars": 1, "exit_confirm_bars": 1,
+        "exit_body_multiplier": 0.75, "profit_lock_sigma": 1.25,
+        "profit_lock_gap_sigma": 0.75, "profit_arm_sigma": 1.2,
+        "profit_giveback_sigma": 0.25, "exit_trend_gate": 0,
+        "stop_loss_sigma": 1.0, "trail_sigma": 1.0,
+        "slope_decay_deg": 20.0, "slope_exit_mid_confirm": True,
+    }
+    params = dict(source.strategy_params or {}) if source else dict(default_params)
+    if strategy != "stddev":
+        params = dict(source.strategy_params or {}) if source else {}
+
+    initial_capital = Decimal("10000.00")
+    fee_pct = Decimal(str(source.fee_pct)) if source else Decimal("0.0005")
+    order_amount = Decimal(str(source.order_amount_usdt)) if source else Decimal("15.00")
+    order_qty = Decimal("1.000000") if last_price <= float(initial_capital) else None
+    label = "StdDev" if strategy == "stddev" else strategy.upper()
+
+    from django.db import transaction
+
+    with transaction.atomic():
+        bot = BotConfig.objects.create(
+            account=account,
+            name=f"{account.name} - {symbol} {label} Bot",
+            symbol=symbol,
+            interval="5m",
+            lookback="3 days ago UTC",
+            strategy_type=strategy,
+            strategy_params=params,
+            fast_ema_period=source.fast_ema_period if source else 20,
+            slow_ema_period=source.slow_ema_period if source else 50,
+            vslow_ema_period=source.vslow_ema_period if source else 50,
+            initial_capital=initial_capital,
+            current_cash=initial_capital,
+            order_amount_usdt=order_amount,
+            order_qty=order_qty,
+            fee_pct=fee_pct,
+            mode=(source.mode if source else "DEMO"),
+            mirror_to_demo=(source.mirror_to_demo if source else True),
+            execute_live=False,
+            is_active=True,
+        )
+
+    tuning = {"improved": False, "tested": 0}
+    try:
+        from trading.services.ai_coach import validate_suggestions
+
+        qty_for_test = float(order_qty) if order_qty else float(order_amount / Decimal(str(last_price or 1)))
+        tuning = validate_suggestions(
+            bot, df, {}, {}, {}, [], qty_for_test, float(fee_pct)
+        )
+        if tuning.get("improved"):
+            effective = dict(bot.strategy_params or {})
+            for key in tuning.get("removals") or []:
+                effective.pop(key, None)
+            effective.update(tuning.get("changes") or {})
+            effective.update(tuning.get("additions") or {})
+            bot.strategy_params = effective
+            bot.save(update_fields=["strategy_params", "updated_at"])
+    except Exception as exc:
+        logger.warning("Auto-tune failed for new watchlist bot %s: %s", symbol, exc)
+
+    return JsonResponse({
+        'ok': True,
+        'existing': False,
+        'bot_id': bot.id,
+        'symbol': symbol,
+        'interval': bot.interval,
+        'improved': bool(tuning.get("improved")),
+        'tested': int(tuning.get("tested") or 0),
+        'after_summary': tuning.get("after_summary"),
+        'params': bot.strategy_params,
+    })
+
+
+@_superadmin_required(api=True)
+@require_POST
+def api_account_watchlist_delete_view(request, account_id: int, item_id: int):
+    item = get_object_or_404(WatchlistItem, id=item_id, account_id=account_id)
+    item.delete()
+    return JsonResponse({'ok': True})
+
+
+@_superadmin_required(api=True)
+def api_market_klines_view(request):
+    """Candles for the watchlist chart modal (public market data, no API keys)."""
+    symbol = _normalize_watch_symbol(request.GET.get('symbol'))
+    if not symbol:
+        return JsonResponse({'ok': False, 'error': 'symbol is required.'}, status=400)
+    interval = (request.GET.get('interval') or '5m').strip().lower()
+    if interval not in {'1m', '3m', '5m', '15m', '30m', '1h', '4h', '1d'}:
+        interval = '5m'
+    try:
+        limit = int(request.GET.get('limit') or 200)
+    except ValueError:
+        limit = 200
+    limit = max(20, min(500, limit))
+    market = (request.GET.get('market') or 'futures').lower()
+
+    try:
+        df = _public_client(market).fetch_klines_history(symbol=symbol, interval=interval, limit=limit)
+        df = df.tail(limit)
+        candles = [
+            {
+                'time': int(ts.timestamp()),
+                'open': float(row['open']),
+                'high': float(row['high']),
+                'low': float(row['low']),
+                'close': float(row['close']),
+            }
+            for ts, row in df.iterrows()
+        ]
+        return JsonResponse({'ok': True, 'symbol': symbol, 'interval': interval, 'candles': candles})
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
 
 
 @_superadmin_required(api=True)

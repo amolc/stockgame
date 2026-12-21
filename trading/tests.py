@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client as DjangoClient, TestCase
 from django.urls import reverse
 
-from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount
+from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount, WatchlistItem
 from trading.services.execution_service import ExecutionService
 from trading.tasks import run_all_active_bots
 
@@ -264,6 +264,48 @@ class ExecutionServiceTests(TestCase):
         # BUY reversed the short into a fresh LONG
         long_trade = Trade.objects.get(bot_config=self.bot, status="OPEN")
         self.assertEqual(long_trade.side, "LONG")
+
+    @patch("trading.services.execution_service.BinanceService")
+    def test_reconcile_synced_position_deducts_cost_from_cash(self, mock_bs_cls):
+        account = TradingAccount.objects.create(
+            name="Sync Cash Test",
+            environment="DEMO",
+            market="futures",
+            demo_api_key="demo-key",
+        )
+        account.set_demo_api_secret("demo-secret")
+        account.save()
+        bot = BotConfig.objects.create(
+            account=account,
+            name="Sync TSLA Bot",
+            symbol="TSLAUSDT",
+            interval="5m",
+            strategy_type="stddev",
+            strategy_params={},
+            mode="DEMO",
+            mirror_to_demo=True,
+            initial_capital=Decimal("1000.00"),
+            current_cash=Decimal("1000.00"),
+            order_qty=Decimal("1.000000"),
+            fee_pct=Decimal("0.0005"),
+            is_active=True,
+        )
+        inst = mock_bs_cls.from_account.return_value
+        inst.is_authenticated = True
+        inst.market = "futures"
+        inst.portfolio_margin = False
+        inst.client.futures_position_information.return_value = [
+            {"symbol": "TSLAUSDT", "positionAmt": "1", "entryPrice": "100", "markPrice": "100"}
+        ]
+
+        res = ExecutionService.reconcile_account_positions(account)
+        self.assertTrue(res["ok"])
+        bot.refresh_from_db()
+        trade = Trade.objects.get(bot_config=bot, status="OPEN")
+        expected_cost = Decimal("1") * Decimal("100") * (Decimal("1") + bot.fee_pct)
+        self.assertEqual(trade.side, "LONG")
+        self.assertAlmostEqual(float(trade.cost), float(expected_cost), places=4)
+        self.assertAlmostEqual(float(bot.current_cash), float(Decimal("1000") - expected_cost), places=4)
 
 
 class DashboardViewsTests(TestCase):
@@ -635,6 +677,74 @@ class BinanceWebSocketCacheTests(TestCase):
 
 
 class AccountsPageTests(TestCase):
+    @patch("trading.views._watchlist_quote")
+    def test_account_watchlist_add_list_and_delete(self, mock_quote):
+        acct = TradingAccount.objects.create(name="watchlist acct", environment="DEMO", market="futures", leverage=5)
+        User = get_user_model()
+        admin = User.objects.create_superuser("superadmin_watch", "watch@test.local", "pass1234")
+        self.client.force_login(admin)
+        mock_quote.return_value = {
+            "symbol": "NVDAUSDT", "ok": True, "price": 141.5,
+            "high": 146.4, "low": 139.1, "change_pct": 1.2,
+        }
+        url = reverse("trading:api_account_watchlist", args=[acct.id])
+        add = self.client.post(url, data=json.dumps({"symbol": "NVDA"}), content_type="application/json")
+        self.assertEqual(add.status_code, 200)
+        self.assertTrue(add.json()["created"])
+        self.assertEqual(add.json()["item"]["symbol"], "NVDAUSDT")
+
+        listing = self.client.get(url)
+        self.assertEqual(listing.status_code, 200)
+        items = listing.json()["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["high"], 146.4)
+        self.assertEqual(items[0]["change_pct"], 1.2)
+
+        delete = self.client.post(
+            reverse("trading:api_account_watchlist_delete", args=[acct.id, items[0]["id"]])
+        )
+        self.assertEqual(delete.status_code, 200)
+        self.assertFalse(WatchlistItem.objects.filter(account=acct).exists())
+
+    @patch("trading.services.ai_coach.validate_suggestions")
+    @patch("trading.views._public_client")
+    def test_account_watchlist_add_bot_creates_tuned_5m_bot(self, mock_public_client, mock_validate):
+        acct = TradingAccount.objects.create(name="watch bot acct", environment="DEMO", market="futures", leverage=5)
+        BotConfig.objects.create(
+            account=acct, name="source", symbol="NVDAUSDT", interval="5m", strategy_type="stddev",
+            strategy_params={"deviation_factor": 1.4, "use_slope": True}, is_active=True,
+        )
+        item = WatchlistItem.objects.create(account=acct, symbol="AAPLUSDT")
+        User = get_user_model()
+        admin = User.objects.create_superuser("superadmin_watchbot", "watchbot@test.local", "pass1234")
+        self.client.force_login(admin)
+
+        n = 150
+        idx = pd.date_range("2026-12-01", periods=n, freq="5min", tz="UTC")
+        close = np.linspace(100.0, 110.0, n)
+        df = pd.DataFrame(
+            {"open": close - 0.5, "high": close + 1.0, "low": close - 1.0, "close": close, "volume": 1.0},
+            index=idx,
+        )
+        mock_public_client.return_value.fetch_klines_history.return_value = df
+        mock_validate.return_value = {
+            "improved": True, "tested": 7, "changes": {"deviation_factor": 1.8},
+            "additions": {}, "removals": [], "after_summary": {"net_pnl": 5.0},
+        }
+
+        resp = self.client.post(
+            reverse("trading:api_account_watchlist_add_bot", args=[acct.id, item.id])
+        )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["improved"])
+        bot = BotConfig.objects.get(account=acct, symbol="AAPLUSDT")
+        self.assertEqual(bot.interval, "5m")
+        self.assertEqual(bot.strategy_type, "stddev")
+        self.assertEqual(float(bot.strategy_params["deviation_factor"]), 1.8)
+        self.assertEqual(bot.order_qty, Decimal("1.000000"))
+
     def test_accounts_page_requires_superadmin_and_lists_accounts(self):
         acct = TradingAccount.objects.create(name="nitin", environment="DEMO", market="futures", leverage=5)
         BotConfig.objects.create(account=acct, name="nitin - BTCUSDT EMA Bot", symbol="BTCUSDT", is_active=True)
@@ -1069,7 +1179,9 @@ class OptimizedArchitectureTests(TestCase):
         client = MagicMock(fetch_klines_history=MagicMock(return_value=df), is_demo=False, testnet=False)
         mock_cls = MagicMock()
         mock_cls.for_bot.return_value = client
-        with patch("trading.views.BinanceService", mock_cls):
+        with patch("trading.views.BinanceService", mock_cls), \
+             patch("trading.views._public_client", return_value=client), \
+             patch.dict("trading.views._PUBLIC_CLIENTS", {}, clear=True):
             page = views.bot_trades_chart_view.__wrapped__(RequestFactory().get("/"), bot_id=bot.id)
             resp = views.api_bot_trades_replay_view.__wrapped__(
                 RequestFactory().post("/", data=json.dumps({"params": {}}), content_type="application/json"),

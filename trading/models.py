@@ -164,14 +164,14 @@ class TradingAccount(models.Model):
                 account=self,
                 name=f"{self.name} - {sym} EMA Bot",
                 symbol=sym,
-                interval="15m",
+                interval="5m",
                 lookback="3 days ago UTC",
                 fast_ema_period=20,
                 slow_ema_period=50,
                 initial_capital=Decimal("10000.00"),
                 current_cash=Decimal("10000.00"),
                 order_amount_usdt=Decimal("50.00"),
-                fee_pct=Decimal("0.0010"),
+                fee_pct=Decimal("0.0005"),
                 mode="DEMO" if mirror else "PAPER",
                 mirror_to_demo=mirror,
                 is_active=True,
@@ -226,7 +226,7 @@ class BotConfig(models.Model):
     )
     name = models.CharField(max_length=100, default="BTCUSDT EMA Crossover Bot")
     symbol = models.CharField(max_length=20, default="BTCUSDT")
-    interval = models.CharField(max_length=5, choices=INTERVAL_CHOICES, default="15m")
+    interval = models.CharField(max_length=5, choices=INTERVAL_CHOICES, default="5m")
     lookback = models.CharField(max_length=50, default="3 days ago UTC")
 
     fast_ema_period = models.PositiveIntegerField(default=20, help_text="Fast EMA span (e.g. 20)")
@@ -251,7 +251,7 @@ class BotConfig(models.Model):
         default=None,
         help_text="Fixed base-asset quantity per order (overrides order_amount_usdt when set)"
     )
-    fee_pct = models.DecimalField(max_digits=6, decimal_places=4, default=0.0010, help_text="Trading fee (0.0010 = 0.1%)")
+    fee_pct = models.DecimalField(max_digits=6, decimal_places=4, default=0.0005, help_text="Trading fee (0.0005 = 0.05%)")
 
     is_active = models.BooleanField(default=True, help_text="Toggle bot execution on or off")
     mode = models.CharField(max_length=10, choices=MODE_CHOICES, default='PAPER')
@@ -390,3 +390,28 @@ class AIAnalysisLog(models.Model):
         ordering = ['-created_at']
         verbose_name = "AI Analysis Log"
         verbose_name_plural = "AI Analysis Logs"
+
+
+class WatchlistItem(models.Model):
+    """Symbols a user tracks below the bots on an account page."""
+
+    account = models.ForeignKey(
+        TradingAccount, on_delete=models.CASCADE, related_name='watchlist_items'
+    )
+    symbol = models.CharField(max_length=20)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['symbol']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['account', 'symbol'],
+                condition=Q(account__isnull=False),
+                name='uniq_account_watchlist_symbol',
+            )
+        ]
+        verbose_name = "Watchlist Item"
+        verbose_name_plural = "Watchlist Items"
+
+    def __str__(self):
+        return f"{self.account.name} · {self.symbol}"

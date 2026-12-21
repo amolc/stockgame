@@ -409,10 +409,13 @@ async function callBacktest() {
   const botId = payload.bot?.id;
   if (!botId) throw new Error('Bot id is missing from the page payload.');
   const endpoint = simSource === 'trades' ? 'trades-replay' : 'simulate';
+  const reqParams = collectParams();
+  const reqIv = queryParams.get('chart_interval');
+  if (reqIv && !reqParams.interval) reqParams.interval = reqIv;
   const res = await fetch(`/api/bot/${botId}/${endpoint}/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getToken() },
-    body: JSON.stringify({ params: collectParams(), remove_params: aiRemovals }),
+    body: JSON.stringify({ params: reqParams, remove_params: aiRemovals }),
   });
   const data = await res.json().catch(() => ({ ok: false, error: `Invalid response (HTTP ${res.status})` }));
   if (!data.ok) throw new Error(data.error || `Simulation failed (HTTP ${res.status})`);
@@ -486,7 +489,8 @@ function buildScene(data) {
 
   const midPrice = (minP + maxP) / 2;
   const xSpan = 300;
-  const xStep = xSpan / Math.max(1, n - 1);
+  const forwardFrac = 0.18;
+  const xStep = (xSpan * (1 - forwardFrac)) / Math.max(1, n - 1);
   const aspect = Math.max(0.4, container.clientWidth / Math.max(1, container.clientHeight));
   const viewW = xSpan * 1.06;
   const viewH = viewW / aspect;
@@ -598,26 +602,43 @@ function buildScene(data) {
     new THREE.LineBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.6 })
   ));
 
-  const bodyW = Math.max(0.025, Math.min(0.22, xStep * 0.72));
-  const candleGeo = new THREE.BoxGeometry(bodyW, 1, bodyW);
-  const candleMat = new THREE.MeshStandardMaterial({ metalness: 0.15, roughness: 0.72 });
-  const candles = new THREE.InstancedMesh(candleGeo, candleMat, n);
+  const bodyW = Math.max(0.02, Math.min(0.30, xStep * 0.72));
+  const wickW = Math.max(0.004, bodyW * 0.14);
+  const bodyGeo = new THREE.BoxGeometry(bodyW, 1, bodyW);
+  const wickGeo = new THREE.BoxGeometry(wickW, 1, wickW);
+  const candleMat = new THREE.MeshStandardMaterial({ metalness: 0.12, roughness: 0.7 });
+  const bodies = new THREE.InstancedMesh(bodyGeo, candleMat, n);
+  const wicks = new THREE.InstancedMesh(wickGeo, candleMat, n);
   const dummy = new THREE.Object3D();
   const upColor = new THREE.Color(0x10b981);
   const downColor = new THREE.Color(0xf43f5e);
+  const minBody = Math.max(0.015, (maxP - minP) * yScale * 0.0015);
   for (let i = 0; i < n; i++) {
-    const h = Math.max(0.08, (Number(high[i]) - Number(low[i])) * yScale);
-    const mid = (Number(high[i]) + Number(low[i])) / 2;
-    dummy.position.set(xAt(i), yAt(mid), 0);
-    dummy.scale.set(1, h, 1);
+    const o = Number(open[i]);
+    const c = Number(close[i]);
+    const h = Number(high[i]);
+    const l = Number(low[i]);
+    const color = c >= o ? upColor : downColor;
+    const bodyH = Math.max(minBody, Math.abs(c - o) * yScale);
+    dummy.position.set(xAt(i), yAt((o + c) / 2), 0);
+    dummy.scale.set(1, bodyH, 1);
     dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
-    candles.setMatrixAt(i, dummy.matrix);
-    candles.setColorAt(i, Number(close[i]) >= Number(open[i]) ? upColor : downColor);
+    bodies.setMatrixAt(i, dummy.matrix);
+    bodies.setColorAt(i, color);
+    const wickH = Math.max(bodyH, (h - l) * yScale);
+    dummy.position.set(xAt(i), yAt((h + l) / 2), -0.001);
+    dummy.scale.set(1, wickH, 1);
+    dummy.updateMatrix();
+    wicks.setMatrixAt(i, dummy.matrix);
+    wicks.setColorAt(i, color);
   }
-  candles.instanceMatrix.needsUpdate = true;
-  if (candles.instanceColor) candles.instanceColor.needsUpdate = true;
-  scene.add(candles);
+  bodies.instanceMatrix.needsUpdate = true;
+  if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
+  wicks.instanceMatrix.needsUpdate = true;
+  if (wicks.instanceColor) wicks.instanceColor.needsUpdate = true;
+  scene.add(wicks);
+  scene.add(bodies);
 
   const pathColors = [];
   const pathPoints = [];
@@ -641,7 +662,9 @@ function buildScene(data) {
   }));
   scene.add(glow);
 
-  state.liveCandlesMesh = candles;
+  state.liveCandlesMesh = bodies;
+  state.liveWickMesh = wicks;
+  state.liveMinBody = minBody;
   state.livePathGeo = pathGeo;
   state.liveGlowGeo = glowGeo;
   state.liveXAt = xAt;
@@ -948,6 +971,7 @@ function buildScene(data) {
   setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · Heikin-Ashi · ${n} candles · windowed replay · press Play to pause`);
   setText('sim-summary', `Trades ${summary.total_trades ?? 0} · W/L ${summary.wins ?? 0}/${summary.losses ?? 0} · Win ${summary.win_rate ?? 0}% · Net ${summary.net_pnl >= 0 ? '+' : ''}$${Number(summary.net_pnl ?? 0).toFixed(2)}`);
   renderStats(data);
+  renderKpis(data);
   if (scrub) scrub.max = String(Math.max(0, n - 1));
 }
 
@@ -1116,12 +1140,12 @@ function renderStats(data) {
     { key: 'oos', label: 'OOS · Stability', value: 'Not tracked' },
   ];
   grid.innerHTML = tiles.map((tile) => `
-    <div class="relative rounded-lg border border-gray-800 bg-[#0d1117] px-1.5 py-1">
-      <button type="button" data-metric="${escapeHtml(tile.key)}" class="absolute top-0.5 right-0.5 text-gray-600 hover:text-cyan-300" title="Explain this metric">
+    <div class="relative px-2 py-1.5 min-w-0">
+      <button type="button" data-metric="${escapeHtml(tile.key)}" class="absolute top-1 right-1 text-gray-600 hover:text-cyan-300" title="Explain this metric">
         <i class="fa-solid fa-circle-info text-[8px]"></i>
       </button>
-      <div class="pr-3 text-[8px] uppercase tracking-wide text-gray-500 truncate" title="${escapeHtml(tile.label)}">${escapeHtml(tile.label)}</div>
-      <div class="pr-3 text-[10px] font-mono text-gray-100 truncate" title="${escapeHtml(tile.value)}">${escapeHtml(tile.value)}</div>
+      <div class="pr-3 text-[9px] uppercase tracking-wide text-gray-500 truncate" title="${escapeHtml(tile.label)}">${escapeHtml(tile.label)}</div>
+      <div class="pr-3 text-[11px] font-mono font-semibold text-gray-100 truncate" title="${escapeHtml(tile.value)}">${escapeHtml(tile.value)}</div>
     </div>`).join('');
 
   if (detail) {
@@ -1149,6 +1173,57 @@ function renderStats(data) {
       </div>
       <div class="mt-1.5 text-[9px] text-gray-600 leading-snug">*Calmar here is net PnL / max drawdown for this sample. Sharpe/Sortino use per-trade returns, not annualised.</div>`;
   }
+}
+
+function renderKpis(data) {
+  const summary = data.summary || {};
+  const trades = data.recent_trades || [];
+  const closed = trades.filter((t) => t.status === 'CLOSED' && t.pnl !== null && t.pnl !== undefined && Number.isFinite(Number(t.pnl)));
+  const pnls = closed.map((t) => Number(t.pnl));
+  const wins = pnls.filter((p) => p > 0).length;
+  const losses = pnls.filter((p) => p <= 0).length;
+  const grossWin = pnls.filter((p) => p > 0).reduce((a, b) => a + b, 0);
+  const grossLoss = Math.abs(pnls.filter((p) => p <= 0).reduce((a, b) => a + b, 0));
+  const n = closed.length;
+  const net = Number(summary.net_pnl ?? pnls.reduce((a, b) => a + b, 0));
+  const mdd = Math.abs(Number(summary.max_drawdown ?? 0));
+  const winRate = summary.win_rate !== undefined ? Number(summary.win_rate) : (n ? wins / n * 100 : 0);
+  const pf = grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0);
+  const avg = n ? net / n : 0;
+  const initial = Number((payload && payload.bot && payload.bot.initial_capital) || 0);
+  const netPct = initial > 0 ? net / initial * 100 : null;
+  const money = (v) => (Number(v) < 0 ? '-' : '') + '$' + Math.abs(Number(v || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ratio = (v) => (Number.isFinite(v) ? Number(v).toFixed(2) : (v > 0 ? '∞' : '—'));
+
+  const netCard = $('sim-kpi-net-card');
+  if (netCard) {
+    netCard.className = `rounded-xl border px-2.5 py-1.5 flex items-center gap-2 min-w-0 ${net >= 0 ? 'border-emerald-500/30 bg-emerald-500/10' : 'border-rose-500/30 bg-rose-500/10'}`;
+  }
+  const netIcon = $('sim-kpi-net-icon');
+  if (netIcon) {
+    netIcon.className = `w-7 h-7 shrink-0 rounded-full flex items-center justify-center ${net >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`;
+  }
+  const netEl = $('sim-kpi-net');
+  if (netEl) {
+    netEl.textContent = money(net);
+    netEl.className = `text-sm font-bold font-mono truncate ${net >= 0 ? 'text-emerald-300' : 'text-rose-300'}`;
+  }
+  const netPctEl = $('sim-kpi-net-pct');
+  if (netPctEl) {
+    netPctEl.textContent = netPct === null ? '—' : `${netPct >= 0 ? '+' : ''}${netPct.toFixed(2)}% of capital`;
+    netPctEl.className = `text-[9px] font-mono truncate ${net >= 0 ? 'text-emerald-400/80' : 'text-rose-300/70'}`;
+  }
+  setText('sim-kpi-winrate', `${winRate.toFixed(1)}%`);
+  setText('sim-kpi-wl', `${wins}W / ${losses}L`);
+  setText('sim-kpi-pf', ratio(pf));
+  setText('sim-kpi-dd', money(-mdd));
+  setText('sim-kpi-dd-pct', initial > 0 ? `${(mdd / initial * 100).toFixed(2)}% of capital` : '—');
+  const avgEl = $('sim-kpi-avg');
+  if (avgEl) {
+    avgEl.textContent = money(avg);
+    avgEl.className = `text-sm font-bold font-mono truncate ${avg >= 0 ? 'text-emerald-300' : 'text-rose-300'}`;
+  }
+  setText('sim-kpi-trades', String(summary.total_trades ?? n));
 }
 
 function openMetricGuide(key) {
@@ -1522,12 +1597,17 @@ function updateAxes() {
     const x = viewL + (viewR - viewL) * (k / 4);
     let idx = Math.round((x - state.xMin) / state.xStep);
     if (idx < 0) idx = 0;
-    if (idx >= dataLen) idx = dataLen - 1;
     if (idx === lastIdx) continue;
     lastIdx = idx;
+    let timeIso = state.times[Math.min(idx, dataLen - 1)];
+    if (idx > dataLen - 1) {
+      const extra = Math.min(idx, dataLen - 1 + 120);
+      const base = new Date(state.times[dataLen - 1]).getTime();
+      timeIso = new Date(base + (extra - (dataLen - 1)) * (state.intervalMs || 300000)).toISOString();
+    }
     const px = ((x - viewL) / (viewR - viewL)) * w;
     const tx = Math.max(40, Math.min(w - 90, px));
-    parts.push(`<div class="absolute -translate-x-1/2 text-[9px] text-gray-500 font-mono bg-[#05080c]/70 px-1 rounded" style="left:${tx}px;bottom:18px">${fmtAxisTime(state.times[idx])}</div>`);
+    parts.push(`<div class="absolute -translate-x-1/2 text-[9px] text-gray-500 font-mono bg-[#05080c]/70 px-1 rounded" style="left:${tx}px;bottom:18px">${fmtAxisTime(timeIso)}</div>`);
   }
   for (let k = 0; k <= 5; k++) {
     const y = viewB + (viewT - viewB) * (k / 5);
@@ -1717,6 +1797,7 @@ function applyWindow(index) {
   if (state.projEnabled && proj) {
     xR = Math.max(xR, state.xAt(index + state.projCandles) + state.xStep);
   }
+  xR += (xR - xL) * 0.20;
   const aspect = Math.max(0.35, container.clientWidth / Math.max(1, container.clientHeight));
   const aspectRange = (xR - xL) / aspect;
   const priceCap = Math.max(priceSpan * 3, Math.abs((hi + lo) / 2) * 0.002);
@@ -2020,26 +2101,46 @@ function applyLivePrice(price, kline = null) {
 
   if (kline && dataLen > 0 && state.liveCandlesMesh && state.liveLastIdx != null) {
     const idx = state.liveLastIdx;
-    const o = Number(kline.o);
-    const h = Math.max(Number(kline.h), Number(state.high?.[idx] ?? kline.h));
-    const l = Math.min(Number(kline.l), Number(state.low?.[idx] ?? kline.l));
+    const rawO = Number(kline.o);
+    const rawH = Number(kline.h);
+    const rawL = Number(kline.l);
+    const isHeikin = !String($('sim-subtitle')?.textContent || '').toLowerCase().includes('raw');
+    let o = rawO;
+    let c = price;
+    if (isHeikin && idx > 0 && state.open && state.close) {
+      o = (Number(state.open[idx - 1]) + Number(state.close[idx - 1])) / 2;
+      c = (rawO + rawH + rawL + price) / 4;
+    }
+    const h = Math.max(rawH, o, c);
+    const l = Math.min(rawL, o, c);
     if (state.open) state.open[idx] = o;
     if (state.high) state.high[idx] = h;
     if (state.low) state.low[idx] = l;
-    if (state.close) state.close[idx] = price;
+    if (state.close) state.close[idx] = c;
     if (state.yAt && state.liveXAt && state.liveYScale) {
+      const color = new THREE.Color(c >= o ? 0x10b981 : 0xf43f5e);
+      const minBody = Number(state.liveMinBody) || 0.015;
+      const bodyH = Math.max(minBody, Math.abs(c - o) * state.liveYScale);
+      const wickH = Math.max(bodyH, (h - l) * state.liveYScale);
       const dummy = new THREE.Object3D();
-      const ch = Math.max(0.08, (h - l) * state.liveYScale);
-      const mid = (h + l) / 2;
-      dummy.position.set(state.liveXAt(idx), state.yAt(mid), 0);
-      dummy.scale.set(1, ch, 1);
+      dummy.position.set(state.liveXAt(idx), state.yAt((o + c) / 2), 0);
+      dummy.scale.set(1, bodyH, 1);
       dummy.updateMatrix();
       state.liveCandlesMesh.setMatrixAt(idx, dummy.matrix);
-      state.liveCandlesMesh.setColorAt(idx, new THREE.Color(price >= o ? 0x10b981 : 0xf43f5e));
+      state.liveCandlesMesh.setColorAt(idx, color);
       state.liveCandlesMesh.instanceMatrix.needsUpdate = true;
       if (state.liveCandlesMesh.instanceColor) state.liveCandlesMesh.instanceColor.needsUpdate = true;
+      if (state.liveWickMesh) {
+        dummy.position.set(state.liveXAt(idx), state.yAt((h + l) / 2), -0.001);
+        dummy.scale.set(1, wickH, 1);
+        dummy.updateMatrix();
+        state.liveWickMesh.setMatrixAt(idx, dummy.matrix);
+        state.liveWickMesh.setColorAt(idx, color);
+        state.liveWickMesh.instanceMatrix.needsUpdate = true;
+        if (state.liveWickMesh.instanceColor) state.liveWickMesh.instanceColor.needsUpdate = true;
+      }
 
-      const yClose = state.yAt(price);
+      const yClose = state.yAt(c);
       for (const geo of [state.livePathGeo, state.liveGlowGeo]) {
         const pos = geo && geo.attributes && geo.attributes.position;
         if (pos) {
@@ -2047,6 +2148,10 @@ function applyLivePrice(price, kline = null) {
           pos.needsUpdate = true;
         }
       }
+    }
+    if (Math.floor(state.index) >= idx) {
+      updateHud(idx);
+      setText('sim-live-price', formatted);
     }
   }
 
@@ -2613,6 +2718,16 @@ async function reapplyAiChanges() {
 function bindControls() {
   $('simulate-btn')?.addEventListener('click', openSimulation);
   $('sim-run')?.addEventListener('click', openSimulation);
+  $('sim-panel-toggle')?.addEventListener('click', () => {
+    const panel = $('sim-controls-panel');
+    if (!panel) return;
+    const nowHidden = panel.classList.toggle('hidden');
+    $('sim-panel-toggle')?.classList.toggle('bg-gray-700', !nowHidden);
+  });
+  $('sim-panel-close')?.addEventListener('click', () => {
+    $('sim-controls-panel')?.classList.add('hidden');
+    $('sim-panel-toggle')?.classList.remove('bg-gray-700');
+  });
   $('sim-save-params')?.addEventListener('click', saveParamsToPortfolio);
   for (const [toggleId, bodyId, chevronId] of [
     ['sim-live-toggle', 'sim-live-body', 'sim-live-chevron'],

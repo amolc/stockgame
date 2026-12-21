@@ -6,6 +6,7 @@
     <title>StockGame - {{ account.name }} Bots</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         body { background-color: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
         .glass-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; }
@@ -16,23 +17,11 @@
 <body class="p-4 md:p-6">
     {% csrf_token %}
 
-    <!-- 3-Column Top Layout: Left 2 Columns = Executed Trades Replay, Right 1 Column = Top Bar + Positions -->
+    <!-- 3-Column Top Layout: Left 2 Columns = Executed Trades Replay + Positions, Right 1 Column = Top Bar + Bots -->
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
-        <!-- Left 2 Columns: Executed Trades Replay -->
-        <div class="xl:col-span-2 glass-card overflow-hidden flex flex-col h-[780px]">
-            <div class="px-4 py-2.5 border-b border-gray-800 bg-[#0d1117]/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <div class="flex items-center gap-2 text-xs font-bold text-white">
-                    <i class="fa-solid fa-chart-area text-emerald-400"></i> Executed Trades Replay
-                </div>
-                <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-                    {% for b in bots %}
-                    <button type="button" onclick="selectReplayBot({{ b.id }}, this)" data-replay-bot="{{ b.id }}"
-                            class="replay-bot-pill px-2 py-0.5 rounded border {% if forloop.first %}bg-cyan-600/25 text-cyan-300 border-cyan-500/40{% else %}bg-gray-800/80 text-gray-300 border-gray-700 hover:bg-gray-700{% endif %}">
-                        {{ b.symbol }}
-                    </button>
-                    {% endfor %}
-                </div>
-            </div>
+        <!-- Left 2 Columns: Executed Trades Replay + Open Positions -->
+        <div class="xl:col-span-2 flex flex-col gap-5">
+            <div class="glass-card overflow-hidden flex flex-col h-[780px]">
             {% if bots %}
             <iframe id="replay-iframe"
                     src="{% url 'trading:bot_trades_chart' bots.0.id %}?at=end&live=1&market={{ account.market|default:'futures' }}"
@@ -43,7 +32,52 @@
             {% endif %}
         </div>
 
-        <!-- Right 1 Column: Account Header, Actions, PM2 & Open Positions -->
+            <!-- Account Balance & Positions (3 Tabs: Paper / Demo / Live) -->
+            <div class="glass-card p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-gray-800">
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="switchAccountTab('paper')" id="tab-btn-paper" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700">
+                    Paper <span id="tab-count-paper" class="ml-1 text-[10px] font-mono opacity-80">(0)</span>
+                </button>
+                <button type="button" onclick="switchAccountTab('demo')" id="tab-btn-demo" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700">
+                    Demo <span id="tab-count-demo" class="ml-1 text-[10px] font-mono opacity-80">(0)</span>
+                </button>
+                <button type="button" onclick="switchAccountTab('live')" id="tab-btn-live" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700">
+                    Live <span id="tab-count-live" class="ml-1 text-[10px] font-mono opacity-80">(0)</span>
+                </button>
+            </div>
+            <div class="text-xs font-mono text-gray-400">
+                <span id="tab-balance-label">Account Balance:</span>
+                <span id="tab-balance-value" class="text-emerald-400 font-bold ml-1">--</span>
+                <span id="tab-balance-note" class="text-[11px] text-gray-500 ml-2"></span>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto mt-3">
+            <table class="w-full text-xs text-left">
+                <thead class="text-[11px] uppercase tracking-wider text-gray-400 border-b border-gray-800">
+                    <tr>
+                        <th class="py-2 pr-3">Symbol</th>
+                        <th class="py-2 pr-3">Side</th>
+                        <th class="py-2 pr-3">Qty</th>
+                        <th class="py-2 pr-3">Entry Price</th>
+                        <th class="py-2 pr-3">Entry Time (IST)</th>
+                        <th class="py-2 pr-3">Live / Mark</th>
+                        <th class="py-2 pr-3">Unrealized PnL</th>
+                    </tr>
+                </thead>
+                <tbody id="tab-positions-tbody" class="divide-y divide-gray-800 font-mono">
+                    <tr>
+                        <td colspan="7" class="py-4 text-center text-gray-500">Loading positions...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+            </div>
+
+        </div>
+
+        <!-- Right 1 Column: Account Header, Actions, PM2 & Bots -->
         <div class="xl:col-span-1 flex flex-col gap-5">
             <header class="glass-card p-4 space-y-3">
                 <div>
@@ -113,90 +147,78 @@
                 </div>
             </div>
 
-            <!-- Account Balance & Positions (3 Tabs: Paper / Demo / Live) -->
-            <div class="glass-card p-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-gray-800">
+            <!-- Bot Parameters Modal -->
+            <div id="bot-params-modal" class="fixed inset-0 z-[90] bg-black/70 backdrop-blur-sm items-center justify-center p-4" style="display:none" onclick="if (event.target === this) closeBotParams()">
+                <div class="w-full max-w-3xl max-h-[88vh] rounded-xl border border-gray-700 bg-[#0d1117] shadow-2xl flex flex-col overflow-hidden">
+                    <div class="flex items-center justify-between px-5 py-3 border-b border-gray-800 shrink-0">
+                        <div class="text-sm font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-gear text-cyan-400"></i> Bot Parameters
+                            <span id="bot-params-modal-title" class="text-[11px] font-mono text-gray-400"></span>
+                        </div>
+                        <button type="button" onclick="closeBotParams()" class="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div id="bot-params-modal-body" class="p-5 overflow-y-auto min-h-0"></div>
+                    <div class="px-5 py-3 border-t border-gray-800 flex items-center justify-between gap-2 shrink-0">
+                        <span class="text-[10px] font-mono text-gray-500">Parameters are applied when you Save.</span>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="closeBotParams()" class="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs border border-gray-700">Cancel</button>
+                            <button type="button" id="bot-params-modal-save" onclick="saveBotParamsModal()" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold"><i class="fa-solid fa-floppy-disk mr-1"></i>Save</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Watchlist Chart Modal -->
+            <div id="watchlist-chart-modal" class="fixed inset-0 z-[95] bg-black/70 backdrop-blur-sm items-center justify-center p-4" style="display:none" onclick="if (event.target === this) closeWatchlistChart()">
+                <div class="w-full max-w-5xl h-[75vh] rounded-xl border border-gray-700 bg-[#0d1117] shadow-2xl flex flex-col overflow-hidden">
+                    <div class="flex items-center justify-between px-4 py-2.5 border-b border-gray-800 shrink-0">
+                        <div class="text-xs font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-chart-line text-cyan-300"></i> <span id="watchlist-chart-title">Chart</span>
+                            <span class="text-[10px] font-mono text-gray-500">5m · 200 candles</span>
+                        </div>
+                        <button type="button" onclick="closeWatchlistChart()" class="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div id="watchlist-chart" class="flex-1 min-h-0"></div>
+                </div>
+            </div>
+
+            <!-- Bots Table -->
+            <div class="glass-card overflow-hidden">
+        <div class="px-4 py-2 border-b border-gray-800 bg-[#0d1117]/50 flex flex-wrap items-center justify-between gap-2 text-[10px] text-gray-400">
+            <span class="uppercase tracking-wider text-cyan-300 font-semibold"><i class="fa-solid fa-robot mr-1.5"></i> Bots</span>
             <div class="flex items-center gap-2">
-                <button type="button" onclick="switchAccountTab('paper')" id="tab-btn-paper" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700">
-                    Paper <span id="tab-count-paper" class="ml-1 text-[10px] font-mono opacity-80">(0)</span>
-                </button>
-                <button type="button" onclick="switchAccountTab('demo')" id="tab-btn-demo" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700">
-                    Demo <span id="tab-count-demo" class="ml-1 text-[10px] font-mono opacity-80">(0)</span>
-                </button>
-                <button type="button" onclick="switchAccountTab('live')" id="tab-btn-live" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700">
-                    Live <span id="tab-count-live" class="ml-1 text-[10px] font-mono opacity-80">(0)</span>
+                <span class="hidden sm:inline text-gray-500">Use <i class="fa-solid fa-gear text-cyan-400"></i> to edit parameters · change is vs 06:00 IST</span>
+                <button type="button" id="account-ai-optimize-btn" onclick="runAccountAiOptimizer()" class="px-2 py-1 bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-medium rounded flex items-center gap-1" title="AI-optimize every bot in this account now">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> AI Coach
                 </button>
             </div>
-            <div class="text-xs font-mono text-gray-400">
-                <span id="tab-balance-label">Account Balance:</span>
-                <span id="tab-balance-value" class="text-emerald-400 font-bold ml-1">--</span>
-                <span id="tab-balance-note" class="text-[11px] text-gray-500 ml-2"></span>
-            </div>
-        </div>
-
-        <div class="overflow-x-auto mt-3">
-            <table class="w-full text-xs text-left">
-                <thead class="text-[11px] uppercase tracking-wider text-gray-400 border-b border-gray-800">
-                    <tr>
-                        <th class="py-2 pr-3">Symbol</th>
-                        <th class="py-2 pr-3">Side</th>
-                        <th class="py-2 pr-3">Qty</th>
-                        <th class="py-2 pr-3">Entry Price</th>
-                        <th class="py-2 pr-3">Entry Time (IST)</th>
-                        <th class="py-2 pr-3">Live / Mark</th>
-                        <th class="py-2 pr-3">Unrealized PnL</th>
-                    </tr>
-                </thead>
-                <tbody id="tab-positions-tbody" class="divide-y divide-gray-800 font-mono">
-                    <tr>
-                        <td colspan="7" class="py-4 text-center text-gray-500">Loading positions...</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Bots Table -->
-    <div class="mt-6 glass-card overflow-hidden">
-        <div class="px-4 py-2 border-b border-gray-800 bg-[#0d1117]/50 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-gray-400">
-            <span class="uppercase tracking-wider text-cyan-300 font-semibold">Parameter key</span>
-            <span><b class="text-gray-200">EMA:</b> Fast / Slow / Trend</span>
-            <span><b class="text-gray-200">VWAP:</b> Window / Devσ / TP% / SL%</span>
-            <span><b class="text-gray-200">StdDev:</b> Mode / Chunk / Devσ / Min° / Stopσ / Trail Armσ / Give-backσ / Slope Exit° / VWAP Confirm / Slope Filter</span>
         </div>
         <div class="overflow-x-auto">
-            <table class="w-full text-xs text-left">
-                <thead class="bg-[#0d1117]/70 text-[11px] uppercase tracking-wider text-gray-400 border-b border-gray-800">
+            <table class="w-full table-fixed text-[10px] text-left">
+                <thead class="bg-[#0d1117]/70 text-[9px] uppercase tracking-wider text-gray-400 border-b border-gray-800">
                     <tr>
-                        <th class="px-4 py-3">Symbol</th>
-                        <th class="px-3 py-3">Live Price</th>
-                        <th class="px-3 py-3">Interval</th>
-                        <th class="px-3 py-3">Strategy</th>
-                        <th class="px-3 py-3">Parameters<span class="block text-[9px] font-normal normal-case tracking-normal text-gray-500">labelled below</span></th>
-                        <th class="px-3 py-3">Qty</th>
-                        <th class="px-3 py-3">Demo / Live</th>
-                        <th class="px-3 py-3">Cash</th>
-                        <th class="px-3 py-3">Last Run</th>
-                        <th class="px-3 py-3">Status</th>
-                        <th class="px-4 py-3 text-right">Actions</th>
+                        <th class="px-2 py-2 w-[16%]">Symbol</th>
+                        <th class="px-2 py-2 w-[11%]">Interval</th>
+                        <th class="px-2 py-2 w-[14%]">Qty</th>
+                        <th class="px-2 py-2 w-[15%]">Live Price</th>
+                        <th class="px-2 py-2 w-[11%]" title="Change since 06:00 IST">Change</th>
+                        <th class="px-1 py-2 w-[7%] text-center" title="Backtest chart">BKT</th>
+                        <th class="px-2 py-2 w-[26%] text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-800/80">
                     {% for bot in bots %}
                     <tr class="hover:bg-gray-800/30 transition-colors" data-bot-id="{{ bot.id }}">
-                        <td class="px-4 py-2.5">
-                            <div class="flex items-center gap-1.5">
-                                <input type="text" id="bot-symbol-{{ bot.id }}" value="{{ bot.symbol }}" class="form-input font-mono uppercase !w-28 !py-1">
-                                <a href="{% url 'trading:bot_compare' bot.id %}" target="_blank" class="px-1.5 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[11px] rounded border border-gray-700" title="Open compare view">
+                        <td class="px-2 py-2">
+                            <div class="flex items-center gap-1">
+                                <input type="text" id="bot-symbol-{{ bot.id }}" value="{{ bot.symbol }}" class="form-input font-mono uppercase !w-full !px-1 !py-0.5 text-[10px]" title="{{ bot.symbol }}">
+                                <button type="button" onclick="selectReplayBot({{ bot.id }})" class="shrink-0 px-1 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Show replay chart on this page">
                                     <i class="fa-solid fa-chart-line"></i>
-                                </a>
+                                </button>
                             </div>
                         </td>
-                        <td class="px-3 py-2.5 font-mono text-cyan-300 whitespace-nowrap" id="bot-price-{{ bot.id }}">--</td>
-                        <td class="px-3 py-2.5 min-w-[84px]">
-                            <select id="bot-interval-{{ bot.id }}" class="form-input !py-1">
+                        <td class="px-2 py-2">
+                            <select id="bot-interval-{{ bot.id }}" class="form-input !w-full !px-1 !py-0.5 text-[10px]">
                                 {% for val, label in interval_choices %}
                                 {% if bot.interval == val %}
                                 <option value="{{ val }}" selected>{{ val }}</option>
@@ -206,18 +228,21 @@
                                 {% endfor %}
                             </select>
                         </td>
-                        <td class="px-3 py-2.5 min-w-[140px]">
-                            <select id="bot-strategy-{{ bot.id }}" onchange="onBotStrategyChange({{ bot.id }})" class="form-input !py-1">
-                                {% for val, label in strategy_choices %}
-                                {% if bot.strategy_type == val %}
-                                <option value="{{ val }}" selected>{{ label }}</option>
-                                {% else %}
-                                <option value="{{ val }}">{{ label }}</option>
-                                {% endif %}
-                                {% endfor %}
-                            </select>
-                        </td>
-                        <td class="px-3 py-2.5 whitespace-nowrap">
+                        <td class="hidden" id="bot-params-cell-{{ bot.id }}">
+                            <div id="bot-params-source-{{ bot.id }}" class="space-y-3" data-bot-id="{{ bot.id }}">
+                            <div>
+                                <div class="text-[9px] uppercase tracking-wide text-gray-500 mb-1">Strategy</div>
+                                <select id="bot-strategy-{{ bot.id }}" onchange="onBotStrategyChange({{ bot.id }})" class="form-input !py-1">
+                                    {% for val, label in strategy_choices %}
+                                    {% if bot.strategy_type == val %}
+                                    <option value="{{ val }}" selected>{{ label }}</option>
+                                    {% else %}
+                                    <option value="{{ val }}">{{ label }}</option>
+                                    {% endif %}
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="flex flex-wrap items-end gap-3">
                             <div id="bot-params-ema-{{ bot.id }}" class="flex items-end gap-1 {% if bot.strategy_type != 'ema' %}hidden{% endif %}">
                                 <div class="flex flex-col items-center gap-0.5">
                                     <input type="number" min="2" max="200" id="bot-fast-{{ bot.id }}" value="{{ bot.fast_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="Fast EMA">
@@ -324,57 +349,96 @@
                                     <span class="text-[9px] uppercase tracking-wide text-gray-500">Slope</span>
                                 </label>
                             </div>
-                        </td>
-                        <td class="px-3 py-2.5">
-                            <input type="number" min="0" step="any" id="bot-qty-{{ bot.id }}" value="{{ bot.order_qty|default_if_none:'' }}" placeholder="Qty" class="form-input font-mono !w-24 !py-1">
-                        </td>
-                        <td class="px-3 py-2.5 whitespace-nowrap">
-                            <div class="inline-flex items-center gap-3 text-[11px]">
-                                <label class="inline-flex items-center gap-1 cursor-pointer text-cyan-300">
-                                    <input type="checkbox" id="bot-exec-demo-{{ bot.id }}" {% if bot.mode == 'DEMO' or bot.mirror_to_demo %}checked{% endif %} onchange="selectExecType({{ bot.id }}, 'demo')" class="accent-cyan-500 cursor-pointer">
-                                    <span>Demo</span>
-                                </label>
-                                <label class="inline-flex items-center gap-1 cursor-pointer text-emerald-300">
-                                    <input type="checkbox" id="bot-exec-live-{{ bot.id }}" {% if bot.mode == 'LIVE' or bot.execute_live %}checked{% endif %} onchange="selectExecType({{ bot.id }}, 'live')" class="accent-emerald-500 cursor-pointer">
-                                    <span>Live</span>
-                                </label>
+                            </div>
+                            <div class="pt-2 border-t border-gray-800">
+                                <div class="text-[9px] uppercase tracking-wide text-gray-500 mb-1">Execution</div>
+                                <div class="inline-flex items-center gap-4 text-[11px]">
+                                    <label class="inline-flex items-center gap-1 cursor-pointer text-cyan-300">
+                                        <input type="checkbox" id="bot-exec-demo-{{ bot.id }}" {% if bot.mode == 'DEMO' or bot.mirror_to_demo %}checked{% endif %} onchange="selectExecType({{ bot.id }}, 'demo')" class="accent-cyan-500 cursor-pointer">
+                                        <span>Demo</span>
+                                    </label>
+                                    <label class="inline-flex items-center gap-1 cursor-pointer text-emerald-300">
+                                        <input type="checkbox" id="bot-exec-live-{{ bot.id }}" {% if bot.mode == 'LIVE' or bot.execute_live %}checked{% endif %} onchange="selectExecType({{ bot.id }}, 'live')" class="accent-emerald-500 cursor-pointer">
+                                        <span>Live</span>
+                                    </label>
+                                </div>
+                            </div>
                             </div>
                         </td>
-                        <td class="px-3 py-2.5 font-mono text-emerald-400 whitespace-nowrap" id="bot-cash-{{ bot.id }}">${{ bot.current_cash|floatformat:2 }}</td>
-                        <td class="px-3 py-2.5 font-mono text-[11px] text-gray-400 whitespace-nowrap" id="bot-lastrun-{{ bot.id }}">
-                            {% if bot.last_run_at %}{{ bot.last_run_at|date:"m-d H:i:s" }}{% else %}Pending{% endif %}
+                        <td class="px-2 py-2">
+                            <input type="number" min="0" step="any" id="bot-qty-{{ bot.id }}" value="{{ bot.order_qty|default_if_none:'' }}" placeholder="Qty" class="form-input font-mono !w-full !px-1 !py-0.5 text-[10px]">
                         </td>
-                        <td class="px-3 py-2.5 whitespace-nowrap">
-                            <span id="bot-status-badge-{{ bot.id }}" class="px-2 py-0.5 text-[11px] rounded-full {% if bot.is_active %}bg-emerald-500/10 text-emerald-400 border border-emerald-500/30{% else %}bg-gray-500/10 text-gray-400 border border-gray-500/30{% endif %}">
-                                {% if bot.is_active %}Active{% else %}Paused{% endif %}
-                            </span>
+                        <td class="px-2 py-2 font-mono text-[10px] text-cyan-300 whitespace-nowrap" id="bot-price-{{ bot.id }}">--</td>
+                        <td class="px-2 py-2 whitespace-nowrap">
+                            <span id="bot-change-{{ bot.id }}" class="font-mono text-[10px] text-gray-400">--</span>
                         </td>
-                        <td class="px-4 py-2.5 text-right whitespace-nowrap">
-                            <div class="inline-flex items-center gap-1.5">
-                                <button type="button" onclick="saveBotConfig({{ bot.id }})" id="bot-save-btn-{{ bot.id }}" class="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-semibold rounded transition-colors">
-                                    Save
+                        <td class="px-1 py-2 text-center">
+                            <a href="{% url 'trading:bot_simulate' bot.id %}" target="_blank" rel="noopener" class="inline-flex items-center justify-center w-6 h-6 rounded bg-gray-800 hover:bg-gray-700 text-emerald-300 text-[10px] border border-emerald-500/30" title="Open backtest chart (BKT)">
+                                <i class="fa-solid fa-chart-line"></i>
+                            </a>
+                        </td>
+                        <td class="px-2 py-2 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1">
+                                <span id="bot-status-badge-{{ bot.id }}" class="px-1 py-0.5 text-[9px] rounded-full {% if bot.is_active %}bg-emerald-500/10 text-emerald-400 border border-emerald-500/30{% else %}bg-gray-500/10 text-gray-400 border border-gray-500/30{% endif %}">
+                                    {% if bot.is_active %}Active{% else %}Paused{% endif %}
+                                </span>
+                                <button type="button" onclick="openBotParams({{ bot.id }})" class="px-1 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Edit parameters">
+                                    <i class="fa-solid fa-gear"></i>
                                 </button>
-                                <button type="button" onclick="toggleBot({{ bot.id }})" id="bot-toggle-btn-{{ bot.id }}" class="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 text-[11px] rounded border border-gray-700">
-                                    {% if bot.is_active %}Pause{% else %}Start{% endif %}
+                                <button type="button" onclick="saveBotConfig({{ bot.id }})" id="bot-save-btn-{{ bot.id }}" class="px-1 py-1 bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] rounded transition-colors" title="Save bot config">
+                                    <i class="fa-solid fa-floppy-disk"></i>
+                                </button>
+                                <button type="button" onclick="toggleBot({{ bot.id }})" id="bot-toggle-btn-{{ bot.id }}" class="px-1 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 text-[10px] rounded border border-gray-700" title="{% if bot.is_active %}Pause{% else %}Start{% endif %}">
+                                    <i class="fa-solid {% if bot.is_active %}fa-pause{% else %}fa-play{% endif %}"></i>
                                 </button>
                             </div>
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="10" class="px-4 py-8 text-center text-gray-400">
+                        <td colspan="7" class="px-4 py-8 text-center text-gray-400">
                             No bots configured for <strong>{{ account.name }}</strong> yet. Click <strong>+ Setup 6 Symbols</strong> or <strong>Add Bot</strong> above!
                         </td>
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
+                </div>
+            </div>
+
+            <div class="glass-card overflow-hidden" id="watchlist-card">
+                <div class="px-4 py-2 border-b border-gray-800 bg-[#0d1117]/50 flex items-center justify-between gap-2">
+                    <span class="uppercase tracking-wider text-cyan-300 font-semibold"><i class="fa-solid fa-star text-amber-400 mr-1.5"></i> Watchlist</span>
+                    <span id="watchlist-count" class="text-[10px] font-mono text-gray-500">0</span>
+                </div>
+                <form id="watchlist-form" onsubmit="addWatchlistSymbol(event)" class="px-3 py-2 border-b border-gray-800 bg-[#0d1117]/30 flex items-center gap-1.5">
+                    <input type="text" id="watchlist-input" placeholder="Add symbol · e.g. NVDAUSDT" autocomplete="off" class="form-input font-mono uppercase !py-1 !px-2 text-[10px] flex-1 min-w-0">
+                    <button type="submit" class="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-semibold rounded shrink-0"><i class="fa-solid fa-plus mr-0.5"></i>Add</button>
+                </form>
+                <div class="max-h-[260px] overflow-y-auto overflow-x-auto">
+                    <table class="w-full table-fixed text-[10px] text-left">
+                        <thead class="text-[9px] uppercase tracking-wider text-gray-500 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                            <tr>
+                                <th class="px-2 py-1.5 w-[20%]">Symbol</th>
+                                <th class="px-2 py-1.5 w-[16%] text-right" title="24h high">High</th>
+                                <th class="px-2 py-1.5 w-[16%] text-right" title="24h low">Low</th>
+                                <th class="px-2 py-1.5 w-[15%] text-right" title="live last price">Last</th>
+                                <th class="px-2 py-1.5 w-[13%] text-right" title="24h change">Change</th>
+                                <th class="px-2 py-1.5 w-[20%] text-right">Bot</th>
+                            </tr>
+                        </thead>
+                        <tbody id="watchlist-body" class="divide-y divide-gray-800 font-mono">
+                            <tr><td colspan="6" class="px-2 py-4 text-center text-gray-500">Add any Binance symbol to track its 24h high, low and change.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </div>
 
     <!-- Account-Specific Signal Stream & Executed Trades (stacked) -->
     <div class="grid grid-cols-1 gap-6 mt-6">
-        <div class="glass-card p-5">
+        <div class="glass-card p-5 order-2">
             <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
                 <span><i class="fa-solid fa-satellite-dish text-cyan-400 mr-2"></i> {{ account.name }} Signal Stream</span>
                 <span id="signals-count-label" class="text-xs text-gray-400">{{ total_signals_count }} total</span>
@@ -421,7 +485,7 @@
             </div>
         </div>
 
-        <div class="glass-card p-5">
+        <div class="glass-card p-5 order-1">
             <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <h2 class="text-base font-bold text-white flex items-center gap-2">
                     <i class="fa-solid fa-receipt text-amber-400"></i> {{ account.name }} Executed Trades
@@ -522,7 +586,7 @@
                         <label class="block text-[11px] text-gray-400 mb-1">Interval</label>
                         <select id="new-bot-interval" class="form-input">
                             {% for val, label in interval_choices %}
-                            <option value="{{ val }}" {% if val == '15m' %}selected{% endif %}>{{ label }}</option>
+                            <option value="{{ val }}" {% if val == '5m' %}selected{% endif %}>{{ label }}</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -614,9 +678,46 @@
             document.querySelectorAll('.replay-bot-pill').forEach(el => {
                 el.className = 'replay-bot-pill px-2 py-0.5 rounded border bg-gray-800/80 text-gray-300 border-gray-700 hover:bg-gray-700';
             });
-            if (btn) {
-                btn.className = 'replay-bot-pill px-2 py-0.5 rounded border bg-cyan-600/25 text-cyan-300 border-cyan-500/40';
+            const target = btn || document.querySelector(`.replay-bot-pill[data-replay-bot="${botId}"]`);
+            if (target) {
+                target.className = 'replay-bot-pill px-2 py-0.5 rounded border bg-cyan-600/25 text-cyan-300 border-cyan-500/40';
             }
+            const card = document.getElementById('replay-iframe');
+            if (card && card.scrollIntoView) {
+                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+
+        let activeParamsBotId = null;
+        function openBotParams(botId) {
+            const src = document.getElementById(`bot-params-source-${botId}`);
+            const body = document.getElementById('bot-params-modal-body');
+            const modal = document.getElementById('bot-params-modal');
+            if (!src || !body || !modal) return;
+            if (activeParamsBotId && activeParamsBotId !== botId) closeBotParams();
+            activeParamsBotId = botId;
+            body.appendChild(src);
+            const symEl = document.getElementById(`bot-symbol-${botId}`);
+            const title = document.getElementById('bot-params-modal-title');
+            if (title) title.textContent = symEl ? `· ${symEl.value}` : '';
+            modal.style.display = 'flex';
+        }
+        function closeBotParams() {
+            const src = activeParamsBotId ? document.getElementById(`bot-params-source-${activeParamsBotId}`) : null;
+            const cell = activeParamsBotId ? document.getElementById(`bot-params-cell-${activeParamsBotId}`) : null;
+            if (src && cell) cell.appendChild(src);
+            const modal = document.getElementById('bot-params-modal');
+            if (modal) modal.style.display = 'none';
+            activeParamsBotId = null;
+        }
+        async function saveBotParamsModal() {
+            if (!activeParamsBotId) return;
+            const id = activeParamsBotId;
+            const btn = document.getElementById('bot-params-modal-save');
+            if (btn) btn.disabled = true;
+            const ok = await saveBotConfig(id);
+            if (btn) btn.disabled = false;
+            if (ok) closeBotParams();
         }
 
         function applyTradesFilterSort() {
@@ -885,11 +986,17 @@
                 for (const b of (data.bots || [])) {
                     const priceBadge = document.getElementById(`bot-price-${b.id}`);
                     if (priceBadge) priceBadge.textContent = b.live_price !== null ? fmtPrice(b.live_price) : '--';
-                    const cashEl = document.getElementById(`bot-cash-${b.id}`);
-                    if (cashEl) cashEl.textContent = `$${b.current_cash.toFixed(2)}`;
-                    const lastEl = document.getElementById(`bot-lastrun-${b.id}`);
-                    if (lastEl && b.last_run_at) lastEl.textContent = formatIST(b.last_run_at, true);
-
+                    const changeEl = document.getElementById(`bot-change-${b.id}`);
+                    if (changeEl) {
+                        const pct = b.session_change_pct;
+                        if (pct === null || pct === undefined) {
+                            changeEl.textContent = '--';
+                            changeEl.className = 'font-mono text-[11px] text-gray-400';
+                        } else {
+                            changeEl.textContent = `${pct >= 0 ? '+' : ''}${Number(pct).toFixed(2)}%`;
+                            changeEl.className = `font-mono text-[11px] ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+                        }
+                    }
                     const sp = b.strategy_params || null;
                     const setInput = (id, val) => {
                         const el = document.getElementById(id);
@@ -1018,6 +1125,7 @@
                 const data = await res.json();
                 if (!data.ok) {
                     showBanner(data.error || 'Failed to update bot config.', 'error');
+                    return false;
                 } else {
                     const qtyLabel = data.bot.order_qty !== null ? `Qty ${data.bot.order_qty}` : `$${data.bot.order_amount_usdt.toFixed(2)}`;
                     const st = data.bot.strategy_type || 'ema';
@@ -1030,9 +1138,11 @@
                     }
                     showBanner(`Saved ${data.bot.symbol} (${data.bot.interval}, ${stratLabel}, ${qtyLabel}, ${data.bot.mode}).`, 'success');
                     await refreshAccountBots();
+                    return true;
                 }
             } catch (err) {
                 showBanner(`Save error: ${err}`, 'error');
+                return false;
             } finally {
                 btn.disabled = false;
             }
@@ -1049,13 +1159,15 @@
                     const badge = document.getElementById(`bot-status-badge-${botId}`);
                     const btn = document.getElementById(`bot-toggle-btn-${botId}`);
                     if (data.is_active) {
-                        badge.className = 'px-2 py-0.5 text-[11px] rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30';
+                        badge.className = 'px-1 py-0.5 text-[9px] rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30';
                         badge.textContent = 'Active';
-                        btn.textContent = 'Pause';
+                        btn.innerHTML = '<i class="fa-solid fa-pause"></i>';
+                        btn.title = 'Pause';
                     } else {
-                        badge.className = 'px-2 py-0.5 text-[11px] rounded-full bg-gray-500/10 text-gray-400 border border-gray-500/30';
+                        badge.className = 'px-1 py-0.5 text-[9px] rounded-full bg-gray-500/10 text-gray-400 border border-gray-500/30';
                         badge.textContent = 'Paused';
-                        btn.textContent = 'Start';
+                        btn.innerHTML = '<i class="fa-solid fa-play"></i>';
+                        btn.title = 'Start';
                     }
                     showBanner(`Bot #${botId} is now ${data.is_active ? 'Active' : 'Paused'}.`, 'info');
                     await refreshAccountBots();
@@ -1111,6 +1223,28 @@
             setTimeout(() => window.location.reload(), 900);
         }
 
+        async function runAccountAiOptimizer() {
+            const btn = document.getElementById('account-ai-optimize-btn');
+            if (!btn || btn.disabled) return;
+            if (!confirm('Run AI Coach on every active bot in this account? Validated settings will be saved automatically.')) return;
+            const original = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Optimizing…';
+            try {
+                const res = await fetch(`/api/accounts/${ACCOUNT_ID}/ai-optimize/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                });
+                const data = await res.json();
+                showBanner(data.message || (data.ok ? 'AI optimization queued.' : 'Could not queue AI optimization.'), data.ok ? (data.queued === false ? 'info' : 'success') : 'error');
+            } catch (err) {
+                showBanner(`AI optimize error: ${err}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = original;
+            }
+        }
+
         function openBotModal() { document.getElementById('bot-modal').classList.remove('hidden'); }
         function closeBotModal() { document.getElementById('bot-modal').classList.add('hidden'); }
 
@@ -1139,9 +1273,186 @@
             window.location.reload();
         }
 
+        let watchlistChart = null;
+        let watchlistChartRO = null;
+
+        async function loadWatchlist() {
+            const body = document.getElementById('watchlist-body');
+            if (!body) return;
+            try {
+                const res = await fetch(`/api/accounts/${ACCOUNT_ID}/watchlist/`);
+                const data = await res.json();
+                const countEl = document.getElementById('watchlist-count');
+                if (!data.ok) {
+                    if (countEl) countEl.textContent = '0';
+                    body.innerHTML = `<tr><td colspan="6" class="px-2 py-4 text-center text-rose-300">${escapeHtml(data.error || 'Failed to load watchlist.')}</td></tr>`;
+                    return;
+                }
+                const rows = data.items || [];
+                if (countEl) countEl.textContent = String(rows.length);
+                if (!rows.length) {
+                    body.innerHTML = '<tr><td colspan="6" class="px-2 py-4 text-center text-gray-500">Add any Binance symbol to track its 24h high, low and change.</td></tr>';
+                    return;
+                }
+                body.innerHTML = rows.map((r) => {
+                    const ok = r.ok !== false;
+                    const price = ok ? fmtPrice(r.price) : '--';
+                    const high = ok ? fmtPrice(r.high) : '--';
+                    const low = ok ? fmtPrice(r.low) : '--';
+                    const pct = ok && r.change_pct !== null && r.change_pct !== undefined
+                        ? `${Number(r.change_pct) >= 0 ? '+' : ''}${Number(r.change_pct).toFixed(2)}%`
+                        : '--';
+                    const pctCls = !ok ? 'text-gray-500' : (Number(r.change_pct) >= 0 ? 'text-emerald-400' : 'text-rose-400');
+                    return `<tr class="hover:bg-gray-800/30">
+                        <td class="px-2 py-1.5">
+                            <div class="flex items-center gap-1">
+                                <button type="button" onclick="openWatchlistChart('${escapeHtml(r.symbol)}')" class="shrink-0 text-cyan-300 hover:text-cyan-200" title="Open chart"><i class="fa-solid fa-chart-line"></i></button>
+                                <span class="truncate text-white uppercase">${escapeHtml(r.symbol)}</span>
+                            </div>
+                        </td>
+                        <td class="px-2 py-1.5 text-right text-emerald-300/80">${high}</td>
+                        <td class="px-2 py-1.5 text-right text-rose-300/80">${low}</td>
+                        <td class="px-2 py-1.5 text-right text-cyan-300">${price}</td>
+                        <td class="px-2 py-1.5 text-right ${pctCls}">${pct}</td>
+                        <td class="px-2 py-1.5 text-right whitespace-nowrap">
+                            ${r.has_bot
+                                ? `<a href="/bots/${r.bot_id}/trades-chart/" target="_blank" class="inline-block text-emerald-400 hover:text-emerald-300" title="Bot exists — open chart"><i class="fa-solid fa-circle-check"></i></a>`
+                                : `<button type="button" onclick="addWatchlistBot(${r.id}, this)" class="text-cyan-300 hover:text-cyan-200" title="Add as 5m bot and auto-calculate parameters"><i class="fa-solid fa-plus"></i></button>`}
+                            <button type="button" onclick="removeWatchlistSymbol(${r.id})" class="ml-1 text-gray-500 hover:text-rose-300" title="Remove"><i class="fa-solid fa-xmark"></i></button>
+                        </td>
+                    </tr>`;
+                }).join('');
+            } catch (err) {
+                body.innerHTML = `<tr><td colspan="6" class="px-2 py-4 text-center text-rose-300">${escapeHtml(String(err))}</td></tr>`;
+            }
+        }
+
+        async function addWatchlistSymbol(event) {
+            event.preventDefault();
+            const input = document.getElementById('watchlist-input');
+            const raw = (input ? input.value : '').trim();
+            if (!raw) return;
+            if (input) input.disabled = true;
+            try {
+                const res = await fetch(`/api/accounts/${ACCOUNT_ID}/watchlist/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                    body: JSON.stringify({ symbol: raw }),
+                });
+                const data = await res.json();
+                if (!data.ok) {
+                    showBanner(data.error || 'Could not add symbol.', 'error');
+                } else {
+                    showBanner(`${data.item.symbol} ${data.created ? 'added to' : 'already in'} the watchlist.`, 'success');
+                    if (input) input.value = '';
+                    await loadWatchlist();
+                }
+            } catch (err) {
+                showBanner(`Watchlist error: ${err}`, 'error');
+            } finally {
+                if (input) { input.disabled = false; input.focus(); }
+            }
+        }
+
+        async function removeWatchlistSymbol(itemId) {
+            try {
+                const res = await fetch(`/api/accounts/${ACCOUNT_ID}/watchlist/${itemId}/delete/`, {
+                    method: 'POST',
+                    headers: { 'X-CSRFToken': getCookie('csrftoken') },
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Remove failed.');
+                await loadWatchlist();
+            } catch (err) {
+                showBanner(`Watchlist error: ${err}`, 'error');
+            }
+        }
+
+        async function addWatchlistBot(itemId, btn) {
+            if (!btn || btn.disabled) return;
+            const original = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            showBanner('Calculating 5m parameters and adding the bot…', 'info');
+            try {
+                const res = await fetch(`/api/accounts/${ACCOUNT_ID}/watchlist/${itemId}/add-bot/`, {
+                    method: 'POST',
+                    headers: { 'X-CSRFToken': getCookie('csrftoken') },
+                });
+                const data = await res.json();
+                if (!data.ok) {
+                    showBanner(data.error || 'Could not add bot.', 'error');
+                    btn.disabled = false;
+                    btn.innerHTML = original;
+                    return;
+                }
+                const msg = data.existing
+                    ? (data.message || 'Bot already exists.')
+                    : `Added ${data.symbol} bot #${data.bot_id} on 5m${data.improved ? ' · parameters auto-tuned' : ''}.`;
+                showBanner(msg, 'success');
+                setTimeout(() => window.location.reload(), 900);
+            } catch (err) {
+                showBanner(`Add bot error: ${err}`, 'error');
+                btn.disabled = false;
+                btn.innerHTML = original;
+            }
+        }
+
+        async function openWatchlistChart(symbol) {
+            const modal = document.getElementById('watchlist-chart-modal');
+            const container = document.getElementById('watchlist-chart');
+            const title = document.getElementById('watchlist-chart-title');
+            if (!modal || !container) return;
+            if (title) title.textContent = symbol;
+            modal.style.display = 'flex';
+            if (watchlistChartRO) { watchlistChartRO.disconnect(); watchlistChartRO = null; }
+            if (watchlistChart) { watchlistChart.remove(); watchlistChart = null; }
+            container.innerHTML = '<div class="flex h-full items-center justify-center text-xs font-mono text-gray-500">Loading chart…</div>';
+            try {
+                const res = await fetch(`/api/market/klines/?symbol=${encodeURIComponent(symbol)}&interval=5m&limit=200`);
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || 'Chart failed.');
+                container.innerHTML = '';
+                watchlistChart = LightweightCharts.createChart(container, {
+                    width: container.clientWidth,
+                    height: container.clientHeight,
+                    layout: { background: { color: '#0d1117' }, textColor: '#c9d1d9' },
+                    grid: { vertLines: { color: '#21262d' }, horzLines: { color: '#21262d' } },
+                    timeScale: { borderColor: '#30363d' },
+                    rightPriceScale: { borderColor: '#30363d' },
+                });
+                const series = watchlistChart.addCandlestickSeries({
+                    upColor: '#10b981',
+                    downColor: '#ef4444',
+                    borderVisible: false,
+                    wickUpColor: '#10b981',
+                    wickDownColor: '#ef4444',
+                });
+                series.setData(data.candles || []);
+                watchlistChart.timeScale().fitContent();
+                watchlistChartRO = new ResizeObserver(() => {
+                    if (watchlistChart) {
+                        watchlistChart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+                    }
+                });
+                watchlistChartRO.observe(container);
+            } catch (err) {
+                container.innerHTML = `<div class="flex h-full items-center justify-center px-4 text-center text-xs font-mono text-rose-300">${escapeHtml(String(err.message || err))}</div>`;
+            }
+        }
+
+        function closeWatchlistChart() {
+            const modal = document.getElementById('watchlist-chart-modal');
+            if (modal) modal.style.display = 'none';
+            if (watchlistChartRO) { watchlistChartRO.disconnect(); watchlistChartRO = null; }
+            if (watchlistChart) { watchlistChart.remove(); watchlistChart = null; }
+        }
+
         switchAccountTab(activeAccountTab);
         refreshAccountBots();
         setInterval(refreshAccountBots, 2000);
+        loadWatchlist();
+        setInterval(loadWatchlist, 10000);
     </script>
 </body>
 </html>

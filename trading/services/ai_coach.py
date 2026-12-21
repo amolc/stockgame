@@ -451,6 +451,12 @@ def analyze_simulation(
     sim_meta = result.get("sim_meta") or {}
     source = str(sim_meta.get("source") or "backtest").lower()
     subject = "these actual executed trades" if source == "trades" else "this backtest"
+    core_principles = ""
+    if strat == "stddev":
+        core_principles = """Core StdDev risk & trailing principles (MUST follow):
+- Default stop_loss_sigma is 1.0 (-1σ for LONG, +1σ for SHORT). Never suggest wide stops like 3.0σ or 4.0σ (max 2.0σ).
+- Keep a tight trailing target: profit_arm_sigma around 1.0-1.5σ and profit_giveback_sigma around 0.15-0.35σ (max 0.5σ) so winners lock in profit quickly.
+"""
     prompt = f"""You are a senior quantitative trading coach and risk manager.
 Analyze {subject} and find concrete mistakes that hurt profitability. Be honest and specific.
 
@@ -458,18 +464,15 @@ Instrument: {sim_meta.get('symbol') or bot.symbol} {sim_meta.get('interval') or 
 Strategy: {strat}
 Strategy rules: {_strategy_description(strat)}
 
-The attached images are:
-1. The price chart with the ±2σ bands, pivot triangles and trade markers.
+The attached images (when present) are:
+1. The price chart with the bands, pivot triangles and trade markers.
 2. The actual-vs-peak cumulative profit curve (actual solid, peak dashed, gap = profit given back).
 3. (Optional) A screenshot uploaded by the user for extra context.
 
 User feedback and instructions (treat these as high priority where consistent with the data):
 {user_note or "none"}
 
-Core StdDev risk & trailing principles (MUST follow):
-- Default stop_loss_sigma is 1.0 (-1σ for LONG, +1σ for SHORT). Never suggest wide stops like 3.0σ or 4.0σ (max 2.0σ).
-- Keep a tight trailing target: profit_arm_sigma around 1.0-1.5σ and profit_giveback_sigma around 0.15-0.35σ (max 0.5σ) so winners lock in profit quickly.
-
+{core_principles}
 Tune ONLY these parameters (do not propose code changes). Keep changes modest and justified:
 {_param_help(bot)}
 
@@ -511,11 +514,45 @@ Here is the complete simulation log:
 
 def _merged_params(bot, overrides: Dict[str, Any]) -> Dict[str, Any]:
     merged = dict(getattr(bot, "strategy_params", None) or {})
+    if _strategy_key(bot) == "ema":
+        merged.setdefault("fast_ema_period", getattr(bot, "fast_ema_period", 20))
+        merged.setdefault("slow_ema_period", getattr(bot, "slow_ema_period", 50))
+        merged.setdefault("vslow_ema_period", getattr(bot, "vslow_ema_period", 50))
     for key, value in (overrides or {}).items():
         if key in ("interval", "qty"):
             continue
         merged[key] = value
     return merged
+
+
+def _run_vwap(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: float):
+    from trading.services.vwap_strategy_service import VwapStrategyService
+
+    return VwapStrategyService.run_backtest(
+        df,
+        symbol=symbol,
+        vwap_window=int(params.get("vwap_window", 21)),
+        deviation_factor=float(params.get("deviation_factor", 0.3)),
+        takeprofit_pct=float(params.get("tp_pct", 1.0)) / 100.0,
+        stoploss_pct=float(params.get("sl_pct", 0.3)) / 100.0,
+        qty=qty,
+        fee_pct=fee_pct,
+        allow_short=True,
+    )
+
+
+def _run_ema(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: float):
+    from trading.services.strategy_service import StrategyService
+
+    return StrategyService.run_backtest(
+        df,
+        symbol=symbol,
+        fast_period=max(1, int(params.get("fast_ema_period", 20))),
+        slow_period=max(1, int(params.get("slow_ema_period", 50))),
+        vslow_period=max(1, int(params.get("vslow_ema_period", 50))),
+        qty=qty,
+        fee_pct=fee_pct,
+    )
 
 
 def _run_stddev(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: float):
@@ -580,7 +617,15 @@ def validate_suggestions(
 ) -> Dict[str, Any]:
     """Backtest the AI proposal plus nearby tweaks; keep only what improves max profit."""
     original = _merged_params(bot, overrides)
-    if df is None or len(df) < 50 or _strategy_key(bot) != "stddev":
+    strategy = _strategy_key(bot)
+    runners = {
+        "stddev": _run_stddev,
+        "vwap": _run_vwap,
+        "vwap_both": _run_vwap,
+        "ema": _run_ema,
+    }
+    runner = runners.get(strategy)
+    if df is None or len(df) < 50 or runner is None:
         return {
             "changes": dict(suggestions or {}),
             "additions": dict(additions or {}),
@@ -590,11 +635,12 @@ def validate_suggestions(
             "tested": 0,
         }
 
-    spec = PARAM_SPECS["stddev"]
+    spec = PARAM_SPECS[strategy]
     removals = [k for k in (removals or []) if k in REMOVABLE_KEYS]
+    suggestions = sanitize_param_suggestions(bot, suggestions or {})
     additions = sanitize_param_suggestions(bot, additions or {})
     try:
-        baseline_result = _run_stddev(df, bot.symbol, original, qty, fee_pct)
+        baseline_result = runner(df, bot.symbol, original, qty, fee_pct)
     except Exception:
         return {"changes": {}, "additions": {}, "removals": [], "after_summary": None, "improved": False, "tested": 0}
     baseline_score = _score(baseline_result)
@@ -607,8 +653,9 @@ def validate_suggestions(
     for key, value in (suggestions or {}).items():
         if key not in removals:
             proposed[key] = value
-    proposed.setdefault("exit_trend_gate", 0)
-    proposed.setdefault("slope_decay_deg", 20.0)
+    if strategy == "stddev":
+        proposed.setdefault("exit_trend_gate", 0)
+        proposed.setdefault("slope_decay_deg", 20.0)
 
     candidates: List[Dict[str, Any]] = [proposed]
     tweaks = {
@@ -625,9 +672,15 @@ def validate_suggestions(
         "exit_body_multiplier": [-0.2, 0.2],
         "slope_decay_deg": [-10.0, -5.0, 5.0, 10.0],
         "chunk_size": [-100, 100],
+        "fast_ema_period": [-5, -2, 2, 5],
+        "slow_ema_period": [-10, -5, 5, 10],
+        "vslow_ema_period": [-20, -10, 10, 20],
+        "vwap_window": [-5, -2, 2, 5],
+        "tp_pct": [-0.2, -0.1, 0.1, 0.2],
+        "sl_pct": [-0.1, -0.05, 0.05, 0.1],
     }
     for key, deltas in tweaks.items():
-        if key not in proposed:
+        if key not in proposed or key not in spec:
             continue
         for delta in deltas:
             try:
@@ -657,7 +710,7 @@ def validate_suggestions(
     for candidate in candidates:
         tested += 1
         try:
-            result = _run_stddev(df, bot.symbol, candidate, qty, fee_pct)
+            result = runner(df, bot.symbol, candidate, qty, fee_pct)
         except Exception:
             continue
         score = _score(result)

@@ -367,10 +367,14 @@ class ExecutionService:
                 else:
                     active_db_syms.add(sym)
                     if abs(tr.quantity - ex["qty"]) > Decimal("0.00001"):
+                        old_cost = tr.cost
+                        new_cost = ex["qty"] * tr.entry_price * (Decimal("1") + Decimal(bot.fee_pct or 0))
                         tr.quantity = ex["qty"]
-                        tr.cost = ex["qty"] * tr.entry_price
+                        tr.cost = new_cost
                         tr.notes = (tr.notes or "") + f"\n[Synced: Qty adjusted to Exchange {ex['qty']}]"
                         tr.save(update_fields=["quantity", "cost", "notes"])
+                        bot.current_cash += old_cost - new_cost
+                        bot.save(update_fields=["current_cash", "updated_at"])
                         updated_symbols.append(f"{sym} ({ex['qty']})")
 
             for sym, ex in exch_by_sym.items():
@@ -381,7 +385,7 @@ class ExecutionService:
                     continue
                 if not (bot.mode in ("DEMO", "LIVE") or getattr(bot, "mirror_to_demo", False)):
                     continue
-                spend = ex["qty"] * ex["entry_price"]
+                spend = ex["qty"] * ex["entry_price"] * (Decimal("1") + Decimal(bot.fee_pct or 0))
                 Trade.objects.create(
                     bot_config=bot,
                     symbol=sym,
@@ -393,6 +397,8 @@ class ExecutionService:
                     cost=spend,
                     notes=f"Synced from Exchange ({account.environment}) | {ex['side']} {ex['qty']} @ ${ex['entry_price']:,.2f}",
                 )
+                bot.current_cash -= spend
+                bot.save(update_fields=["current_cash", "updated_at"])
                 opened_symbols.append(f"{sym} ({ex['side']} {ex['qty']})")
 
         return {

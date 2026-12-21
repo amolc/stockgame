@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib import admin, messages
 from django.utils import timezone
-from trading.models import TradingAccount, BotConfig, Trade, SignalLog
+from trading.models import TradingAccount, BotConfig, Trade, SignalLog, WatchlistItem
 from trading.services.binance_service import BinanceService
 
 
@@ -167,3 +167,12 @@ class SignalLogAdmin(admin.ModelAdmin):
     @admin.display(description="Account")
     def account_col(self, obj):
         return obj.bot_config.account.name if obj.bot_config and obj.bot_config.account_id else "-"
+
+
+@admin.register(WatchlistItem)
+class WatchlistItemAdmin(admin.ModelAdmin):
+    list_display = ('symbol', 'account', 'created_at')
+    list_filter = ('account',)
+    search_fields = ('symbol', 'account__name')
+    readonly_fields = ('created_at',)
+    list_select_related = ('account',)

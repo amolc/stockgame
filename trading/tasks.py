@@ -1,4 +1,5 @@
 import logging
+import time
 from typing import Optional
 from celery import shared_task
 from django.utils import timezone
@@ -124,7 +125,7 @@ def run_all_active_bots(account_id: Optional[int] = None):
         default_bot = BotConfig.objects.create(
             name="BTCUSDT Default EMA Bot",
             symbol="BTCUSDT",
-            interval="15m",
+            interval="5m",
             fast_ema_period=20,
             slow_ema_period=50,
             initial_capital=10000.00,
@@ -205,3 +206,78 @@ def reconcile_active_bots_task() -> dict:
         run_bot_cycle_task.delay(bot.id)
         dispatched += 1
     return {"dispatched": dispatched}
+
+
+@shared_task(bind=True, max_retries=1, default_retry_delay=30)
+def optimize_bot_ai_task(self, bot_id: int, user_note: str = "") -> dict:
+    """Run the AI Coach optimizer for a single bot."""
+    from trading.services.ai_optimizer import optimize_bot
+
+    bot = BotConfig.objects.select_related('account').filter(id=bot_id).first()
+    if bot is None:
+        return {"bot_id": bot_id, "status": "skipped (not found)"}
+    try:
+        return optimize_bot(bot, user_note=user_note)
+    except Exception as exc:
+        logger.warning("AI optimization failed for Bot #%s (%s): %s", bot_id, bot.symbol, exc)
+        raise self.retry(exc=exc)
+
+
+@shared_task
+def optimize_account_bots_task(account_id: int, user_note: str = "") -> dict:
+    """Run the AI Coach optimizer for every active bot in one account, sequentially."""
+    from trading.services.ai_optimizer import acquire_lock, optimize_bot, release_lock
+
+    lock_name = f"account:{account_id}"
+    if not acquire_lock(lock_name, 3600):
+        return {"account_id": account_id, "status": "skipped (account optimization already running)"}
+
+    try:
+        bots = list(
+            BotConfig.objects.select_related('account')
+            .filter(account_id=account_id, is_active=True)
+            .order_by('id')
+        )
+        results = []
+        for bot in bots:
+            if bot.account_id and not bot.account.is_active:
+                continue
+            try:
+                results.append(optimize_bot(bot, user_note=user_note))
+            except Exception as exc:
+                logger.warning("AI optimization failed for Bot #%s (%s): %s", bot.id, bot.symbol, exc)
+                results.append({"bot_id": bot.id, "symbol": bot.symbol, "error": str(exc)})
+            time.sleep(1.0)
+        return {"account_id": account_id, "bots": len(results), "results": results}
+    finally:
+        release_lock(lock_name)
+
+
+@shared_task
+def auto_optimize_bots_task() -> dict:
+    """Beat task: AI-optimize every active bot every 3 hours."""
+    from trading.services.ai_optimizer import acquire_lock, optimize_bot, release_lock
+
+    if not acquire_lock("auto", 3 * 3600 - 300):
+        return {"status": "skipped (another AI optimization run is active)"}
+
+    try:
+        qs = (
+            BotConfig.objects.select_related('account')
+            .filter(is_active=True)
+            .order_by('account_id', 'id')
+        )
+        results = []
+        for bot in qs:
+            if bot.account_id and not bot.account.is_active:
+                continue
+            try:
+                results.append(optimize_bot(bot))
+            except Exception as exc:
+                logger.warning("Auto AI optimization failed for Bot #%s (%s): %s", bot.id, bot.symbol, exc)
+                results.append({"bot_id": bot.id, "symbol": bot.symbol, "error": str(exc)})
+            time.sleep(1.0)
+        improved = sum(1 for r in results if r.get("improved"))
+        return {"optimized": len(results), "improved": improved, "results": results}
+    finally:
+        release_lock("auto")

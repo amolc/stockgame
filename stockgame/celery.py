@@ -13,4 +13,8 @@ app.conf.beat_schedule = {
         "task": "trading.tasks.reconcile_active_bots_task",
         "schedule": crontab(minute="*/5"),
     },
+    "ai-optimize-active-bots-every-3h": {
+        "task": "trading.tasks.auto_optimize_bots_task",
+        "schedule": crontab(minute=0, hour="*/3"),
+    },
 }

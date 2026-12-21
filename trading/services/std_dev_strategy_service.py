@@ -811,8 +811,14 @@ class StdDevStrategyService:
         qty: float = 1.0,
         fee_pct: float = 0.0005,
         chart_tail_n: int = 240,
+        htf_bias: Optional[pd.Series] = None,
     ) -> Dict[str, Any]:
-        """Run a backtest of the StandardDeviation regression channel strategy."""
+        """Run a backtest of the StandardDeviation regression channel strategy.
+
+        ``htf_bias`` optionally gates entries by a higher-timeframe trend aligned
+        to the candle index: 1 = only LONG entries, -1 = only SHORT entries,
+        0/NaN = no restriction.
+        """
         if len(df) < 20:
             raise ValueError("Need at least 20 candles to run StandardDeviation backtest.")
 
@@ -843,8 +849,19 @@ class StdDevStrategyService:
             close_p = float(row["close"])
             ts = row.name
 
+            bias = 0
+            if htf_bias is not None:
+                try:
+                    bias_raw = htf_bias.get(ts)
+                    if bias_raw is not None and np.isfinite(bias_raw):
+                        bias = int(bias_raw)
+                except (TypeError, ValueError):
+                    bias = 0
+            long_ok = bias >= 0
+            short_ok = bias <= 0
+
             if open_pos is None:
-                if not pd.isna(row["buy_signal"]):
+                if not pd.isna(row["buy_signal"]) and long_ok:
                     trade_seq += 1
                     deg_val = float(row["degree"])
                     entry_dev = float(row["deviation"])
@@ -876,7 +893,7 @@ class StdDevStrategyService:
                         "slope": str(row["slope"]),
                         "degree": round(deg_val, 1),
                     })
-                elif not pd.isna(row["sell_signal"]):
+                elif not pd.isna(row["sell_signal"]) and short_ok:
                     trade_seq += 1
                     deg_val = float(row["degree"])
                     entry_dev = float(row["deviation"])
@@ -968,10 +985,10 @@ class StdDevStrategyService:
                     open_pos = None
                     flip_sig = None
                     flip_reason = ""
-                    if exit_sig == "SELLCLOSE" and not pd.isna(row["buy_signal"]):
+                    if exit_sig == "SELLCLOSE" and not pd.isna(row["buy_signal"]) and long_ok:
                         flip_sig = "BUY"
                         flip_reason = f"Short Exit -> LONG (confirmed VWAP entry) | {exit_reason}"
-                    elif exit_sig == "BUYCLOSE" and not pd.isna(row["sell_signal"]):
+                    elif exit_sig == "BUYCLOSE" and not pd.isna(row["sell_signal"]) and short_ok:
                         flip_sig = "SELL"
                         flip_reason = f"Long Exit -> SHORT (confirmed VWAP entry) | {exit_reason}"
                     if flip_sig in ("BUY", "SELL"):
