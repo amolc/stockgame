@@ -661,11 +661,11 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
     try:
         market = (bot.account.market if bot.account_id else "futures") or "futures"
         raw_df = _public_client(market).fetch_klines_history(
-            symbol=bot.symbol, interval=chart_interval, limit=3000
+            symbol=bot.symbol, interval=chart_interval, limit=10000
         )
     except Exception:
         raw_df = BinanceService.for_bot(bot).fetch_klines_history(
-            symbol=bot.symbol, interval=chart_interval, limit=3000
+            symbol=bot.symbol, interval=chart_interval, limit=10000
         )
     if raw_df is None or len(raw_df) < 20:
         raise ValueError("Not enough candles to build the executed-trades replay.")
@@ -1712,7 +1712,7 @@ def api_bot_simulate_view(request, bot_id: int):
             testnet=False,
             market='futures',
         )
-        df = analysis_client.fetch_klines_history(symbol=bot.symbol, interval=interval, limit=3000)
+        df = analysis_client.fetch_klines_history(symbol=bot.symbol, interval=interval, limit=10000)
         if len(df) < 20:
             return JsonResponse({'ok': False, 'error': 'Not enough candles to run the simulation.'}, status=400)
 
@@ -1901,7 +1901,7 @@ def api_bot_simulate_ai_view(request, bot_id: int):
             testnet=False,
             market='futures',
         )
-        df = analysis_client.fetch_klines_history(symbol=bot.symbol, interval=interval, limit=3000)
+        df = analysis_client.fetch_klines_history(symbol=bot.symbol, interval=interval, limit=10000)
         validated = validate_suggestions(
             bot, df, overrides, suggestions, additions, removals, qty, fee_pct,
         )

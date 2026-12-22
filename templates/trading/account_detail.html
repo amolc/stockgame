@@ -667,7 +667,7 @@
             const botList = bots || (lastStatusPayload && lastStatusPayload.bots) || [];
             const bot = botList.find(b => b.symbol === symbol);
             if (!bot) return '';
-            return `<a href="/bots/${bot.id}/compare/" target="_blank" class="ml-1.5 inline-flex items-center px-1.5 py-0.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Open compare view"><i class="fa-solid fa-chart-line"></i></a>`;
+            return `<button type="button" onclick="selectReplayBot(${bot.id})" class="ml-1.5 inline-flex items-center px-1.5 py-0.5 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Show replay chart on this page"><i class="fa-solid fa-chart-line"></i></button>`;
         }
 
         function selectReplayBot(botId, btn) {

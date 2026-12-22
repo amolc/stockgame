@@ -19,7 +19,7 @@ from trading.services.binance_service import BinanceService
 logger = logging.getLogger(__name__)
 
 DEFAULT_INTERVAL = "5m"
-HISTORY_LIMIT = 3000
+HISTORY_LIMIT = 10000
 LOCK_PREFIX = "stockgame:ai_optimize"
 
 

@@ -225,7 +225,7 @@ class BinanceService:
         ws_manager.set_klines(env_key, sym, interval, df)
         return df
 
-    def fetch_klines_history(self, symbol: str = "BTCUSDT", interval: str = "15m", limit: int = 3000) -> pd.DataFrame:
+    def fetch_klines_history(self, symbol: str = "BTCUSDT", interval: str = "15m", limit: int = 10000) -> pd.DataFrame:
         """Fetch paginated klines (up to ``limit``) for charting/history.
 
         Bypasses the WebSocket kline cache so the full window is returned.

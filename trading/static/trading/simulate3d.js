@@ -1122,11 +1122,11 @@ function buildScene(data) {
     lwcChart = LWC.createChart(container, {
       width: Math.max(1, container.clientWidth),
       height: Math.max(1, container.clientHeight),
-      layout: { background: { color: '#05080c' }, textColor: '#9ca3af', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 10 },
-      grid: { vertLines: { color: '#111827' }, horzLines: { color: '#1f2937' } },
+      layout: { background: { color: '#090d14' }, textColor: '#9ca3af', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11 },
+      grid: { vertLines: { color: '#131722' }, horzLines: { color: '#161b26' } },
       crosshair: { mode: LWC.CrosshairMode ? LWC.CrosshairMode.Normal : 0 },
-      rightPriceScale: { borderColor: '#1f2937', scaleMargins: { top: 0.08, bottom: 0.08 } },
-      timeScale: { borderColor: '#1f2937', timeVisible: true, secondsVisible: false, rightOffset: 12 },
+      rightPriceScale: { borderColor: '#1f2937', autoScale: true, scaleMargins: { top: 0.08, bottom: 0.08 } },
+      timeScale: { borderColor: '#1f2937', timeVisible: true, secondsVisible: false, barSpacing: 9, minBarSpacing: 4, rightOffset: 10 },
     });
     lwcBrickTimes = [];
     let lastSec = 0;
@@ -1147,20 +1147,24 @@ function buildScene(data) {
         vwap1hData.push({ time: sec, value: Number(bands.vwap1h[i]) });
       }
     }
+    const prec = midPrice < 2 ? 4 : (midPrice < 200 ? 3 : 2);
+    const minMove = Math.pow(10, -prec);
     lwcCandleSeries = lwcChart.addCandlestickSeries({
-      upColor: '#10b981',
-      downColor: '#f43f5e',
-      borderUpColor: '#10b981',
-      borderDownColor: '#f43f5e',
+      upColor: '#00c853',
+      downColor: '#f23645',
+      borderVisible: true,
+      borderUpColor: '#22c55e',
+      borderDownColor: '#f23645',
       wickVisible: !isRenko,
       priceLineVisible: true,
       lastValueVisible: true,
+      priceFormat: { type: 'price', precision: prec, minMove },
     });
     lwcCandleSeries.setData(candleData);
 
     const showChan = !!$('sim-show-channel')?.checked;
     lwcVwap5mSeries = lwcChart.addLineSeries({
-      color: '#38bdf8',
+      color: '#06b6d4',
       lineWidth: 1,
       priceLineVisible: false,
       lastValueVisible: false,
@@ -1169,7 +1173,7 @@ function buildScene(data) {
     lwcVwap5mSeries.setData(vwap5mData);
 
     lwcVwap1hSeries = lwcChart.addLineSeries({
-      color: '#fde047',
+      color: '#eab308',
       lineWidth: 2,
       priceLineVisible: false,
       lastValueVisible: true,

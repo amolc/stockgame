@@ -449,7 +449,7 @@ class RenkoStrategyService:
         sl_atr_mult: float = 0.0,
         qty: float = 1.0,
         fee_pct: float = 0.0005,
-        chart_tail_n: int = 3000,
+        chart_tail_n: int = 10000,
         df_1m: Optional[pd.DataFrame] = None,
     ) -> Dict[str, Any]:
         """Run a backtest of the Renko + HTF VWAP strategy."""
