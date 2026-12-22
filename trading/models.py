@@ -215,6 +215,7 @@ class BotConfig(models.Model):
         ('vwap', 'VWAP Spread (Long)'),
         ('vwap_both', 'VWAP Spread (L+S)'),
         ('stddev', 'StdDev Regression'),
+        ('renko', 'Renko + HTF VWAP'),
     )
 
     account = models.ForeignKey(

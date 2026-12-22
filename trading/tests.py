@@ -1092,15 +1092,15 @@ class OptimizedArchitectureTests(TestCase):
     def test_stddev_strategy_service_backtest(self):
         import math
         from trading.services.std_dev_strategy_service import StdDevStrategyService
-        idx = pd.date_range("2026-11-28", periods=160, freq="5min", tz="UTC")
-        closes = [60000.0 + i * 5.0 + 600.0 * math.sin(i / 4.0) for i in range(160)]
-        opens = [closes[i - 1] if i > 0 else closes[0] for i in range(160)]
+        idx = pd.date_range("2026-11-28", periods=240, freq="5min", tz="UTC")
+        closes = [60000.0 + i * 5.0 + 900.0 * math.sin(i / 8.0) for i in range(240)]
+        opens = [closes[i - 1] if i > 0 else closes[0] for i in range(240)]
         # Ensure alternating open/close crossovers around the troughs/peaks
-        for i in range(1, 160):
+        for i in range(1, 240):
             opens[i] = closes[i] - 25.0 if (i % 2 == 0) else closes[i] + 25.0
         highs = [max(o, c) + 30.0 for o, c in zip(opens, closes)]
         lows = [min(o, c) - 30.0 for o, c in zip(opens, closes)]
-        df = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes, "volume": [100.0] * 160}, index=idx)
+        df = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes, "volume": [100.0] * 240}, index=idx)
 
         res = StdDevStrategyService.run_backtest(df, symbol="BTCUSDT", deviation_factor=0.3, rolling=True, use_slope=False, qty=1.0, fee_pct=0.001)
         self.assertIn("summary", res)
@@ -1468,14 +1468,26 @@ class OptimizedArchitectureTests(TestCase):
             [(7, "low", 1.0)],
         )
 
+        # With sigma=1.0, pivots outside ±1σ (index 9 above +1σ) are also included and tagged.
+        df["upper"] = [10.0] * 12
+        df["lower"] = [-9.0] * 12
+        df.loc[4, "upper"] = 3.5
+        df.loc[9, "upper"] = 3.5
+        df.loc[7, "lower"] = 2.0
+        one_sigma = find_stddev_pivots(df, left=2, right=2, sigma=1.0)
+        self.assertEqual(
+            [(p["index"], p["kind"], p["band"]) for p in one_sigma],
+            [(4, "high", "2σ"), (7, "low", "2σ"), (9, "high", "1σ")],
+        )
+
     def test_stddev_entries_follow_vwap_crossover(self):
         import numpy as np
 
         from trading.services.std_dev_strategy_service import StdDevStrategyService
 
-        n = 300
+        n = 360
         idx = pd.date_range("2026-12-01", periods=n, freq="5min", tz="UTC")
-        close = 2000.0 + np.cumsum(np.sin(np.arange(n) / 8.0) * 6.0)
+        close = 2000.0 + 30.0 * np.sin(np.arange(n) / 8.0) + 40.0 * np.sin(np.arange(n) / 35.0)
         open_ = np.concatenate(([close[0]], close[:-1]))
         high = np.maximum(open_, close) + 2.0
         low = np.minimum(open_, close) - 2.0
@@ -1490,8 +1502,8 @@ class OptimizedArchitectureTests(TestCase):
         prev_vwap = out["vwap"].shift(1)
         up_cross = (out["close"] > out["vwap"]) & (prev_close <= prev_vwap) & (out["close"] > out["open"])
         down_cross = (out["close"] < out["vwap"]) & (prev_close >= prev_vwap) & (out["close"] < out["open"])
-        confirm_up = up_cross.shift(1).fillna(False) & (out["close"] > out["vwap"]) & (out["close"] > out["open"])
-        confirm_dn = down_cross.shift(1).fillna(False) & (out["close"] < out["vwap"]) & (out["close"] < out["open"])
+        confirm_up = up_cross.shift(1).fillna(False) & (out["close"] > out["vwap"]) & (out["close"] > out["open"]) & (out["close"] > out["vwap_1h"])
+        confirm_dn = down_cross.shift(1).fillna(False) & (out["close"] < out["vwap"]) & (out["close"] < out["open"]) & (out["close"] < out["vwap_1h"])
         expected_buys = set(np.where(confirm_up.to_numpy())[0].tolist())
         expected_sells = set(np.where(confirm_dn.to_numpy())[0].tolist())
         actual_buys = set(np.where(~np.isnan(out["buy_signal"]))[0].tolist())
@@ -1499,6 +1511,30 @@ class OptimizedArchitectureTests(TestCase):
         self.assertTrue(expected_buys and expected_sells)
         self.assertEqual(actual_buys, expected_buys)
         self.assertEqual(actual_sells, expected_sells)
+        self.assertTrue(all(out["close"].iloc[i] > out["vwap_1h"].iloc[i] for i in actual_buys))
+        self.assertTrue(all(out["close"].iloc[i] < out["vwap_1h"].iloc[i] for i in actual_sells))
+
+    def test_renko_strategy_service_backtest_and_signal(self):
+        import numpy as np
+
+        from trading.services.renko_strategy_service import RenkoStrategyService
+
+        n = 360
+        idx = pd.date_range("2026-12-01", periods=n, freq="5min", tz="UTC")
+        close = 2000.0 + 30.0 * np.sin(np.arange(n) / 8.0) + 40.0 * np.sin(np.arange(n) / 35.0)
+        open_ = np.concatenate(([close[0]], close[:-1]))
+        high = np.maximum(open_, close) + 2.0
+        low = np.minimum(open_, close) - 2.0
+        df = pd.DataFrame({
+            "open": open_, "high": high, "low": low,
+            "close": close, "volume": [10.0] * n,
+        }, index=idx)
+        res = RenkoStrategyService.run_backtest(df, symbol="BTCUSDT", qty=1.0, fee_pct=0.0005)
+        self.assertEqual(res["chart"]["strategy"], "renko")
+        self.assertGreater(res["chart"]["renko_brick_size"], 0)
+        self.assertGreaterEqual(res["summary"]["total_trades"], 1)
+        sig = RenkoStrategyService.evaluate_latest_signal(df)
+        self.assertIn(sig["signal"], ("BUY", "SELL", "HOLD"))
 
     def test_stddev_reversal_exit_closes_on_vwap_cross(self):
         from trading.services.std_dev_strategy_service import StdDevStrategyService as S

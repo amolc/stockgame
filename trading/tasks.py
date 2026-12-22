@@ -87,6 +87,34 @@ def run_trading_cycle_for_bot(
             open_entry_time=open_trade.entry_time if open_trade else None,
             open_entry_price=float(open_trade.entry_price) if open_trade else None,
         )
+    elif strat == 'renko':
+        from trading.services.renko_strategy_service import RenkoStrategyService
+        df_1m = None
+        if bot.interval != '1m':
+            try:
+                df_1m = binance.fetch_klines_history(symbol=bot.symbol, interval='1m', limit=100)
+            except Exception:
+                df_1m = None
+        signal_data = RenkoStrategyService.evaluate_latest_signal(
+            df,
+            renko_timeframe=str(params.get('renko_timeframe', '15min')),
+            brick_multiplier=float(params.get('brick_multiplier', 2.0)),
+            entry_bricks=int(params.get('entry_bricks', 2)),
+            exit_bricks=int(params.get('exit_bricks', 1)),
+            htf_vwap_timeframe=str(params.get('htf_vwap_timeframe', '1h')),
+            htf_vwap_window=int(params.get('htf_vwap_window', 18)),
+            entry_vwap_window=int(params.get('entry_vwap_window', 18)),
+            tp_atr_mult=float(params.get('tp_atr_mult', 0.0)),
+            sl_atr_mult=float(params.get('sl_atr_mult', 0.0)),
+            breakeven_wait_min=int(params.get('breakeven_wait_min', 0)),
+            breakeven_min_bricks=float(params.get('breakeven_min_bricks', 0.25)),
+            stop_loss_bricks=float(params.get('stop_loss_bricks', 0.0)),
+            open_side=open_trade.side if open_trade else None,
+            open_notes=open_trade.notes if open_trade else "",
+            open_entry_time=open_trade.entry_time if open_trade else None,
+            open_entry_price=float(open_trade.entry_price) if open_trade else None,
+            df_1m=df_1m,
+        )
     else:
         signal_data = StrategyService.evaluate_latest_signal(
             df,

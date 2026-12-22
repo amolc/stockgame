@@ -113,6 +113,12 @@ let controls = null;
 let clock = null;
 let animationId = null;
 let resizeObserver = null;
+let lwcChart = null;
+let lwcCandleSeries = null;
+let lwcVwap5mSeries = null;
+let lwcVwap1hSeries = null;
+let lwcMarkers = [];
+let lwcBrickTimes = [];
 let raycaster = null;
 let pointer = null;
 let tradeMeshes = [];
@@ -221,6 +227,15 @@ function disposeScene() {
         });
       }
     });
+  }
+  if (lwcChart) {
+    try { lwcChart.remove(); } catch (_) {}
+    lwcChart = null;
+    lwcCandleSeries = null;
+    lwcVwap5mSeries = null;
+    lwcVwap1hSeries = null;
+    lwcMarkers = [];
+    lwcBrickTimes = [];
   }
   if (renderer) {
     renderer.dispose();
@@ -432,6 +447,7 @@ function bandArrays(chart) {
       upper2: bands.uppertwo,
       lower2: bands.lowertwo,
       exitVwap: bands.exit_vwap,
+      vwap1h: bands.vwap_1h,
     };
   }
   const fastStd = chart.fast_std || null;
@@ -460,21 +476,161 @@ function buildScene(data) {
   disposeScene();
   clearTradeLog();
   const chart = data.chart || {};
-  const times = chart.timestamps || [];
-  const open = chart.open || [];
-  const high = chart.high || [];
-  const low = chart.low || [];
-  const close = chart.close || [];
-  const degree = Array.isArray(chart.degree_series) ? chart.degree_series : null;
-  const slope = Array.isArray(chart.slope_series) ? chart.slope_series : null;
-  const bands = bandArrays(chart);
-  const n = Math.min(times.length, open.length, high.length, low.length, close.length);
-  if (n < 2) throw new Error('Not enough candles returned for the simulation.');
+  const rawTimes = chart.timestamps || [];
+  const rawOpen = chart.open || [];
+  const rawHigh = chart.high || [];
+  const rawLow = chart.low || [];
+  const rawClose = chart.close || [];
+  const rawDegree = Array.isArray(chart.degree_series) ? chart.degree_series : null;
+  const rawSlope = Array.isArray(chart.slope_series) ? chart.slope_series : null;
+  const rawBands = bandArrays(chart);
+  const rawN = Math.min(rawTimes.length, rawOpen.length, rawHigh.length, rawLow.length, rawClose.length);
+  if (rawN < 2) throw new Error('Not enough candles returned for the simulation.');
 
+  const isRenko = String(chart.strategy || simConfig?.strategy || '').toLowerCase() === 'renko' || Number(chart.renko_brick_size) > 0;
+  let times, open, high, low, close, degree, slope, bands, n;
   const timeToIndex = new Map();
-  for (let i = 0; i < n; i++) {
-    timeToIndex.set(times[i], i);
-    timeToIndex.set(new Date(times[i]).getTime(), i);
+  if (!isRenko) {
+    times = rawTimes.slice(0, rawN);
+    open = rawOpen.slice(0, rawN);
+    high = rawHigh.slice(0, rawN);
+    low = rawLow.slice(0, rawN);
+    close = rawClose.slice(0, rawN);
+    degree = rawDegree;
+    slope = rawSlope;
+    bands = rawBands;
+    n = rawN;
+    for (let i = 0; i < n; i++) {
+      timeToIndex.set(times[i], i);
+      timeToIndex.set(new Date(times[i]).getTime(), i);
+    }
+    state.renkoPrev = null;
+    state.renkoBrickSize = 0;
+  } else {
+  // Group candles into 15m buckets and build gap-free TradingView-style Renko bricks.
+  const buckets = [];
+  let curB = null;
+  for (let i = 0; i < rawN; i++) {
+    const ms = new Date(rawTimes[i]).getTime();
+    const key = Number.isFinite(ms) ? Math.floor(ms / 900000) : i;
+    const hi = Number(rawHigh[i]), lo = Number(rawLow[i]), cl = Number(rawClose[i]);
+    if (!curB || curB.key !== key) {
+      curB = { key, high: hi, low: lo, close: cl, lastIdx: i, rawIndices: [i] };
+      buckets.push(curB);
+    } else {
+      if (Number.isFinite(hi)) curB.high = Math.max(curB.high, hi);
+      if (Number.isFinite(lo)) curB.low = Math.min(curB.low, lo);
+      if (Number.isFinite(cl)) curB.close = cl;
+      curB.lastIdx = i;
+      curB.rawIndices.push(i);
+    }
+  }
+  const trs = [];
+  for (let b = 1; b < buckets.length; b++) {
+    const hi = buckets[b].high, lo = buckets[b].low, pc = buckets[b - 1].close;
+    if (Number.isFinite(hi) && Number.isFinite(lo) && Number.isFinite(pc)) {
+      trs.push(Math.max(hi - lo, Math.abs(hi - pc), Math.abs(lo - pc)));
+    }
+  }
+  trs.sort((a, b) => a - b);
+  const srvBrick = Number(chart.renko_brick_size);
+  const brickSize = (Number.isFinite(srvBrick) && srvBrick > 0)
+    ? srvBrick
+    : (trs.length ? Math.max(1e-6, trs[Math.floor(trs.length / 2)] * 2.0) : Math.max(1e-6, Math.abs(Number(rawClose[rawN - 1]) - Number(rawClose[0])) * 0.02));
+
+  times = [];
+  open = [];
+  high = [];
+  low = [];
+  close = [];
+  degree = rawDegree ? [] : null;
+  slope = rawSlope ? [] : null;
+  bands = {
+    middle: rawBands.middle ? [] : null,
+    upper1: rawBands.upper1 ? [] : null,
+    lower1: rawBands.lower1 ? [] : null,
+    upper2: rawBands.upper2 ? [] : null,
+    lower2: rawBands.lower2 ? [] : null,
+    vwap1h: rawBands.vwap1h ? [] : null,
+  };
+  const pushBrick = (i, bOpen, bClose) => {
+    times.push(rawTimes[i]);
+    open.push(bOpen);
+    close.push(bClose);
+    high.push(Math.max(bOpen, bClose));
+    low.push(Math.min(bOpen, bClose));
+    if (degree) degree.push(rawDegree[i]);
+    if (slope) slope.push(rawSlope[i]);
+    if (bands.middle) bands.middle.push(rawBands.middle[i]);
+    if (bands.upper1) bands.upper1.push(rawBands.upper1[i]);
+    if (bands.lower1) bands.lower1.push(rawBands.lower1[i]);
+    if (bands.upper2) bands.upper2.push(rawBands.upper2[i]);
+    if (bands.lower2) bands.lower2.push(rawBands.lower2[i]);
+    if (bands.vwap1h) bands.vwap1h.push(rawBands.vwap1h[i]);
+  };
+
+  const rInit = chart.renko_init;
+  let bLow = rInit && Number.isFinite(Number(rInit.low)) ? Number(rInit.low) : buckets[0].close;
+  let bHigh = rInit && Number.isFinite(Number(rInit.high)) ? Number(rInit.high) : (bLow + brickSize);
+  let bDir = rInit && Number.isFinite(Number(rInit.dir)) ? Number(rInit.dir) : 1;
+  pushBrick(buckets[0].lastIdx, bDir >= 0 ? bLow : bHigh, bDir >= 0 ? bHigh : bLow);
+  for (const ri of buckets[0].rawIndices) {
+    timeToIndex.set(rawTimes[ri], 0);
+    timeToIndex.set(new Date(rawTimes[ri]).getTime(), 0);
+  }
+
+  for (let b = 1; b < buckets.length; b++) {
+    const bk = buckets[b];
+    const px = bk.close;
+    const i = bk.lastIdx;
+    if (Number.isFinite(px)) {
+      if (bDir === 1) {
+        if (px >= bHigh + brickSize) {
+          const steps = Math.floor((px - bHigh) / brickSize);
+          for (let s = 0; s < steps; s++) {
+            const prevH = bHigh;
+            bLow += brickSize;
+            bHigh += brickSize;
+            pushBrick(i, prevH, bHigh);
+          }
+        } else if (px <= bLow - brickSize) {
+          const steps = Math.floor((bLow - px) / brickSize);
+          bDir = -1;
+          for (let s = 0; s < steps; s++) {
+            bHigh = bLow;
+            bLow = bHigh - brickSize;
+            pushBrick(i, bHigh, bLow);
+          }
+        }
+      } else {
+        if (px <= bLow - brickSize) {
+          const steps = Math.floor((bLow - px) / brickSize);
+          for (let s = 0; s < steps; s++) {
+            const prevL = bLow;
+            bHigh -= brickSize;
+            bLow -= brickSize;
+            pushBrick(i, prevL, bLow);
+          }
+        } else if (px >= bHigh + brickSize) {
+          const steps = Math.floor((px - bHigh) / brickSize);
+          bDir = 1;
+          for (let s = 0; s < steps; s++) {
+            bLow = bHigh;
+            bHigh = bLow + brickSize;
+            pushBrick(i, bLow, bHigh);
+          }
+        }
+      }
+    }
+    const bIdx = times.length - 1;
+    for (const ri of bk.rawIndices) {
+      timeToIndex.set(rawTimes[ri], bIdx);
+      timeToIndex.set(new Date(rawTimes[ri]).getTime(), bIdx);
+    }
+  }
+  n = times.length;
+  state.renkoPrev = { brickLow: bLow, brickHigh: bHigh, brickDir: bDir };
+  state.renkoBrickSize = brickSize;
   }
 
   let minP = Infinity;
@@ -602,7 +758,7 @@ function buildScene(data) {
     new THREE.LineBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.6 })
   ));
 
-  const bodyW = Math.max(0.02, Math.min(0.30, xStep * 0.72));
+  const bodyW = Math.max(0.02, Math.min(0.45, xStep * 0.94));
   const wickW = Math.max(0.004, bodyW * 0.14);
   const bodyGeo = new THREE.BoxGeometry(bodyW, 1, bodyW);
   const wickGeo = new THREE.BoxGeometry(wickW, 1, wickW);
@@ -616,8 +772,6 @@ function buildScene(data) {
   for (let i = 0; i < n; i++) {
     const o = Number(open[i]);
     const c = Number(close[i]);
-    const h = Number(high[i]);
-    const l = Number(low[i]);
     const color = c >= o ? upColor : downColor;
     const bodyH = Math.max(minBody, Math.abs(c - o) * yScale);
     dummy.position.set(xAt(i), yAt((o + c) / 2), 0);
@@ -626,17 +780,38 @@ function buildScene(data) {
     dummy.updateMatrix();
     bodies.setMatrixAt(i, dummy.matrix);
     bodies.setColorAt(i, color);
-    const wickH = Math.max(bodyH, (h - l) * yScale);
-    dummy.position.set(xAt(i), yAt((h + l) / 2), -0.001);
-    dummy.scale.set(1, wickH, 1);
-    dummy.updateMatrix();
-    wicks.setMatrixAt(i, dummy.matrix);
-    wicks.setColorAt(i, color);
   }
+  state.renkoStep = (st, px) => {
+    let { brickLow, brickHigh, brickDir } = st;
+    if (!Number.isFinite(px)) return { brickLow, brickHigh, brickDir };
+    if (brickDir === 1) {
+      if (px >= brickHigh + brickSize) {
+        const steps = Math.floor((px - brickHigh) / brickSize);
+        brickLow += steps * brickSize;
+        brickHigh += steps * brickSize;
+      } else if (px <= brickLow - brickSize) {
+        const steps = Math.floor((brickLow - px) / brickSize);
+        brickHigh = brickLow;
+        brickLow = brickHigh - steps * brickSize;
+        brickDir = -1;
+      }
+    } else {
+      if (px <= brickLow - brickSize) {
+        const steps = Math.floor((brickLow - px) / brickSize);
+        brickHigh -= steps * brickSize;
+        brickLow -= steps * brickSize;
+      } else if (px >= brickHigh + brickSize) {
+        const steps = Math.floor((px - brickHigh) / brickSize);
+        brickLow = brickHigh;
+        brickHigh = brickLow + steps * brickSize;
+        brickDir = 1;
+      }
+    }
+    return { brickLow, brickHigh, brickDir };
+  };
   bodies.instanceMatrix.needsUpdate = true;
   if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
-  wicks.instanceMatrix.needsUpdate = true;
-  if (wicks.instanceColor) wicks.instanceColor.needsUpdate = true;
+  wicks.visible = false;
   scene.add(wicks);
   scene.add(bodies);
 
@@ -654,12 +829,14 @@ function buildScene(data) {
   const pathGeo = new THREE.BufferGeometry().setFromPoints(pathPoints);
   pathGeo.setAttribute('color', new THREE.Float32BufferAttribute(pathColors.flatMap((c) => [c.r, c.g, c.b]), 3));
   const pathLine = new THREE.Line(pathGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.98 }));
+  pathLine.visible = false;
   scene.add(pathLine);
 
   const glowGeo = new THREE.BufferGeometry().setFromPoints(pathPoints);
   const glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({
     color: 0x38bdf8, size: 1.15, sizeAttenuation: true, transparent: true, opacity: 0.25,
   }));
+  glow.visible = false;
   scene.add(glow);
 
   state.liveCandlesMesh = bodies;
@@ -685,12 +862,34 @@ function buildScene(data) {
     channelGroup.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity })));
   };
 
-  addLine(bands.middle, 2, 0xfacc15, 0.9);
-  addLine(bands.upper1, 2, 0xf59e0b, 0.55);
-  addLine(bands.lower1, 2, 0xec4899, 0.55);
-  addLine(bands.upper2, 2, 0x10b981, 0.4);
-  addLine(bands.lower2, 2, 0xf43f5e, 0.4);
-  if (bands.exitVwap) addLine(bands.exitVwap, 2, 0xa855f7, 0.7);
+  const addThickLine = (values, zOff, color, opacity = 0.95, halfWidth = 0.06) => {
+    if (!values || !values.length) return;
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const v = Number(values[i]);
+      if (Number.isFinite(v)) pts.push([xAt(i), yAt(v)]);
+    }
+    if (pts.length < 2) return;
+    const verts = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [x, y] = pts[i];
+      verts.push(x, y - halfWidth, zOff, x, y + halfWidth, zOff);
+    }
+    const indices = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setIndex(indices);
+    channelGroup.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity, side: THREE.DoubleSide,
+    })));
+  };
+
+  addLine(bands.middle, 2, 0x38bdf8, 0.9);
+  if (bands.vwap1h) addThickLine(bands.vwap1h, 2.3, 0xfde047, 0.95, 0.06);
   channelGroup.visible = !!$('sim-show-channel')?.checked;
 
   tradeGroup = new THREE.Group();
@@ -733,9 +932,9 @@ function buildScene(data) {
       mesh = new THREE.Mesh(
         new THREE.ConeGeometry(0.45, 0.95, 4),
         new THREE.MeshStandardMaterial({
-          color: isShort ? 0xf43f5e : 0x10b981,
-          emissive: isShort ? 0x881337 : 0x064e3b,
-          emissiveIntensity: 0.45,
+          color: isShort ? 0xf97316 : 0x3b82f6,
+          emissive: isShort ? 0x9a3412 : 0x1d4ed8,
+          emissiveIntensity: 0.5,
           metalness: 0.15,
           roughness: 0.35,
         })
@@ -745,13 +944,12 @@ function buildScene(data) {
     } else {
       const isLong = !isShort;
       above = isLong; // BUYCLOSE above, SELLCLOSE below
-      const isWin = trade && trade.pnl != null ? Number(trade.pnl) >= 0 : true;
       mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.38, 0),
         new THREE.MeshStandardMaterial({
-          color: isWin ? 0x38bdf8 : 0xf59e0b,
-          emissive: isWin ? 0x0c4a6e : 0x78350f,
-          emissiveIntensity: 0.45,
+          color: isShort ? 0xf97316 : 0x38bdf8,
+          emissive: isShort ? 0x9a3412 : 0x0284c7,
+          emissiveIntensity: 0.5,
           metalness: 0.15,
           roughness: 0.35,
         })
@@ -892,34 +1090,8 @@ function buildScene(data) {
     state.exitPnlNet = 0;
   }
 
-  pivotGroup = new THREE.Group();
-  scene.add(pivotGroup);
+  pivotGroup = null;
   pivotMeshes = [];
-  for (const p of (chart.pivots || [])) {
-    const idx = idxOf(p.timestamp);
-    if (idx == null) continue;
-    const price = Number(p.price);
-    if (!Number.isFinite(price)) continue;
-    const isHigh = String(p.kind).toLowerCase() === 'high';
-    const above = isHigh;
-    const size = 0.9;
-    const mesh = new THREE.Mesh(
-      new THREE.ConeGeometry(size * 0.62, size * 1.7, 4),
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        emissive: 0x9ca3af,
-        emissiveIntensity: 0.55,
-        metalness: 0.1,
-        roughness: 0.45,
-      })
-    );
-    mesh.rotation.y = Math.PI / 4;
-    if (isHigh) mesh.rotation.z = Math.PI;
-    mesh.position.set(xAt(idx), yAt(price) + (above ? 1.2 : -1.2), 3.5);
-    mesh.userData = { price, above, kind: p.kind };
-    pivotGroup.add(mesh);
-    pivotMeshes.push(mesh);
-  }
 
   projectionGroup = new THREE.Group();
   scene.add(projectionGroup);
@@ -942,7 +1114,104 @@ function buildScene(data) {
   raycaster = new THREE.Raycaster();
   pointer = new THREE.Vector2();
 
+  if (window.LightweightCharts && container) {
+    if (renderer && renderer.domElement) renderer.domElement.style.display = 'none';
+    const axHost = $('sim-axis');
+    if (axHost) axHost.innerHTML = '';
+    const LWC = window.LightweightCharts;
+    lwcChart = LWC.createChart(container, {
+      width: Math.max(1, container.clientWidth),
+      height: Math.max(1, container.clientHeight),
+      layout: { background: { color: '#05080c' }, textColor: '#9ca3af', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 10 },
+      grid: { vertLines: { color: '#111827' }, horzLines: { color: '#1f2937' } },
+      crosshair: { mode: LWC.CrosshairMode ? LWC.CrosshairMode.Normal : 0 },
+      rightPriceScale: { borderColor: '#1f2937', scaleMargins: { top: 0.08, bottom: 0.08 } },
+      timeScale: { borderColor: '#1f2937', timeVisible: true, secondsVisible: false, rightOffset: 12 },
+    });
+    lwcBrickTimes = [];
+    let lastSec = 0;
+    const candleData = [];
+    const vwap5mData = [];
+    const vwap1hData = [];
+    for (let i = 0; i < n; i++) {
+      let sec = Math.floor(new Date(times[i]).getTime() / 1000);
+      if (!Number.isFinite(sec)) sec = lastSec + 60;
+      if (sec <= lastSec) sec = lastSec + 1;
+      lastSec = sec;
+      lwcBrickTimes.push(sec);
+      candleData.push({ time: sec, open: Number(open[i]), high: Number(high[i]), low: Number(low[i]), close: Number(close[i]) });
+      if (bands.middle && Number.isFinite(Number(bands.middle[i]))) {
+        vwap5mData.push({ time: sec, value: Number(bands.middle[i]) });
+      }
+      if (bands.vwap1h && Number.isFinite(Number(bands.vwap1h[i]))) {
+        vwap1hData.push({ time: sec, value: Number(bands.vwap1h[i]) });
+      }
+    }
+    lwcCandleSeries = lwcChart.addCandlestickSeries({
+      upColor: '#10b981',
+      downColor: '#f43f5e',
+      borderUpColor: '#10b981',
+      borderDownColor: '#f43f5e',
+      wickVisible: !isRenko,
+      priceLineVisible: true,
+      lastValueVisible: true,
+    });
+    lwcCandleSeries.setData(candleData);
+
+    const showChan = !!$('sim-show-channel')?.checked;
+    lwcVwap5mSeries = lwcChart.addLineSeries({
+      color: '#38bdf8',
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: showChan,
+    });
+    lwcVwap5mSeries.setData(vwap5mData);
+
+    lwcVwap1hSeries = lwcChart.addLineSeries({
+      color: '#fde047',
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      visible: showChan,
+    });
+    lwcVwap1hSeries.setData(vwap1hData);
+
+    const rawMarkers = [];
+    for (const marker of (chart.trade_markers || [])) {
+      const isShort = String(marker.side || '').toUpperCase() === 'SHORT';
+      const eIdx = idxOf(marker.entry_time);
+      if (eIdx != null && lwcBrickTimes[eIdx] != null) {
+        rawMarkers.push({
+          time: lwcBrickTimes[eIdx],
+          position: isShort ? 'aboveBar' : 'belowBar',
+          color: isShort ? '#f97316' : '#3b82f6',
+          shape: isShort ? 'arrowDown' : 'arrowUp',
+          text: isShort ? 'SELL' : 'BUY',
+        });
+      }
+      if (marker.exit_time && marker.exit_price != null) {
+        const xIdx = idxOf(marker.exit_time);
+        if (xIdx != null && lwcBrickTimes[xIdx] != null) {
+          rawMarkers.push({
+            time: lwcBrickTimes[xIdx],
+            position: isShort ? 'belowBar' : 'aboveBar',
+            color: isShort ? '#fb923c' : '#38bdf8',
+            shape: 'circle',
+            text: isShort ? 'SC' : 'BC',
+          });
+        }
+      }
+    }
+    rawMarkers.sort((a, b) => a.time - b.time);
+    lwcMarkers = rawMarkers;
+    lwcCandleSeries.setMarkers($('sim-show-trades')?.checked ? lwcMarkers : []);
+  }
+
   resizeObserver = new ResizeObserver(() => {
+    if (lwcChart && container) {
+      lwcChart.applyOptions({ width: Math.max(1, container.clientWidth), height: Math.max(1, container.clientHeight) });
+    }
     if (!renderer || !camera) return;
     renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     if (state.windowSize === 'all') fitAll(); else applyWindow(Math.floor(state.index));
@@ -973,17 +1242,28 @@ function buildScene(data) {
   animate();
 
   const summary = data.summary || {};
+  const rawQty = Number(data.sim_meta?.qty ?? summary.qty ?? simConfig?.qty ?? $('sim-p-qty')?.value ?? 1);
+  const qtyText = Number.isFinite(rawQty) ? rawQty.toFixed(5).replace(/\.?0+$/, '') : '--';
   liveSymbol = String(chart.symbol || simConfig?.symbol || '').toLowerCase();
   liveInterval = String(chart.interval || simConfig?.interval || '').toLowerCase();
   setText('sim-title', `${chart.symbol || simConfig.symbol} · ${chart.interval || simConfig.interval}`);
-  setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · Heikin-Ashi · ${n} candles · windowed replay · press Play to pause`);
-  setText('sim-summary', `Trades ${summary.total_trades ?? 0} · W/L ${summary.wins ?? 0}/${summary.losses ?? 0} · Win ${summary.win_rate ?? 0}% · Net ${summary.net_pnl >= 0 ? '+' : ''}$${Number(summary.net_pnl ?? 0).toFixed(2)}`);
+  setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · ${isRenko ? 'Renko (15m) · 1h VWAP' : 'Heikin-Ashi'} · ${n} ${isRenko ? 'bricks' : 'candles'} · windowed replay · press Play to pause`);
+  setText('sim-summary', `Trades ${summary.total_trades ?? 0} · W/L ${summary.wins ?? 0}/${summary.losses ?? 0} · Win ${summary.win_rate ?? 0}% · Qty ${qtyText} · Net ${summary.net_pnl >= 0 ? '+' : ''}$${Number(summary.net_pnl ?? 0).toFixed(2)}`);
   renderStats(data);
   renderKpis(data);
   if (scrub) scrub.max = String(Math.max(0, n - 1));
 }
 
 function zoomBy(factor) {
+  if (lwcChart) {
+    const ts = lwcChart.timeScale();
+    const rng = ts.getVisibleLogicalRange();
+    if (rng) {
+      const span = Math.max(10, (rng.to - rng.from) / Math.max(0.2, factor));
+      ts.setVisibleLogicalRange({ from: rng.to - span, to: rng.to });
+    }
+    return;
+  }
   if (!camera) return;
   camera.zoom = Math.max(1, Math.min(40, camera.zoom * factor));
   camera.updateProjectionMatrix();
@@ -1007,7 +1287,7 @@ function updateMarkerScales() {
     const sx = pxSize * unitX * mult;
     const sy = pxSize * unitY * mult;
     if (ud.price != null && state.yAt) {
-      const gapPx = ud.isEntry ? 14 : 11;
+      const gapPx = ud.isEntry ? 11 : 21;
       const gap = gapPx * unitY;
       mesh.position.y = state.yAt(ud.price) + (ud.above ? gap : -gap);
     }
@@ -1637,10 +1917,8 @@ function updateAxes() {
   }
   if (state.projLevels) {
     const levels = [
-      ['1σ SL', state.projLevels.bandStop, '#fb7185'],
       ['SL', state.projLevels.stop, '#f87171'],
       ['TP', state.projLevels.target, '#34d399'],
-      ['TRAIL', state.projLevels.guard, '#fbbf24'],
     ];
     for (const [label, raw, color] of levels) {
       const price = Number(raw);
@@ -1723,23 +2001,11 @@ function updateProjection(index) {
   const x0 = state.xAt(proj.idx);
   const x1 = state.xAt(proj.horizonIdx);
   const z = 4.2;
-  if (proj.bandStop != null) {
-    addProjectionLine([
-      new THREE.Vector3(x0, state.yAt(proj.bandStop), z),
-      new THREE.Vector3(x1, state.yAt(proj.bandStop), z),
-    ], 0xfb7185, 0.85, true);
-  }
   if (proj.stop != null) {
     addProjectionLine([
       new THREE.Vector3(x0, state.yAt(proj.stop), z),
       new THREE.Vector3(x1, state.yAt(proj.stop), z),
     ], 0xf87171, 0.9, true);
-  }
-  if (proj.guard != null) {
-    addProjectionLine([
-      new THREE.Vector3(x0, state.yAt(proj.guard), z),
-      new THREE.Vector3(x1, state.yAt(proj.guard), z),
-    ], 0xfbbf24, 0.8, true);
   }
   const targetArr = proj.ot.isShort ? state.targetLower : state.targetUpper;
   if (proj.target != null && targetArr) {
@@ -1768,6 +2034,17 @@ function updateProjection(index) {
 }
 
 function applyWindow(index) {
+  if (lwcChart && dataLen >= 2) {
+    if (state.windowSize === 'all') { fitAll(); return; }
+    const count = Math.min(dataLen, Math.max(20, Number(state.windowSize) || 110));
+    const anchor = Math.floor(count * 0.85);
+    let left = index - anchor;
+    let right = left + count - 1;
+    if (left < 0) { left = 0; right = Math.min(dataLen - 1, count - 1); }
+    if (right > dataLen - 1) { right = dataLen - 1; left = Math.max(0, right - count + 1); }
+    lwcChart.timeScale().setVisibleLogicalRange({ from: left, to: right + 6 });
+    return;
+  }
   if (!camera || !controls || dataLen < 2) return;
   if (state.windowSize === 'all') { fitAll(); return; }
   const count = Math.min(dataLen, Math.max(20, Number(state.windowSize) || 250));
@@ -1842,6 +2119,10 @@ function applyWindow(index) {
 }
 
 function fitAll() {
+  if (lwcChart) {
+    lwcChart.timeScale().fitContent();
+    return;
+  }
   if (!camera || !controls) return;
   const w = Math.max(1, container.clientWidth);
   const h = Math.max(1, container.clientHeight);
@@ -2137,27 +2418,33 @@ function applyLivePrice(price, kline = null) {
     if (state.low) state.low[idx] = l;
     if (state.close) state.close[idx] = c;
     if (state.yAt && state.liveXAt && state.liveYScale) {
-      const color = new THREE.Color(c >= o ? 0x10b981 : 0xf43f5e);
+      const rSt = (state.renkoStep && state.renkoPrev)
+        ? state.renkoStep(state.renkoPrev, c)
+        : { brickLow: o, brickHigh: c, brickDir: c >= o ? 1 : -1 };
+      if (lwcCandleSeries && lwcBrickTimes[idx] != null) {
+        const bO = rSt.brickDir >= 0 ? rSt.brickLow : rSt.brickHigh;
+        const bC = rSt.brickDir >= 0 ? rSt.brickHigh : rSt.brickLow;
+        try {
+          lwcCandleSeries.update({
+            time: lwcBrickTimes[idx],
+            open: bO,
+            high: Math.max(bO, bC),
+            low: Math.min(bO, bC),
+            close: bC,
+          });
+        } catch (_) {}
+      }
+      const color = new THREE.Color(rSt.brickDir >= 0 ? 0x10b981 : 0xf43f5e);
       const minBody = Number(state.liveMinBody) || 0.015;
-      const bodyH = Math.max(minBody, Math.abs(c - o) * state.liveYScale);
-      const wickH = Math.max(bodyH, (h - l) * state.liveYScale);
+      const bodyH = Math.max(minBody, Math.abs(rSt.brickHigh - rSt.brickLow) * state.liveYScale);
       const dummy = new THREE.Object3D();
-      dummy.position.set(state.liveXAt(idx), state.yAt((o + c) / 2), 0);
+      dummy.position.set(state.liveXAt(idx), state.yAt((rSt.brickLow + rSt.brickHigh) / 2), 0);
       dummy.scale.set(1, bodyH, 1);
       dummy.updateMatrix();
       state.liveCandlesMesh.setMatrixAt(idx, dummy.matrix);
       state.liveCandlesMesh.setColorAt(idx, color);
       state.liveCandlesMesh.instanceMatrix.needsUpdate = true;
       if (state.liveCandlesMesh.instanceColor) state.liveCandlesMesh.instanceColor.needsUpdate = true;
-      if (state.liveWickMesh) {
-        dummy.position.set(state.liveXAt(idx), state.yAt((h + l) / 2), -0.001);
-        dummy.scale.set(1, wickH, 1);
-        dummy.updateMatrix();
-        state.liveWickMesh.setMatrixAt(idx, dummy.matrix);
-        state.liveWickMesh.setColorAt(idx, color);
-        state.liveWickMesh.instanceMatrix.needsUpdate = true;
-        if (state.liveWickMesh.instanceColor) state.liveWickMesh.instanceColor.needsUpdate = true;
-      }
 
       const yClose = state.yAt(c);
       for (const geo of [state.livePathGeo, state.liveGlowGeo]) {
@@ -2844,8 +3131,15 @@ function bindControls() {
     state.index = parseInt(scrub.value, 10) || 0;
     state.lastHudIndex = -1;
   });
-  $('sim-show-channel')?.addEventListener('change', (e) => { if (channelGroup) channelGroup.visible = e.target.checked; });
-  $('sim-show-trades')?.addEventListener('change', (e) => { if (tradeGroup) tradeGroup.visible = e.target.checked; });
+  $('sim-show-channel')?.addEventListener('change', (e) => {
+    if (channelGroup) channelGroup.visible = e.target.checked;
+    lwcVwap5mSeries?.applyOptions({ visible: e.target.checked });
+    lwcVwap1hSeries?.applyOptions({ visible: e.target.checked });
+  });
+  $('sim-show-trades')?.addEventListener('change', (e) => {
+    if (tradeGroup) tradeGroup.visible = e.target.checked;
+    lwcCandleSeries?.setMarkers(e.target.checked ? lwcMarkers : []);
+  });
   $('sim-follow')?.addEventListener('change', (e) => {
     state.follow = e.target.checked;
     if (state.follow && state.windowSize !== 'all') applyWindow(Math.floor(state.index));

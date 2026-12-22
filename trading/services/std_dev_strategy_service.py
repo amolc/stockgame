@@ -82,6 +82,30 @@ class StdDevStrategyService:
 
         out["vwap"] = _rolling_vwap(entry_window)
         out["exit_vwap"] = _rolling_vwap(exit_window)
+        if isinstance(out.index, pd.DatetimeIndex) and len(out) > 0:
+            try:
+                df_1h = out.resample("1h").agg({
+                    "open": "first",
+                    "high": "max",
+                    "low": "min",
+                    "close": "last",
+                    "volume": "sum",
+                }).dropna(subset=["close"])
+                if not df_1h.empty:
+                    typ_1h = (df_1h["high"] + df_1h["low"] + df_1h["close"] + df_1h["open"]) / 4.0
+                    vol_1h = df_1h["volume"].rolling(window=entry_window, min_periods=1).sum()
+                    pv_1h = (typ_1h * df_1h["volume"]).rolling(window=entry_window, min_periods=1).sum()
+                    vwap_1h_s = pd.Series(
+                        np.where(vol_1h > 0, pv_1h / vol_1h, df_1h["close"]),
+                        index=df_1h.index,
+                    )
+                    out["vwap_1h"] = vwap_1h_s.reindex(out.index, method="ffill").bfill().to_numpy(dtype=float)
+                else:
+                    out["vwap_1h"] = out["vwap"]
+            except Exception:
+                out["vwap_1h"] = out["vwap"]
+        else:
+            out["vwap_1h"] = out["vwap"]
 
         if rolling:
             closes = out["close"].to_numpy(dtype=float)
@@ -161,50 +185,6 @@ class StdDevStrategyService:
                 frames.append(du)
             out = pd.concat(frames)
 
-        # Pivot + Continuation Protection: confirm ±2σ pivots on VWAP cross; invalidate failed pivots.
-        from trading.services.pivots import find_stddev_pivots
-        pivots = find_stddev_pivots(out, left=2, right=2)
-        if pivots:
-            piv_by_confirm: Dict[int, List[Dict[str, Any]]] = {}
-            for pv in pivots:
-                ci = pv["index"] + 2
-                if ci < len(out):
-                    piv_by_confirm.setdefault(ci, []).append(pv)
-            slope_arr = list(out["slope"])
-            deg_arr = list(out["degree"])
-            closes_arr = out["close"].to_numpy(dtype=float)
-            vwap_arr = out["vwap"].to_numpy(dtype=float)
-            cur_trend = str(slope_arr[0]) if slope_arr else "positive"
-            last_lo: Optional[float] = None
-            last_hi: Optional[float] = None
-            pending: Optional[str] = None
-            for i in range(len(out)):
-                c = float(closes_arr[i])
-                vw = float(vwap_arr[i])
-                for pv in piv_by_confirm.get(i, []):
-                    if pv["kind"] == "low":
-                        last_lo = float(pv["price"])
-                        pending = "positive"
-                    else:
-                        last_hi = float(pv["price"])
-                        pending = "negative"
-                if last_lo is not None and c < last_lo:
-                    cur_trend = "negative"
-                    pending = None
-                elif last_hi is not None and c > last_hi:
-                    cur_trend = "positive"
-                    pending = None
-                elif pending == "positive" and c > vw:
-                    cur_trend = "positive"
-                    pending = None
-                elif pending == "negative" and c < vw:
-                    cur_trend = "negative"
-                    pending = None
-                slope_arr[i] = cur_trend
-                deg_arr[i] = abs(float(deg_arr[i])) if cur_trend == "positive" else -abs(float(deg_arr[i]))
-            out["slope"] = slope_arr
-            out["degree"] = deg_arr
-
         # Candle body strength used by the reversal exit ("strong" reversal candle).
         out["body"] = (out["close"] - out["open"]).abs()
         out["body_avg"] = out["body"].rolling(window=14, min_periods=1).mean()
@@ -243,8 +223,11 @@ class StdDevStrategyService:
             pos_trend = pd.Series(True, index=out.index)
             neg_trend = pd.Series(True, index=out.index)
 
-        out["buy_signal"] = np.where(pos_trend & buy_confirm, out["close"], np.nan)
-        out["sell_signal"] = np.where(neg_trend & sell_confirm, out["close"], np.nan)
+        above_1h = out["close"] > out["vwap_1h"]
+        below_1h = out["close"] < out["vwap_1h"]
+
+        out["buy_signal"] = np.where(pos_trend & buy_confirm & above_1h, out["close"], np.nan)
+        out["sell_signal"] = np.where(neg_trend & sell_confirm & below_1h, out["close"], np.nan)
         out["exit_long_signal"] = exit_long.fillna(False)
         out["exit_short_signal"] = exit_short.fillna(False)
         out["entry_vwap_window"] = entry_window
@@ -1050,13 +1033,14 @@ class StdDevStrategyService:
         chart_df = df_calc.tail(chart_tail_n)
         from trading.services.pivots import find_stddev_pivots
 
-        pivot_rows = find_stddev_pivots(chart_df, left=2, right=2)
+        pivot_rows = find_stddev_pivots(chart_df, left=3, right=3, require_reversal=True, sigma=1.0)
         chart_pivots = [
             {
                 "time": int(chart_df.index[p["index"]].timestamp()),
                 "timestamp": chart_df.index[p["index"]].isoformat(),
                 "price": round(float(p["price"]), 6),
                 "kind": p["kind"],
+                "band": p.get("band", "1σ"),
             }
             for p in pivot_rows
         ]
@@ -1108,6 +1092,7 @@ class StdDevStrategyService:
                     "lowerthree": [float(v) for v in chart_df["lowerthree"]],
                     "vwap": [float(v) for v in chart_df["vwap"]],
                     "exit_vwap": [float(v) for v in chart_df["exit_vwap"]],
+                    "vwap_1h": [float(v) for v in chart_df["vwap_1h"]] if "vwap_1h" in chart_df.columns else [float(v) for v in chart_df["vwap"]],
                     "slope": str(chart_df["slope"].iloc[-1]) if len(chart_df) > 0 else "positive",
                     "degree": round(float(chart_df["degree"].iloc[-1]), 1) if len(chart_df) > 0 else 0.0,
                 },

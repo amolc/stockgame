@@ -308,7 +308,7 @@ def dashboard_view(request):
 def strategy_detail_view(request, strategy_slug: str):
     """Dedicated Strategy Detail & Live WebSocket Analysis Lab (separate from account trades)."""
     slug = str(strategy_slug).strip().lower()
-    if slug not in {'ema', 'vwap', 'vwap_both', 'stddev'}:
+    if slug not in {'ema', 'vwap', 'vwap_both', 'stddev', 'renko'}:
         slug = 'ema'
 
     selected_bot = None
@@ -475,7 +475,47 @@ def _bot_strategy_payload(bot):
     sim_strategy = 'ema'
     sim_params = {}
 
-    if strat == 'stddev':
+    if strat == 'renko':
+        sim_strategy = 'renko'
+        sim_params = {
+            'renko_timeframe': str(params.get('renko_timeframe', '15min')),
+            'brick_multiplier': float(params.get('brick_multiplier', 2.0)),
+            'entry_bricks': int(params.get('entry_bricks', 2)),
+            'exit_bricks': int(params.get('exit_bricks', 1)),
+            'htf_vwap_timeframe': str(params.get('htf_vwap_timeframe', '1h')),
+            'htf_vwap_window': int(params.get('htf_vwap_window', 18)),
+            'entry_vwap_window': int(params.get('entry_vwap_window', 18)),
+            'tp_atr_mult': float(params.get('tp_atr_mult', 0.0)),
+            'sl_atr_mult': float(params.get('sl_atr_mult', 0.0)),
+            'breakeven_wait_min': int(params.get('breakeven_wait_min', 0)),
+            'breakeven_min_bricks': float(params.get('breakeven_min_bricks', 0.25)),
+            'stop_loss_bricks': float(params.get('stop_loss_bricks', 0.0)),
+        }
+        param_rows = [
+            {'label': 'Renko TF', 'value': sim_params['renko_timeframe']},
+            {'label': 'Brick ×TR', 'value': f"{sim_params['brick_multiplier']:.2f}"},
+            {'label': 'Entry Bricks', 'value': sim_params['entry_bricks']},
+            {'label': 'Exit Bricks', 'value': sim_params['exit_bricks']},
+            {'label': 'HTF VWAP', 'value': f"{sim_params['htf_vwap_timeframe']} ({sim_params['htf_vwap_window']})"},
+            {'label': '5m VWAP', 'value': sim_params['entry_vwap_window']},
+            {'label': 'TP ×ATR', 'value': f"{sim_params['tp_atr_mult']:.1f}"},
+            {'label': 'SL ×ATR', 'value': f"{sim_params['sl_atr_mult']:.1f}"},
+            {'label': 'BE Wait (m)', 'value': sim_params['breakeven_wait_min']},
+            {'label': 'Hard SL (b)', 'value': f"{sim_params['stop_loss_bricks']:.1f}"},
+        ]
+        param_fields = [
+            {'key': 'brick_multiplier', 'label': 'Brick ×TR', 'type': 'number', 'value': sim_params['brick_multiplier'], 'step': 0.1, 'min': 0.2},
+            {'key': 'entry_bricks', 'label': 'Entry Bricks', 'type': 'number', 'value': sim_params['entry_bricks'], 'step': 1, 'min': 1},
+            {'key': 'exit_bricks', 'label': 'Exit Bricks', 'type': 'number', 'value': sim_params['exit_bricks'], 'step': 1, 'min': 1},
+            {'key': 'htf_vwap_window', 'label': '1h VWAP Win', 'type': 'number', 'value': sim_params['htf_vwap_window'], 'step': 1, 'min': 1},
+            {'key': 'entry_vwap_window', 'label': '5m VWAP Win', 'type': 'number', 'value': sim_params['entry_vwap_window'], 'step': 1, 'min': 1},
+            {'key': 'tp_atr_mult', 'label': 'TP ×ATR', 'type': 'number', 'value': sim_params['tp_atr_mult'], 'step': 0.25, 'min': 0},
+            {'key': 'sl_atr_mult', 'label': 'SL ×ATR', 'type': 'number', 'value': sim_params['sl_atr_mult'], 'step': 0.25, 'min': 0},
+            {'key': 'breakeven_wait_min', 'label': 'BE Wait (m)', 'type': 'number', 'value': sim_params['breakeven_wait_min'], 'step': 5, 'min': 0},
+            {'key': 'breakeven_min_bricks', 'label': 'BE Min Brick', 'type': 'number', 'value': sim_params['breakeven_min_bricks'], 'step': 0.05, 'min': 0},
+            {'key': 'stop_loss_bricks', 'label': 'Hard SL (b)', 'type': 'number', 'value': sim_params['stop_loss_bricks'], 'step': 0.5, 'min': 0},
+        ]
+    elif strat == 'stddev':
         sim_strategy = 'stddev'
         sim_params = {
             'deviation_factor': float(params.get('deviation_factor', 1.4)),
@@ -632,7 +672,19 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
     df = to_heikin_ashi(raw_df)
 
     # Prepare the same indicator columns the strategy uses for its live chart.
-    if strat == 'stddev':
+    if strat == 'renko':
+        from trading.services.renko_strategy_service import RenkoStrategyService
+        df_ind = RenkoStrategyService.prepare_dataframe(
+            df,
+            renko_timeframe=str(params.get('renko_timeframe', '15min')),
+            brick_multiplier=float(params.get('brick_multiplier', 2.0)),
+            entry_bricks=int(params.get('entry_bricks', 2)),
+            exit_bricks=int(params.get('exit_bricks', 1)),
+            htf_vwap_timeframe=str(params.get('htf_vwap_timeframe', '1h')),
+            htf_vwap_window=int(params.get('htf_vwap_window', 18)),
+            entry_vwap_window=int(params.get('entry_vwap_window', 18)),
+        )
+    elif strat == 'stddev':
         from trading.services.std_dev_strategy_service import StdDevStrategyService
         df_ind = StdDevStrategyService.prepare_dataframe(
             df,
@@ -784,7 +836,7 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
         'close': _arr('close'),
         'trade_markers': markers,
     }
-    if strat == 'stddev':
+    if strat in ('stddev', 'renko'):
         chart.update({
             'fast_ema': _arr('middle'),
             'slow_ema': _arr('upper'),
@@ -796,18 +848,18 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
                 'uppertwo': _arr('uppertwo'), 'lowertwo': _arr('lowertwo'),
                 'upperthree': _arr('upperthree'), 'lowerthree': _arr('lowerthree'),
                 'vwap': _arr('vwap'), 'exit_vwap': _arr('exit_vwap'),
+                'vwap_1h': _arr('vwap_1h') if 'vwap_1h' in df_ind.columns else _arr('vwap'),
                 'slope': str(df_ind['slope'].iloc[-1]),
                 'degree': round(float(df_ind['degree'].iloc[-1]), 1),
             },
+            'renko_brick_size': float(df_ind.attrs.get('renko_brick_size') or 0.0),
+            'renko_init': {
+                'low': float(df_ind['renko_low'].iloc[0]),
+                'high': float(df_ind['renko_high'].iloc[0]),
+                'dir': int(df_ind['renko_dir'].iloc[0]),
+            } if len(df_ind) > 0 and 'renko_low' in df_ind.columns else None,
         })
-        try:
-            from trading.services.pivots import find_stddev_pivots
-            chart['pivots'] = [
-                {'timestamp': df_ind.index[p['index']].isoformat(), 'price': round(float(p['price']), 6), 'kind': p['kind']}
-                for p in find_stddev_pivots(df_ind, left=2, right=2)
-            ]
-        except Exception:
-            chart['pivots'] = []
+        chart['pivots'] = []
     elif strat in ('vwap', 'vwap_both'):
         chart.update({
             'fast_ema': _arr('middle'), 'slow_ema': _arr('upper'), 'vslow_ema': _arr('lower'),
@@ -1172,7 +1224,47 @@ def api_status_view(request):
                 for tr in recent_for_markers
             ]
 
-            if strat == 'stddev' and len(raw_df) >= 20:
+            if strat == 'renko' and len(raw_df) >= 20:
+                from trading.services.renko_strategy_service import RenkoStrategyService
+                df = RenkoStrategyService.prepare_dataframe(
+                    raw_df,
+                    renko_timeframe=str(s_params.get('renko_timeframe', '15min')),
+                    brick_multiplier=float(s_params.get('brick_multiplier', 2.0)),
+                    entry_bricks=int(s_params.get('entry_bricks', 2)),
+                    exit_bricks=int(s_params.get('exit_bricks', 1)),
+                    htf_vwap_timeframe=str(s_params.get('htf_vwap_timeframe', '1h')),
+                    htf_vwap_window=int(s_params.get('htf_vwap_window', 18)),
+                    entry_vwap_window=int(s_params.get('entry_vwap_window', 18)),
+                ).tail(120)
+                chart_data = {
+                    'bot_id': primary_bot.id,
+                    'strategy': 'renko',
+                    'account_name': primary_bot.account.name if primary_bot.account_id else "Default",
+                    'market': primary_binance.market,
+                    'symbol': primary_bot.symbol,
+                    'interval': primary_bot.interval,
+                    'timestamps': [ts.isoformat() for ts in df.index],
+                    'unix_times': [int(ts.timestamp()) for ts in df.index],
+                    'open': [float(v) for v in df['open']],
+                    'high': [float(v) for v in df['high']],
+                    'low': [float(v) for v in df['low']],
+                    'close': [float(v) for v in df['close']],
+                    'stddev_bands': {
+                        'middle': [float(v) for v in df['vwap']],
+                        'vwap': [float(v) for v in df['vwap']],
+                        'vwap_1h': [float(v) for v in df['vwap_1h']],
+                    },
+                    'slope_series': [str(v) for v in df['slope']],
+                    'pivots': [],
+                    'renko_brick_size': float(df.attrs.get('renko_brick_size') or 0.0),
+                    'renko_init': {
+                        'low': float(df['renko_low'].iloc[0]),
+                        'high': float(df['renko_high'].iloc[0]),
+                        'dir': int(df['renko_dir'].iloc[0]),
+                    } if len(df) > 0 and 'renko_low' in df.columns else None,
+                    'trade_markers': markers,
+                }
+            elif strat == 'stddev' and len(raw_df) >= 20:
                 from trading.services.std_dev_strategy_service import StdDevStrategyService
                 df = StdDevStrategyService.prepare_dataframe(
                     raw_df,
@@ -1188,16 +1280,7 @@ def api_status_view(request):
                     exit_confirm_bars=int(s_params.get('exit_confirm_bars', 1)),
                     exit_body_multiplier=float(s_params.get('exit_body_multiplier', 0.75)),
                 ).tail(120)
-                from trading.services.pivots import find_stddev_pivots
-                chart_pivots = [
-                    {
-                        'time': int(df.index[p['index']].timestamp()),
-                        'timestamp': df.index[p['index']].isoformat(),
-                        'price': round(float(p['price']), 6),
-                        'kind': p['kind'],
-                    }
-                    for p in find_stddev_pivots(df, left=2, right=2)
-                ]
+                chart_pivots = []
                 chart_data = {
                     'bot_id': primary_bot.id,
                     'strategy': 'stddev',
@@ -1234,12 +1317,19 @@ def api_status_view(request):
                         'lowerthree': [float(v) for v in df['lowerthree']],
                         'vwap': [float(v) for v in df['vwap']],
                         'exit_vwap': [float(v) for v in df['exit_vwap']],
+                        'vwap_1h': [float(v) for v in df['vwap_1h']] if 'vwap_1h' in df.columns else [float(v) for v in df['vwap']],
                         'slope': str(df['slope'].iloc[-1]) if len(df) > 0 else 'positive',
                         'degree': round(float(df['degree'].iloc[-1]), 1) if len(df) > 0 else 0.0,
                     },
                     'stddev_diff': [float(c - m) for c, m in zip(df['close'], df['middle'])],
                     'slope_series': [str(v) for v in df['slope']],
                     'pivots': chart_pivots,
+                    'renko_brick_size': float(df.attrs.get('renko_brick_size') or 0.0),
+                    'renko_init': {
+                        'low': float(df['renko_low'].iloc[0]),
+                        'high': float(df['renko_high'].iloc[0]),
+                        'dir': int(df['renko_dir'].iloc[0]),
+                    } if len(df) > 0 and 'renko_low' in df.columns else None,
                     'trade_markers': markers,
                 }
             elif strat in ('vwap', 'vwap_both') and len(raw_df) >= 31:
@@ -1462,6 +1552,33 @@ def api_backtest_view(request):
                 allow_short=(strategy == 'vwap_both'),
                 chart_tail_n=chart_len,
             )
+        elif strategy == 'renko':
+            from trading.services.renko_strategy_service import RenkoStrategyService
+            df_1m = None
+            try:
+                df_1m = BinanceService(allow_env_credentials=False, demo=False, testnet=False, market=market).fetch_klines_history(symbol=symbol, interval='1m', limit=1500)
+            except Exception:
+                df_1m = None
+            result = RenkoStrategyService.run_backtest(
+                df,
+                symbol=symbol,
+                renko_timeframe=str(payload.get('renko_timeframe', '15min')),
+                brick_multiplier=max(0.2, float(payload.get('brick_multiplier', 2.0))),
+                entry_bricks=max(1, int(payload.get('entry_bricks', 2))),
+                exit_bricks=max(1, int(payload.get('exit_bricks', 1))),
+                htf_vwap_timeframe=str(payload.get('htf_vwap_timeframe', '1h')),
+                htf_vwap_window=max(1, int(payload.get('htf_vwap_window', 18))),
+                entry_vwap_window=max(1, int(payload.get('entry_vwap_window', 18))),
+                tp_atr_mult=max(0.0, float(payload.get('tp_atr_mult', 0.0))),
+                sl_atr_mult=max(0.0, float(payload.get('sl_atr_mult', 0.0))),
+                breakeven_wait_min=max(0, int(payload.get('breakeven_wait_min', 0))),
+                breakeven_min_bricks=max(0.0, float(payload.get('breakeven_min_bricks', 0.25))),
+                stop_loss_bricks=max(0.0, float(payload.get('stop_loss_bricks', 0.0))),
+                qty=qty,
+                fee_pct=max(0.0, fee_pct),
+                chart_tail_n=chart_len,
+                df_1m=df_1m,
+            )
         elif strategy == 'stddev':
             chunk_size = max(20, int(payload.get('chunk_size', 500)))
             dev_factor = float(payload.get('deviation_factor', 1.4))
@@ -1616,7 +1733,34 @@ def api_bot_simulate_view(request, bot_id: int):
         fee_pct = float(bot.fee_pct)
         chart_len = len(df)
 
-        if strat == 'stddev':
+        if strat == 'renko':
+            from trading.services.renko_strategy_service import RenkoStrategyService
+            df_1m = None
+            try:
+                df_1m = client.fetch_klines_history(symbol=bot.symbol, interval='1m', limit=1500)
+            except Exception:
+                df_1m = None
+            result = RenkoStrategyService.run_backtest(
+                df,
+                symbol=bot.symbol,
+                renko_timeframe=str(params.get('renko_timeframe', '15min')),
+                brick_multiplier=max(0.2, pick_float('brick_multiplier', float(params.get('brick_multiplier', 2.0)))),
+                entry_bricks=max(1, pick_int('entry_bricks', int(params.get('entry_bricks', 2)))),
+                exit_bricks=max(1, pick_int('exit_bricks', int(params.get('exit_bricks', 1)))),
+                htf_vwap_timeframe=str(params.get('htf_vwap_timeframe', '1h')),
+                htf_vwap_window=max(1, pick_int('htf_vwap_window', int(params.get('htf_vwap_window', 18)))),
+                entry_vwap_window=max(1, pick_int('entry_vwap_window', int(params.get('entry_vwap_window', 18)))),
+                tp_atr_mult=max(0.0, pick_float('tp_atr_mult', float(params.get('tp_atr_mult', 0.0)))),
+                sl_atr_mult=max(0.0, pick_float('sl_atr_mult', float(params.get('sl_atr_mult', 0.0)))),
+                breakeven_wait_min=max(0, pick_int('breakeven_wait_min', int(params.get('breakeven_wait_min', 0)))),
+                breakeven_min_bricks=max(0.0, pick_float('breakeven_min_bricks', float(params.get('breakeven_min_bricks', 0.25)))),
+                stop_loss_bricks=max(0.0, pick_float('stop_loss_bricks', float(params.get('stop_loss_bricks', 0.0)))),
+                qty=qty,
+                fee_pct=fee_pct,
+                chart_tail_n=chart_len,
+                df_1m=df_1m,
+            )
+        elif strat == 'stddev':
             from trading.services.std_dev_strategy_service import StdDevStrategyService
             result = StdDevStrategyService.run_backtest(
                 df,

@@ -39,6 +39,18 @@ PARAM_SPECS: Dict[str, Dict[str, Tuple[Any, Optional[float], Optional[float]]]] 
         "slope_decay_deg": (float, 5.0, 60.0),
         "exit_trend_gate": (int, 1, 4),
     },
+    "renko": {
+        "brick_multiplier": (float, 0.5, 4.0),
+        "entry_bricks": (int, 1, 4),
+        "exit_bricks": (int, 1, 3),
+        "htf_vwap_window": (int, 6, 60),
+        "entry_vwap_window": (int, 5, 60),
+        "tp_atr_mult": (float, 0.5, 8.0),
+        "sl_atr_mult": (float, 0.5, 4.0),
+        "breakeven_wait_min": (int, 0, 120),
+        "breakeven_min_bricks": (float, 0.0, 2.0),
+        "stop_loss_bricks": (float, 0.0, 4.0),
+    },
     "vwap": {
         "vwap_window": (int, 5, 200),
         "deviation_factor": (float, 0.05, 2.0),
@@ -583,6 +595,30 @@ def _run_stddev(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: fl
     )
 
 
+def _run_renko(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: float):
+    from trading.services.renko_strategy_service import RenkoStrategyService
+
+    return RenkoStrategyService.run_backtest(
+        df,
+        symbol=symbol,
+        renko_timeframe=str(params.get("renko_timeframe", "15min")),
+        brick_multiplier=float(params.get("brick_multiplier", 2.0)),
+        entry_bricks=int(params.get("entry_bricks", 2)),
+        exit_bricks=int(params.get("exit_bricks", 1)),
+        htf_vwap_timeframe=str(params.get("htf_vwap_timeframe", "1h")),
+        htf_vwap_window=int(params.get("htf_vwap_window", 18)),
+        entry_vwap_window=int(params.get("entry_vwap_window", 18)),
+        tp_atr_mult=float(params.get("tp_atr_mult", 0.0)),
+        sl_atr_mult=float(params.get("sl_atr_mult", 0.0)),
+        breakeven_wait_min=int(params.get("breakeven_wait_min", 0)),
+        breakeven_min_bricks=float(params.get("breakeven_min_bricks", 0.25)),
+        stop_loss_bricks=float(params.get("stop_loss_bricks", 0.0)),
+        qty=qty,
+        fee_pct=fee_pct,
+        chart_tail_n=300,
+    )
+
+
 def _score(result: Dict[str, Any]) -> Tuple[float, float]:
     summary = result.get("summary") or {}
     net = float(summary.get("net_pnl") or 0.0)
@@ -620,6 +656,7 @@ def validate_suggestions(
     strategy = _strategy_key(bot)
     runners = {
         "stddev": _run_stddev,
+        "renko": _run_renko,
         "vwap": _run_vwap,
         "vwap_both": _run_vwap,
         "ema": _run_ema,
@@ -659,6 +696,14 @@ def validate_suggestions(
 
     candidates: List[Dict[str, Any]] = [proposed]
     tweaks = {
+        "brick_multiplier": [-0.5, -0.25, 0.25, 0.5, 1.0],
+        "entry_bricks": [-1, 1],
+        "exit_bricks": [-1, 1],
+        "htf_vwap_window": [-6, -3, 3, 6, 12],
+        "tp_atr_mult": [-1.0, -0.5, 0.5, 1.0],
+        "sl_atr_mult": [-0.5, 0.5],
+        "breakeven_wait_min": [15, 30],
+        "stop_loss_bricks": [-1.0, -0.5, 0.5, 1.0],
         "profit_arm_sigma": [-0.3, -0.15, 0.15, 0.3],
         "profit_giveback_sigma": [-0.1, -0.05, 0.05, 0.1],
         "stop_loss_sigma": [-0.25, 0.25],

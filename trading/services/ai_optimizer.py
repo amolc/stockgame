@@ -61,7 +61,29 @@ def _simulate(bot, df, interval: str) -> Dict[str, Any]:
     qty, fee_pct = _sizing(bot, df)
     last_close = float(df["close"].iloc[-1]) if len(df) else 0.0
 
-    if strat == "stddev":
+    if strat == "renko":
+        from trading.services.renko_strategy_service import RenkoStrategyService
+
+        result = RenkoStrategyService.run_backtest(
+            df,
+            symbol=bot.symbol,
+            renko_timeframe=str(params.get("renko_timeframe", "15min")),
+            brick_multiplier=float(params.get("brick_multiplier", 2.0)),
+            entry_bricks=max(1, int(params.get("entry_bricks", 2))),
+            exit_bricks=max(1, int(params.get("exit_bricks", 1))),
+            htf_vwap_timeframe=str(params.get("htf_vwap_timeframe", "1h")),
+            htf_vwap_window=max(1, int(params.get("htf_vwap_window", 18))),
+            entry_vwap_window=max(1, int(params.get("entry_vwap_window", 18))),
+            tp_atr_mult=max(0.0, float(params.get("tp_atr_mult", 0.0))),
+            sl_atr_mult=max(0.0, float(params.get("sl_atr_mult", 0.0))),
+            breakeven_wait_min=max(0, int(params.get("breakeven_wait_min", 0))),
+            breakeven_min_bricks=max(0.0, float(params.get("breakeven_min_bricks", 0.25))),
+            stop_loss_bricks=max(0.0, float(params.get("stop_loss_bricks", 0.0))),
+            qty=qty,
+            fee_pct=fee_pct,
+            chart_tail_n=300,
+        )
+    elif strat == "stddev":
         from trading.services.std_dev_strategy_service import StdDevStrategyService
 
         result = StdDevStrategyService.run_backtest(
