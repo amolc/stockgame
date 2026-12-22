@@ -37,7 +37,7 @@ PARAM_SPECS: Dict[str, Dict[str, Tuple[Any, Optional[float], Optional[float]]]] 
         "profit_arm_sigma": (float, 0.5, 2.0),
         "profit_giveback_sigma": (float, 0.1, 0.5),
         "slope_decay_deg": (float, 5.0, 60.0),
-        "exit_trend_gate": (int, 0, 4),
+        "exit_trend_gate": (int, 1, 4),
     },
     "vwap": {
         "vwap_window": (int, 5, 200),
@@ -576,7 +576,7 @@ def _run_stddev(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: fl
         slope_decay_deg=float(params.get("slope_decay_deg", 20.0)),
         profit_arm_sigma=float(params.get("profit_arm_sigma", 1.2)),
         profit_giveback_sigma=float(params.get("profit_giveback_sigma", 0.25)),
-        exit_trend_gate=int(params.get("exit_trend_gate", 0)),
+        exit_trend_gate=int(params.get("exit_trend_gate", 1)),
         qty=qty,
         fee_pct=fee_pct,
         chart_tail_n=200,
@@ -654,7 +654,7 @@ def validate_suggestions(
         if key not in removals:
             proposed[key] = value
     if strategy == "stddev":
-        proposed.setdefault("exit_trend_gate", 0)
+        proposed.setdefault("exit_trend_gate", 1)
         proposed.setdefault("slope_decay_deg", 20.0)
 
     candidates: List[Dict[str, Any]] = [proposed]
@@ -696,8 +696,8 @@ def validate_suggestions(
             candidate[key] = not bool(proposed[key])
             candidates.append(candidate)
     if "exit_trend_gate" in proposed:
-        for mode in range(5):
-            if mode == int(proposed.get("exit_trend_gate", 0) or 0):
+        for mode in range(1, 5):
+            if mode == int(proposed.get("exit_trend_gate", 1) or 1):
                 continue
             candidate = dict(proposed)
             candidate["exit_trend_gate"] = mode

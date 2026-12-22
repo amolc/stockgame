@@ -77,7 +77,7 @@ def run_trading_cycle_for_bot(
             profit_lock_gap_sigma=float(params.get('profit_lock_gap_sigma', 0.75)),
             profit_arm_sigma=float(params.get('profit_arm_sigma', 1.2)),
             profit_giveback_sigma=float(params.get('profit_giveback_sigma', 0.25)),
-            exit_trend_gate=int(params.get('exit_trend_gate', 0)),
+            exit_trend_gate=int(params.get('exit_trend_gate', 1)),
             stop_loss_sigma=float(params.get('stop_loss_sigma', 1.0)),
             trail_sigma=float(params.get('trail_sigma', 1.0)),
             slope_decay_deg=float(params.get('slope_decay_deg', 20.0)),
