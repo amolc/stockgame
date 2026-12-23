@@ -714,7 +714,8 @@ class ExecutionService:
         binance: Optional[BinanceService] = None,
     ) -> dict:
         signal_type = signal_data.get("signal", "NONE")
-        if "timestamp" not in signal_data or "price" not in signal_data:
+        price_raw = signal_data.get("price", signal_data.get("active_price"))
+        if "timestamp" not in signal_data or price_raw is None:
             reason = signal_data.get("reason", "Insufficient candle data to evaluate EMA crossover.")
             return {
                 "signal": signal_type,
@@ -725,9 +726,9 @@ class ExecutionService:
             }
 
         candle_time = signal_data["timestamp"]
-        price = Decimal(str(signal_data["price"]))
-        fast_ema = Decimal(str(signal_data["fast_ema"]))
-        slow_ema = Decimal(str(signal_data["slow_ema"]))
+        price = Decimal(str(price_raw))
+        fast_ema = Decimal(str(signal_data.get("fast_ema", price_raw)))
+        slow_ema = Decimal(str(signal_data.get("slow_ema", price_raw)))
         fee_pct = bot_config.fee_pct
 
         is_live = bot_config.mode == "LIVE"

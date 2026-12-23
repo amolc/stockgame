@@ -429,6 +429,9 @@ class RenkoStrategyService:
         return {
             "signal": signal,
             "reason": reason,
+            "price": close_p,
+            "fast_ema": close_p,
+            "slow_ema": v_htf,
             "active_price": close_p,
             "latest_price": float(df["close"].iloc[-1]),
             "vwap_1h": v_htf,

@@ -1042,6 +1042,45 @@ class OptimizedArchitectureTests(TestCase):
         self.assertEqual(Trade.objects.filter(bot_config=bot, status="OPEN").count(), 0)
         self.assertEqual(Trade.objects.filter(bot_config=bot, status="CLOSED").count(), 1)
 
+    def test_renko_style_signal_without_price_keys_executes_close(self):
+        idx = pd.date_range("2026-12-01", periods=80, freq="5min", tz="UTC")
+        bot = BotConfig.objects.create(name="renkobot", symbol="BTCUSDT", mode="PAPER")
+        bot.refresh_from_db()
+
+        open_res = ExecutionService.process_signal(bot, {
+            "signal": "BUY", "timestamp": idx[-3], "price": 100.0,
+            "fast_ema": 100.0, "slow_ema": 100.0,
+        })
+        self.assertTrue(open_res["executed"])
+
+        renko_payload = {
+            "signal": "BUYCLOSE",
+            "reason": "Renko Exit: flipped red (3b) at $110.00",
+            "price": 110.0,
+            "fast_ema": 110.0,
+            "slow_ema": 101.0,
+            "active_price": 110.0,
+            "timestamp": idx[-2].isoformat(),
+            "is_intrabar_exit": True,
+        }
+        close_res = ExecutionService.process_signal(bot, renko_payload)
+        self.assertTrue(close_res["executed"])
+        self.assertEqual(Trade.objects.filter(bot_config=bot, status="OPEN").count(), 0)
+        self.assertEqual(Trade.objects.filter(bot_config=bot, status="CLOSED").count(), 1)
+
+        # Legacy/partial payloads that only expose active_price must still execute.
+        bot2 = BotConfig.objects.create(name="renkobot2", symbol="ETHUSDT", mode="PAPER")
+        bot2.refresh_from_db()
+        ExecutionService.process_signal(bot2, {
+            "signal": "BUY", "timestamp": idx[-3], "price": 500.0,
+            "fast_ema": 500.0, "slow_ema": 500.0,
+        })
+        res = ExecutionService.process_signal(bot2, {
+            "signal": "BUYCLOSE", "reason": "Renko Exit", "active_price": 510.0,
+            "timestamp": idx[-2].isoformat(),
+        })
+        self.assertTrue(res["executed"])
+
     @patch("trading.views.BinanceService")
     def test_api_backtest_returns_summary_chart_and_signals(self, mock_bs_cls):
         idx = pd.date_range("2026-11-28", periods=80, freq="5min", tz="UTC")
