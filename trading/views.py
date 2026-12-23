@@ -1125,6 +1125,18 @@ def api_status_view(request):
         else:
             session_change_pct = None
 
+        # Latest Renko brick size (price per brick) for the bots table.
+        brick_size = None
+        if (bot.strategy_type or '').lower() == 'renko':
+            last_sig = SignalLog.objects.filter(bot_config=bot).order_by('-timestamp').only('details').first()
+            if last_sig and isinstance(last_sig.details, dict):
+                raw_brick = last_sig.details.get('renko_brick_size')
+                if raw_brick is not None:
+                    try:
+                        brick_size = float(raw_brick)
+                    except (TypeError, ValueError):
+                        brick_size = None
+
         bots_data.append({
             'id': bot.id,
             'account_id': bot.account_id,
@@ -1151,6 +1163,7 @@ def api_status_view(request):
             'live_price': live_price,
             'session_open_price': session_open,
             'session_change_pct': session_change_pct,
+            'brick_size': brick_size,
             'real_usdt_balance': balances['usdt'],
             'real_asset_balance': balances['asset'],
             'has_open_position': open_trade is not None,

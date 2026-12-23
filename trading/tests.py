@@ -480,6 +480,47 @@ class DashboardViewsTests(TestCase):
         self.assertEqual(payload["bots"][0]["order_amount_usdt"], 50.0)
         self.assertEqual(len(payload["chart"]["timestamps"]), 5)
 
+    @patch("trading.views.BinanceService")
+    def test_api_status_exposes_renko_brick_size(self, mock_bs_cls):
+        idx = pd.date_range("2026-11-25", periods=5, freq="5min", tz="UTC")
+        df = pd.DataFrame(
+            {
+                "open": [100.0, 101.0, 102.0, 103.0, 104.0],
+                "high": [102.0, 103.0, 104.0, 105.0, 106.0],
+                "low": [99.0, 100.0, 101.0, 102.0, 103.0],
+                "close": [101.0, 102.0, 103.0, 104.0, 105.0],
+                "volume": [10.0, 10.0, 10.0, 10.0, 10.0],
+            },
+            index=idx,
+        )
+        inst = mock_bs_cls.return_value
+        mock_bs_cls.for_bot.return_value = inst
+        inst.is_authenticated = True
+        inst.is_demo = True
+        inst.demo = False
+        inst.testnet = True
+        inst.market = "futures"
+        inst.get_ticker_price.return_value = 105.0
+        inst.get_account_balances.return_value = {"usdt": 5000.0, "asset": 0.1}
+        inst.fetch_klines.return_value = df
+
+        renko = BotConfig.objects.create(
+            name="Renko Brick Bot", symbol="ETHUSDT", interval="5m",
+            strategy_type="renko", strategy_params={"brick_multiplier": 2.5},
+            mode="PAPER", is_active=True,
+        )
+        SignalLog.objects.create(
+            bot_config=renko,
+            timestamp=datetime(2026, 11, 25, 10, 0, tzinfo=dt_tz.utc),
+            symbol="ETHUSDT", signal_type="HOLD", price=Decimal("100.0"),
+            executed=False, details={"renko_brick_size": 1.25}, message="hold",
+        )
+
+        resp = self.client.get(reverse("trading:api_status") + "?chart=0")
+        self.assertEqual(resp.status_code, 200)
+        row = next(b for b in resp.json()["bots"] if b["id"] == renko.id)
+        self.assertAlmostEqual(row["brick_size"], 1.25)
+
 
 class BotTasksAndCountTests(TestCase):
     def test_paused_bot_does_not_spawn_duplicate_default_bot(self):

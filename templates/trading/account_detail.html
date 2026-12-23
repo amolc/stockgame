@@ -197,13 +197,14 @@
             <table class="w-full table-fixed text-[10px] text-left">
                 <thead class="bg-[#0d1117]/70 text-[9px] uppercase tracking-wider text-gray-400 border-b border-gray-800">
                     <tr>
-                        <th class="px-2 py-2 w-[16%]">Symbol</th>
-                        <th class="px-2 py-2 w-[11%]">Interval</th>
-                        <th class="px-2 py-2 w-[14%]">Qty</th>
-                        <th class="px-2 py-2 w-[15%]">Live Price</th>
-                        <th class="px-2 py-2 w-[11%]" title="Change since 06:00 IST">Change</th>
+                        <th class="px-2 py-2 w-[14%]">Symbol</th>
+                        <th class="px-2 py-2 w-[9%]">Interval</th>
+                        <th class="px-2 py-2 w-[10%]">Qty</th>
+                        <th class="px-2 py-2 w-[12%]" title="Renko brick size — price per brick">Brick</th>
+                        <th class="px-2 py-2 w-[14%]">Live Price</th>
+                        <th class="px-2 py-2 w-[10%]" title="Change since 06:00 IST">Change</th>
                         <th class="px-1 py-2 w-[7%] text-center" title="Backtest chart">BKT</th>
-                        <th class="px-2 py-2 w-[26%] text-right">Actions</th>
+                        <th class="px-2 py-2 w-[24%] text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-800/80">
@@ -368,6 +369,7 @@
                         <td class="px-2 py-2">
                             <input type="number" min="0" step="any" id="bot-qty-{{ bot.id }}" value="{{ bot.order_qty|default_if_none:'' }}" placeholder="Qty" class="form-input font-mono !w-full !px-1 !py-0.5 text-[10px]">
                         </td>
+                        <td class="px-2 py-2 font-mono text-[10px] text-amber-300 whitespace-nowrap" id="bot-brick-{{ bot.id }}" title="Renko brick size (price per brick)">--</td>
                         <td class="px-2 py-2 font-mono text-[10px] text-cyan-300 whitespace-nowrap" id="bot-price-{{ bot.id }}">--</td>
                         <td class="px-2 py-2 whitespace-nowrap">
                             <span id="bot-change-{{ bot.id }}" class="font-mono text-[10px] text-gray-400">--</span>
@@ -396,7 +398,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="7" class="px-4 py-8 text-center text-gray-400">
+                        <td colspan="8" class="px-4 py-8 text-center text-gray-400">
                             No bots configured for <strong>{{ account.name }}</strong> yet. Click <strong>+ Setup 6 Symbols</strong> or <strong>Add Bot</strong> above!
                         </td>
                     </tr>
@@ -1296,6 +1298,17 @@
                         } else {
                             changeEl.textContent = `${pct >= 0 ? '+' : ''}${Number(pct).toFixed(2)}%`;
                             changeEl.className = `font-mono text-[11px] ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+                        }
+                    }
+                    const brickEl = document.getElementById(`bot-brick-${b.id}`);
+                    if (brickEl) {
+                        if (b.brick_size !== null && b.brick_size !== undefined) {
+                            brickEl.textContent = fmtPrice(b.brick_size);
+                            const stopBricks = Number((b.strategy_params || {}).stop_loss_bricks ?? 2);
+                            brickEl.title = `Brick ${fmtPrice(b.brick_size)} · ${Number.isFinite(stopBricks) ? stopBricks : 2}-brick stop ≈ ${fmtPrice(b.brick_size * (Number.isFinite(stopBricks) ? stopBricks : 2))}`;
+                        } else {
+                            brickEl.textContent = '--';
+                            brickEl.title = 'Renko brick size (price per brick)';
                         }
                     }
                     const sp = b.strategy_params || null;
