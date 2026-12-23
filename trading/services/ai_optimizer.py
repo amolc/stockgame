@@ -79,6 +79,8 @@ def _simulate(bot, df, interval: str) -> Dict[str, Any]:
             breakeven_wait_min=max(0, int(params.get("breakeven_wait_min", 0))),
             breakeven_min_bricks=max(0.0, float(params.get("breakeven_min_bricks", 0.25))),
             stop_loss_bricks=max(0.0, float(params.get("stop_loss_bricks", 0.0))),
+            profit_arm_bricks=max(0.0, float(params.get("profit_arm_bricks", 1.5))),
+            profit_giveback_bricks=max(0.0, float(params.get("profit_giveback_bricks", 1.0))),
             qty=qty,
             fee_pct=fee_pct,
             chart_tail_n=300,

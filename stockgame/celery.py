@@ -13,6 +13,12 @@ app.conf.beat_schedule = {
         "task": "trading.tasks.reconcile_active_bots_task",
         "schedule": crontab(minute="*/5"),
     },
+    # Offset from the cycle sweep so demo/live orders have settled before we
+    # reconcile Paper/DB open trades against exchange positions.
+    "sync-account-positions-every-5m": {
+        "task": "trading.tasks.sync_account_positions_task",
+        "schedule": crontab(minute="2,7,12,17,22,27,32,37,42,47,52,57"),
+    },
     "ai-optimize-active-bots-every-3h": {
         "task": "trading.tasks.auto_optimize_bots_task",
         "schedule": crontab(minute=0, hour="*/3"),

@@ -173,6 +173,38 @@ class ExecutionServiceTests(TestCase):
         self.assertIn("Demo #902", short.notes)
         self.assertEqual(mock_binance.place_market_order.call_count, 3)
 
+    def test_demo_mode_falls_back_to_paper_when_demo_order_fails(self):
+        account = TradingAccount.objects.create(
+            name="Demo Abort Acct", environment="DEMO", market="futures", demo_api_key="demo-key",
+        )
+        account.set_demo_api_secret("demo-secret")
+        account.save()
+        self.bot.account = account
+        self.bot.mode = "DEMO"
+        self.bot.mirror_to_demo = True
+        self.bot.save(update_fields=["account", "mode", "mirror_to_demo"])
+
+        mock_binance = MagicMock()
+        mock_binance.is_authenticated = True
+        mock_binance.is_demo = True
+        mock_binance.round_quantity.side_effect = lambda sym, qty: Decimal("0.00100")
+        mock_binance.validate_futures_order.return_value = (True, "")
+        mock_binance.place_market_order.side_effect = Exception("APIError(code=-1121): Invalid symbol.")
+
+        t1 = datetime(2026, 11, 25, 14, 30, tzinfo=dt_tz.utc)
+        res = ExecutionService.process_signal(
+            self.bot,
+            {"signal": "BUY", "timestamp": t1, "price": 50000.0, "fast_ema": 50100.0, "slow_ema": 50000.0},
+            binance=mock_binance,
+        )
+        # An unsupported demo symbol must still be tradable on paper for validation.
+        self.assertTrue(res["executed"])
+        trade = Trade.objects.get(bot_config=self.bot, status="OPEN")
+        self.assertNotIn("Demo #", trade.notes)
+        self.assertIn("Demo mirror failed", res["message"])
+        self.bot.refresh_from_db()
+        self.assertEqual(self.bot.current_cash, Decimal("950.00"))
+
     def test_paper_mode_does_not_mirror_to_mainnet(self):
         mock_binance = MagicMock()
         mock_binance.is_authenticated = True
@@ -306,6 +338,54 @@ class ExecutionServiceTests(TestCase):
         self.assertEqual(trade.side, "LONG")
         self.assertAlmostEqual(float(trade.cost), float(expected_cost), places=4)
         self.assertAlmostEqual(float(bot.current_cash), float(Decimal("1000") - expected_cost), places=4)
+
+    @patch("trading.services.execution_service.BinanceService")
+    def test_sync_task_keeps_paper_only_trade_but_closes_mirrored_gone(self, mock_bs_cls):
+        from trading.tasks import sync_account_positions_task
+
+        account = TradingAccount.objects.create(
+            name="Phantom Acct", environment="DEMO", market="futures", demo_api_key="demo-key",
+        )
+        account.set_demo_api_secret("demo-secret")
+        account.save()
+        paper_bot = BotConfig.objects.create(
+            account=account, name="CLUSDT Bot", symbol="CLUSDT", interval="5m",
+            mode="DEMO", mirror_to_demo=True,
+            initial_capital=Decimal("1000.00"), current_cash=Decimal("900.00"),
+            is_active=True,
+        )
+        mirrored_bot = BotConfig.objects.create(
+            account=account, name="BTC Bot", symbol="BTCUSDT", interval="5m",
+            mode="DEMO", mirror_to_demo=True,
+            initial_capital=Decimal("1000.00"), current_cash=Decimal("900.00"),
+            is_active=True,
+        )
+        Trade.objects.create(
+            bot_config=paper_bot, symbol="CLUSDT", status="OPEN", side="SHORT",
+            entry_time=datetime(2026, 12, 23, 7, 5, tzinfo=dt_tz.utc),
+            entry_price=Decimal("83.40"), quantity=Decimal("1.000000"),
+            cost=Decimal("83.44"), notes="Auto SHORT BUY (Paper)",
+        )
+        Trade.objects.create(
+            bot_config=mirrored_bot, symbol="BTCUSDT", status="OPEN", side="SHORT",
+            entry_time=datetime(2026, 12, 23, 7, 5, tzinfo=dt_tz.utc),
+            entry_price=Decimal("47000"), quantity=Decimal("0.010000"),
+            cost=Decimal("470.00"), notes="Auto SHORT BUY (Paper | Demo #123)",
+        )
+
+        inst = mock_bs_cls.from_account.return_value
+        inst.is_authenticated = True
+        inst.market = "futures"
+        inst.portfolio_margin = False
+        inst.client.futures_position_information.return_value = []  # nothing on demo
+        inst.get_live_price.return_value = None
+
+        res = sync_account_positions_task()
+        self.assertIn(account.id, res["accounts"])
+        # Paper-only instrument stays open for paper validation.
+        self.assertEqual(Trade.objects.filter(bot_config=paper_bot, status="OPEN").count(), 1)
+        # A trade that WAS mirrored but vanished on demo gets closed.
+        self.assertEqual(Trade.objects.filter(bot_config=mirrored_bot, status="OPEN").count(), 0)
 
 
 class DashboardViewsTests(TestCase):
@@ -1689,6 +1769,40 @@ class OptimizedArchitectureTests(TestCase):
         closed_only = RenkoStrategyService.evaluate_latest_signal(df.iloc[:-1], interval="5m")
         self.assertEqual(with_progress["signal"], closed_only["signal"])
         self.assertEqual(with_progress["timestamp"], idx[-2].isoformat())
+
+    def test_renko_profit_lock_closes_short_before_giving_back(self):
+        from trading.services.renko_strategy_service import RenkoStrategyService as R
+
+        def row(close_p, rd=-1, st=1):
+            return pd.Series({
+                "close": close_p, "open": close_p, "renko_dir": rd, "renko_streak": st,
+                "name": pd.Timestamp("2026-12-23 15:00", tz="UTC"),
+            })
+
+        # SHORT entry 100, brick 5. Arm at 1 brick (price 95), give back 1 brick.
+        state = {"entry_price": 100.0}
+        sig, _ = R._step_exit(
+            "SHORT", row(90.0), state, 5.0,
+            exit_bricks=99, profit_arm_bricks=1.0, profit_giveback_bricks=1.0,
+        )
+        self.assertIsNone(sig)
+        self.assertTrue(state.get("profit_armed"))
+        self.assertEqual(state.get("profit_trough"), 90.0)
+
+        # 94.9 is still inside the lock (trough 90 + 5 = 95).
+        sig, _ = R._step_exit(
+            "SHORT", row(94.9), state, 5.0,
+            exit_bricks=99, profit_arm_bricks=1.0, profit_giveback_bricks=1.0,
+        )
+        self.assertIsNone(sig)
+
+        # 95.1 crosses the lock -> close the short in profit.
+        sig, reason = R._step_exit(
+            "SHORT", row(95.1), state, 5.0,
+            exit_bricks=99, profit_arm_bricks=1.0, profit_giveback_bricks=1.0,
+        )
+        self.assertEqual(sig, "SELLCLOSE")
+        self.assertIn("Profit Lock", reason)
 
     def test_stddev_reversal_exit_closes_on_vwap_cross(self):
         from trading.services.std_dev_strategy_service import StdDevStrategyService as S

@@ -495,6 +495,8 @@ def _bot_strategy_payload(bot):
             'breakeven_wait_min': int(params.get('breakeven_wait_min', 0)),
             'breakeven_min_bricks': float(params.get('breakeven_min_bricks', 0.25)),
             'stop_loss_bricks': float(params.get('stop_loss_bricks', 0.0)),
+            'profit_arm_bricks': float(params.get('profit_arm_bricks', 1.5)),
+            'profit_giveback_bricks': float(params.get('profit_giveback_bricks', 1.0)),
         }
         param_rows = [
             {'label': 'Renko TF', 'value': sim_params['renko_timeframe']},
@@ -507,6 +509,7 @@ def _bot_strategy_payload(bot):
             {'label': 'SL ×ATR', 'value': f"{sim_params['sl_atr_mult']:.1f}"},
             {'label': 'BE Wait (m)', 'value': sim_params['breakeven_wait_min']},
             {'label': 'Hard SL (b)', 'value': f"{sim_params['stop_loss_bricks']:.1f}"},
+            {'label': 'Profit Lock (b)', 'value': f"{sim_params['profit_arm_bricks']:.2f}/{sim_params['profit_giveback_bricks']:.2f}"},
         ]
         param_fields = [
             {'key': 'brick_multiplier', 'label': 'Brick ×TR', 'type': 'number', 'value': sim_params['brick_multiplier'], 'step': 0.1, 'min': 0.2},
@@ -519,6 +522,8 @@ def _bot_strategy_payload(bot):
             {'key': 'breakeven_wait_min', 'label': 'BE Wait (m)', 'type': 'number', 'value': sim_params['breakeven_wait_min'], 'step': 5, 'min': 0},
             {'key': 'breakeven_min_bricks', 'label': 'BE Min Brick', 'type': 'number', 'value': sim_params['breakeven_min_bricks'], 'step': 0.05, 'min': 0},
             {'key': 'stop_loss_bricks', 'label': 'Hard SL (b)', 'type': 'number', 'value': sim_params['stop_loss_bricks'], 'step': 0.5, 'min': 0},
+            {'key': 'profit_arm_bricks', 'label': 'Profit Arm (b)', 'type': 'number', 'value': sim_params['profit_arm_bricks'], 'step': 0.25, 'min': 0},
+            {'key': 'profit_giveback_bricks', 'label': 'Profit Giveback (b)', 'type': 'number', 'value': sim_params['profit_giveback_bricks'], 'step': 0.25, 'min': 0},
         ]
     elif strat == 'stddev':
         sim_strategy = 'stddev'
@@ -1584,6 +1589,8 @@ def api_backtest_view(request):
                 breakeven_wait_min=max(0, int(payload.get('breakeven_wait_min', 0))),
                 breakeven_min_bricks=max(0.0, float(payload.get('breakeven_min_bricks', 0.25))),
                 stop_loss_bricks=max(0.0, float(payload.get('stop_loss_bricks', 0.0))),
+                profit_arm_bricks=max(0.0, float(payload.get('profit_arm_bricks', 1.5))),
+                profit_giveback_bricks=max(0.0, float(payload.get('profit_giveback_bricks', 1.0))),
                 qty=qty,
                 fee_pct=max(0.0, fee_pct),
                 chart_tail_n=chart_len,
@@ -1765,6 +1772,8 @@ def api_bot_simulate_view(request, bot_id: int):
                 breakeven_wait_min=max(0, pick_int('breakeven_wait_min', int(params.get('breakeven_wait_min', 0)))),
                 breakeven_min_bricks=max(0.0, pick_float('breakeven_min_bricks', float(params.get('breakeven_min_bricks', 0.25)))),
                 stop_loss_bricks=max(0.0, pick_float('stop_loss_bricks', float(params.get('stop_loss_bricks', 0.0)))),
+                profit_arm_bricks=max(0.0, pick_float('profit_arm_bricks', float(params.get('profit_arm_bricks', 1.5)))),
+                profit_giveback_bricks=max(0.0, pick_float('profit_giveback_bricks', float(params.get('profit_giveback_bricks', 1.0)))),
                 qty=qty,
                 fee_pct=fee_pct,
                 chart_tail_n=chart_len,

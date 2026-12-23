@@ -268,8 +268,13 @@ class ExecutionService:
         cls,
         account,
         binance: Optional[BinanceService] = None,
+        adopt: bool = True,
     ) -> dict:
-        """Reconcile DB OPEN trades with authoritative Binance exchange positions."""
+        """Reconcile DB OPEN trades with authoritative Binance exchange positions.
+
+        ``adopt=False`` only closes mirrored trades that vanished from the
+        exchange; it never creates paper trades from exchange-only positions.
+        """
         from django.utils import timezone
         if account.environment == "PAPER" or not account.has_credentials:
             return {"ok": False, "error": "Account is Paper or missing API credentials."}
@@ -333,7 +338,14 @@ class ExecutionService:
                     continue
                 sym = tr.symbol.upper()
                 ex = exch_by_sym.get(sym)
+                was_mirrored = cls._is_binance_backed(tr)
                 if ex is None or ex["side"] != tr.side:
+                    if not was_mirrored:
+                        # Paper-only position (e.g. a symbol not listed on the
+                        # demo/testnet). It was never placed on the exchange, so
+                        # keep it open: paper is the validation venue.
+                        active_db_syms.add(sym)
+                        continue
                     exit_p = ex["mark_price"] if (ex and ex["mark_price"] > 0) else None
                     if exit_p is None:
                         try:
@@ -367,7 +379,7 @@ class ExecutionService:
                     closed_symbols.append(f"{sym} (#{tr.id})")
                 else:
                     active_db_syms.add(sym)
-                    if abs(tr.quantity - ex["qty"]) > Decimal("0.00001"):
+                    if was_mirrored and abs(tr.quantity - ex["qty"]) > Decimal("0.00001"):
                         old_cost = tr.cost
                         new_cost = ex["qty"] * tr.entry_price * (Decimal("1") + Decimal(bot.fee_pct or 0))
                         tr.quantity = ex["qty"]
@@ -379,6 +391,8 @@ class ExecutionService:
                         updated_symbols.append(f"{sym} ({ex['qty']})")
 
             for sym, ex in exch_by_sym.items():
+                if not adopt:
+                    break
                 if sym in active_db_syms:
                     continue
                 bot = bots_by_sym.get(sym)

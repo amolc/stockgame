@@ -3,7 +3,7 @@ import time
 from typing import Optional
 from celery import shared_task
 from django.utils import timezone
-from trading.models import BotConfig, Trade
+from trading.models import BotConfig, Trade, TradingAccount
 from trading.services.binance_service import BinanceService
 from trading.services.strategy_service import StrategyService
 from trading.services.execution_service import ExecutionService
@@ -128,6 +128,8 @@ def run_trading_cycle_for_bot(
             breakeven_wait_min=int(params.get('breakeven_wait_min', 0)),
             breakeven_min_bricks=float(params.get('breakeven_min_bricks', 0.25)),
             stop_loss_bricks=float(params.get('stop_loss_bricks', 0.0)),
+            profit_arm_bricks=float(params.get('profit_arm_bricks', 1.5)),
+            profit_giveback_bricks=float(params.get('profit_giveback_bricks', 1.0)),
             open_side=open_trade.side if open_trade else None,
             open_notes=open_trade.notes if open_trade else "",
             open_entry_time=open_trade.entry_time if open_trade else None,
@@ -224,6 +226,9 @@ def run_all_active_bots(account_id: Optional[int] = None):
                 ExecutionService.sync_exchange_to_paper(
                     bot.account, binance=client_cache.get(bot.account_id)
                 )
+                ExecutionService.reconcile_account_positions(
+                    bot.account, binance=client_cache.get(bot.account_id), adopt=False
+                )
             except Exception as exc:
                 logger.warning(f"Exchange->Paper sync skipped for {bot.account.name}: {exc}")
 
@@ -254,6 +259,32 @@ def reconcile_active_bots_task() -> dict:
         run_bot_cycle_task.delay(bot.id)
         dispatched += 1
     return {"dispatched": dispatched}
+
+
+@shared_task
+def sync_account_positions_task() -> dict:
+    """Reconcile Demo/Live exchange positions with Paper/DB open trades.
+
+    Only trades that were actually mirrored to the exchange (have a Demo/Binance
+    order id) are reconciled. Paper-only instruments (e.g. symbols not listed on
+    the demo testnet) are left untouched so they keep validating on paper.
+    """
+    results = {}
+    for account in TradingAccount.objects.filter(is_active=True):
+        if (account.environment or "").upper() == "PAPER" or not account.has_credentials:
+            continue
+        try:
+            res = ExecutionService.reconcile_account_positions(account, adopt=False)
+            results[account.id] = {
+                "ok": res.get("ok", False),
+                "closed": res.get("closed", []),
+                "opened": res.get("opened", []),
+                "error": res.get("error"),
+            }
+        except Exception as exc:
+            logger.warning("Position sync failed for account %s: %s", account.id, exc)
+            results[account.id] = {"ok": False, "error": str(exc)}
+    return {"accounts": results}
 
 
 @shared_task(bind=True, max_retries=1, default_retry_delay=30)

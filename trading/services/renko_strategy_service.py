@@ -24,6 +24,8 @@ class RenkoStrategyService:
         "breakeven_wait_min": 0,
         "breakeven_min_bricks": 0.25,
         "stop_loss_bricks": 0.0,
+        "profit_arm_bricks": 1.5,
+        "profit_giveback_bricks": 1.0,
     }
 
     @staticmethod
@@ -271,6 +273,8 @@ class RenkoStrategyService:
         stop_loss_bricks: float = 0.0,
         tp_atr_mult: float = 0.0,
         sl_atr_mult: float = 0.0,
+        profit_arm_bricks: float = 0.0,
+        profit_giveback_bricks: float = 0.0,
     ) -> Tuple[Optional[str], str]:
         close_p = float(row["close"])
         rd = int(row.get("renko_dir", 1))
@@ -315,6 +319,37 @@ class RenkoStrategyService:
                 if side == "SHORT" and close_p >= ep:
                     return ("SELLCLOSE", f"Renko Breakeven Exit at ${close_p:,.2f}")
 
+            # Profit lock: once price has travelled ``profit_arm_bricks`` bricks in
+            # our favour, trail a stop ``profit_giveback_bricks`` behind the best
+            # close so a winning trade is closed before it gives the profit back.
+            arm_b = float(profit_arm_bricks or 0.0)
+            giveback_b = float(profit_giveback_bricks or 0.0)
+            if arm_b > 0 and giveback_b > 0:
+                if side == "LONG":
+                    peak = max(float(state.get("profit_peak", ep)), close_p)
+                    state["profit_peak"] = peak
+                    if peak - ep >= arm_b * brick_size:
+                        state["profit_armed"] = True
+                    if state.get("profit_armed"):
+                        lock_px = peak - giveback_b * brick_size
+                        if close_p <= lock_px:
+                            return (
+                                "BUYCLOSE",
+                                f"Renko Profit Lock ({giveback_b:.2f}b off peak ${peak:,.2f}) at ${close_p:,.2f}",
+                            )
+                else:
+                    trough = min(float(state.get("profit_trough", ep)), close_p)
+                    state["profit_trough"] = trough
+                    if ep - trough >= arm_b * brick_size:
+                        state["profit_armed"] = True
+                    if state.get("profit_armed"):
+                        lock_px = trough + giveback_b * brick_size
+                        if close_p >= lock_px:
+                            return (
+                                "SELLCLOSE",
+                                f"Renko Profit Lock ({giveback_b:.2f}b off trough ${trough:,.2f}) at ${close_p:,.2f}",
+                            )
+
         ext_b = max(1, int(exit_bricks or 1))
         if side == "LONG" and rd == -1 and st >= ext_b:
             return ("BUYCLOSE", f"Renko Exit: flipped red ({st}b) at ${close_p:,.2f}")
@@ -350,6 +385,8 @@ class RenkoStrategyService:
         stop_loss_bricks: float = 0.0,
         tp_atr_mult: float = 0.0,
         sl_atr_mult: float = 0.0,
+        profit_arm_bricks: float = 0.0,
+        profit_giveback_bricks: float = 0.0,
         open_side: Optional[str] = None,
         open_notes: str = "",
         open_entry_time: Optional[Any] = None,
@@ -423,6 +460,8 @@ class RenkoStrategyService:
                             stop_loss_bricks=stop_loss_bricks,
                             tp_atr_mult=tp_atr_mult,
                             sl_atr_mult=sl_atr_mult,
+                            profit_arm_bricks=profit_arm_bricks,
+                            profit_giveback_bricks=profit_giveback_bricks,
                         )
                         if m_sig and missed_sig is None:
                             missed_sig = m_sig
@@ -437,6 +476,8 @@ class RenkoStrategyService:
                 stop_loss_bricks=stop_loss_bricks,
                 tp_atr_mult=tp_atr_mult,
                 sl_atr_mult=sl_atr_mult,
+                profit_arm_bricks=profit_arm_bricks,
+                profit_giveback_bricks=profit_giveback_bricks,
             )
             if exit_sig:
                 signal = exit_sig
@@ -497,6 +538,8 @@ class RenkoStrategyService:
         stop_loss_bricks: float = 0.0,
         tp_atr_mult: float = 0.0,
         sl_atr_mult: float = 0.0,
+        profit_arm_bricks: float = 0.0,
+        profit_giveback_bricks: float = 0.0,
         qty: float = 1.0,
         fee_pct: float = 0.0005,
         chart_tail_n: int = 10000,
@@ -544,6 +587,8 @@ class RenkoStrategyService:
                     stop_loss_bricks=stop_loss_bricks,
                     tp_atr_mult=tp_atr_mult,
                     sl_atr_mult=sl_atr_mult,
+                    profit_arm_bricks=profit_arm_bricks,
+                    profit_giveback_bricks=profit_giveback_bricks,
                 )
                 if exit_sig:
                     ep = float(open_pos["entry_price"])
