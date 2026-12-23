@@ -783,6 +783,7 @@
             const eqEl = document.getElementById('pf-equity-chart');
             const pnlEl = document.getElementById('pf-pnl-chart');
             if (!eqEl || !pnlEl) return;
+            if (eqEl.clientWidth < 50) return;
             const theme = {
                 layout: { background: { type: 'solid', color: '#0d1117' }, textColor: '#8b949e', fontSize: 10 },
                 grid: { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
