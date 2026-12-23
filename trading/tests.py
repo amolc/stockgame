@@ -1804,6 +1804,35 @@ class OptimizedArchitectureTests(TestCase):
         self.assertEqual(sig, "SELLCLOSE")
         self.assertIn("Profit Lock", reason)
 
+    def test_renko_two_brick_stop_ignores_one_brick_flip(self):
+        from trading.services.renko_strategy_service import RenkoStrategyService as R
+
+        def row(close_p, rd=-1, st=1):
+            return pd.Series({
+                "close": close_p, "open": close_p, "renko_dir": rd, "renko_streak": st,
+                "name": pd.Timestamp("2026-12-23 15:00", tz="UTC"),
+            })
+
+        # LONG entry 100, brick 5, stop/exit = 2 bricks.
+        state = {"entry_price": 100.0}
+        # A single red brick is noise, not an exit.
+        sig, _ = R._step_exit("LONG", row(98, rd=-1, st=1), state, 5.0, exit_bricks=2, stop_loss_bricks=2.0)
+        self.assertIsNone(sig)
+        # A 2-brick red run closes.
+        sig, _ = R._step_exit("LONG", row(91, rd=-1, st=2), state, 5.0, exit_bricks=2, stop_loss_bricks=2.0)
+        self.assertEqual(sig, "BUYCLOSE")
+        # Price 2 bricks below entry hits the hard stop even before a flip.
+        sig, reason = R._step_exit("LONG", row(89, rd=-1, st=1), state, 5.0, exit_bricks=2, stop_loss_bricks=2.0)
+        self.assertEqual(sig, "BUYCLOSE")
+        self.assertIn("Hard SL", reason)
+
+        # SHORT entry 100: a single green brick is noise.
+        state = {"entry_price": 100.0}
+        sig, _ = R._step_exit("SHORT", row(102, rd=1, st=1), state, 5.0, exit_bricks=2, stop_loss_bricks=2.0)
+        self.assertIsNone(sig)
+        sig, _ = R._step_exit("SHORT", row(111, rd=1, st=1), state, 5.0, exit_bricks=2, stop_loss_bricks=2.0)
+        self.assertEqual(sig, "SELLCLOSE")
+
     def test_stddev_reversal_exit_closes_on_vwap_cross(self):
         from trading.services.std_dev_strategy_service import StdDevStrategyService as S
 

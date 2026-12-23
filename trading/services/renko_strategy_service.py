@@ -15,7 +15,7 @@ class RenkoStrategyService:
         "renko_timeframe": "15min",
         "brick_multiplier": 2.0,
         "entry_bricks": 2,
-        "exit_bricks": 1,
+        "exit_bricks": 2,
         "htf_vwap_timeframe": "1h",
         "htf_vwap_window": 18,
         "entry_vwap_window": 18,
@@ -23,7 +23,7 @@ class RenkoStrategyService:
         "sl_atr_mult": 0.0,
         "breakeven_wait_min": 0,
         "breakeven_min_bricks": 0.25,
-        "stop_loss_bricks": 0.0,
+        "stop_loss_bricks": 2.0,
         "profit_arm_bricks": 1.5,
         "profit_giveback_bricks": 1.0,
     }
