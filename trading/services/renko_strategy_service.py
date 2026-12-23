@@ -382,12 +382,14 @@ class RenkoStrategyService:
                 "entry_time": open_entry_time,
                 "entry_atr": entry_atr,
             }
+            missed_sig: Optional[str] = None
+            missed_reason: str = ""
             if open_entry_time is not None and isinstance(df_calc.index, pd.DatetimeIndex):
                 try:
                     start_ts = pd.Timestamp(open_entry_time)
-                    hist = df_calc.loc[df_calc.index >= start_ts]
+                    hist = df_calc.loc[df_calc.index > start_ts]
                     for _, h_row in hist.iloc[:-1].iterrows():
-                        cls._step_exit(
+                        m_sig, m_reason = cls._step_exit(
                             open_side, h_row, state, brick,
                             exit_bricks=exit_bricks,
                             breakeven_wait_min=breakeven_wait_min,
@@ -396,6 +398,9 @@ class RenkoStrategyService:
                             tp_atr_mult=tp_atr_mult,
                             sl_atr_mult=sl_atr_mult,
                         )
+                        if m_sig and missed_sig is None:
+                            missed_sig = m_sig
+                            missed_reason = m_reason
                 except Exception:
                     pass
             exit_sig, exit_reason = cls._step_exit(
@@ -410,6 +415,9 @@ class RenkoStrategyService:
             if exit_sig:
                 signal = exit_sig
                 reason = exit_reason
+            elif missed_sig:
+                signal = missed_sig
+                reason = f"Missed Close Catch-Up: {missed_reason}"
         else:
             if not pd.isna(row["buy_signal"]):
                 signal = "BUY"

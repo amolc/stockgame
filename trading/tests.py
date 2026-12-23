@@ -1536,6 +1536,23 @@ class OptimizedArchitectureTests(TestCase):
         sig = RenkoStrategyService.evaluate_latest_signal(df)
         self.assertIn(sig["signal"], ("BUY", "SELL", "HOLD"))
 
+        # Missed close catch-up: if a Renko flip occurred after entry_time and reverted before now, still close.
+        down_then_up = list(close[:-6]) + [close[-7] - 120.0, close[-7] - 160.0, close[-7] - 180.0, close[-7] - 120.0, close[-7] - 40.0, close[-7] + 20.0]
+        df_missed = pd.DataFrame({
+            "open": [down_then_up[0]] + down_then_up[:-1],
+            "high": [p + 2.0 for p in down_then_up],
+            "low": [p - 2.0 for p in down_then_up],
+            "close": down_then_up,
+            "volume": [10.0] * n,
+        }, index=idx)
+        missed = RenkoStrategyService.evaluate_latest_signal(
+            df_missed,
+            open_side="LONG",
+            open_entry_time=idx[-8],
+            open_entry_price=down_then_up[-8],
+        )
+        self.assertEqual(missed["signal"], "BUYCLOSE")
+
     def test_stddev_reversal_exit_closes_on_vwap_cross(self):
         from trading.services.std_dev_strategy_service import StdDevStrategyService as S
 
