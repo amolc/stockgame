@@ -373,9 +373,9 @@
                             <span id="bot-change-{{ bot.id }}" class="font-mono text-[10px] text-gray-400">--</span>
                         </td>
                         <td class="px-1 py-2 text-center">
-                            <a href="{% url 'trading:bot_simulate' bot.id %}" target="_blank" rel="noopener" class="inline-flex items-center justify-center w-6 h-6 rounded bg-gray-800 hover:bg-gray-700 text-emerald-300 text-[10px] border border-emerald-500/30" title="Open backtest chart (BKT)">
+                            <button type="button" onclick="showBotSimulate({{ bot.id }}, '{{ bot.symbol|escapejs }}')" class="inline-flex items-center justify-center w-6 h-6 rounded bg-gray-800 hover:bg-gray-700 text-emerald-300 text-[10px] border border-emerald-500/30" title="Show backtest simulation on this page">
                                 <i class="fa-solid fa-chart-line"></i>
-                            </a>
+                            </button>
                         </td>
                         <td class="px-2 py-2 text-right whitespace-nowrap">
                             <div class="inline-flex items-center gap-1">
@@ -962,6 +962,7 @@
             const iframe = document.getElementById('replay-iframe');
             if (iframe) {
                 iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market={{ account.market|default:'futures' }}`;
+                iframe.title = 'Executed Trades Replay';
             }
             document.querySelectorAll('.replay-bot-pill').forEach(el => {
                 el.className = 'replay-bot-pill px-2 py-0.5 rounded border bg-gray-800/80 text-gray-300 border-gray-700 hover:bg-gray-700';
@@ -973,6 +974,16 @@
             const card = document.getElementById('replay-iframe');
             if (card && card.scrollIntoView) {
                 card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+
+        function showBotSimulate(botId, symbol) {
+            const iframe = document.getElementById('replay-iframe');
+            if (!iframe) return;
+            iframe.src = `/bots/${botId}/simulate/`;
+            iframe.title = symbol ? `Strategy Simulation - ${symbol}` : 'Strategy Simulation';
+            if (iframe.scrollIntoView) {
+                iframe.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
         }
 
