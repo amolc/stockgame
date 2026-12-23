@@ -116,3 +116,61 @@ def stddev_band_ladder_html(price, fast_ema, slow_ema, message: str = ""):
         + "".join(chips)
         + "</span>"
     )
+
+
+def renko_signal_detail_html(price, details, message: str = ""):
+    """Render Renko state chips (direction, streak, brick, VWAP) for a SignalLog."""
+    details = details or {}
+    if not details:
+        return None
+
+    chips = []
+    rd = details.get("renko_dir")
+    streak = details.get("renko_streak")
+    if rd is not None:
+        direction = "GREEN" if int(rd) >= 0 else "RED"
+        tone = (
+            "bg-emerald-500/20 text-emerald-300 ring-emerald-400/40"
+            if direction == "GREEN"
+            else "bg-rose-500/20 text-rose-300 ring-rose-400/40"
+        )
+        streak_txt = f" {int(streak)}b" if streak is not None else ""
+        tf = details.get("renko_timeframe", "")
+        tf_txt = f" {tf}" if tf else ""
+        chips.append(
+            f'<span class="inline-flex items-center px-1.5 py-0.5 rounded {tone} '
+            f'text-[10px] font-bold font-mono ring-1 whitespace-nowrap" title="Renko direction">'
+            f"{direction}{streak_txt}{tf_txt}</span>"
+        )
+
+    brick = _num(details.get("renko_brick_size"))
+    if brick is not None:
+        chips.append(_level_chip("Brick", brick))
+
+    vwap = _num(details.get("vwap_1h"))
+    if vwap is not None:
+        htf = details.get("htf_vwap_timeframe", "")
+        label = f"VWAP {htf}".strip()
+        chips.append(_level_chip(label, vwap))
+
+    if details.get("is_intrabar_exit"):
+        chips.append(
+            '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/20 '
+            'text-amber-300 text-[10px] font-bold font-mono ring-1 ring-amber-400/40 '
+            'whitespace-nowrap">EXIT</span>'
+        )
+
+    close = _num(price)
+    if close is not None:
+        chips.append(
+            '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-gray-800 '
+            f'text-gray-200 text-[10px] font-mono whitespace-nowrap">Close {_money(close)}</span>'
+        )
+
+    if not chips:
+        return None
+    return mark_safe(
+        '<span class="inline-flex flex-wrap items-center gap-1">'
+        + "".join(chips)
+        + "</span>"
+    )

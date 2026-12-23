@@ -1057,8 +1057,18 @@ class OptimizedArchitectureTests(TestCase):
             "signal": "BUYCLOSE",
             "reason": "Renko Exit: flipped red (3b) at $110.00",
             "price": 110.0,
-            "fast_ema": 110.0,
-            "slow_ema": 101.0,
+            "fast_ema": None,
+            "slow_ema": None,
+            "details": {
+                "strategy": "renko",
+                "renko_timeframe": "15min",
+                "renko_dir": -1,
+                "renko_streak": 3,
+                "renko_brick_size": 2.5,
+                "vwap_1h": 101.0,
+                "htf_vwap_timeframe": "1h",
+                "is_intrabar_exit": True,
+            },
             "active_price": 110.0,
             "timestamp": idx[-2].isoformat(),
             "is_intrabar_exit": True,
@@ -1067,6 +1077,14 @@ class OptimizedArchitectureTests(TestCase):
         self.assertTrue(close_res["executed"])
         self.assertEqual(Trade.objects.filter(bot_config=bot, status="OPEN").count(), 0)
         self.assertEqual(Trade.objects.filter(bot_config=bot, status="CLOSED").count(), 1)
+        sig = SignalLog.objects.filter(bot_config=bot).order_by("-id").first()
+        self.assertEqual(sig.details["renko_dir"], -1)
+        self.assertEqual(sig.details["renko_streak"], 3)
+        self.assertIsNone(sig.fast_ema)
+        from trading.presentation import renko_signal_detail_html
+        html = renko_signal_detail_html(sig.price, sig.details, sig.message)
+        self.assertIn("RED 3b", str(html))
+        self.assertIn("VWAP 1h", str(html))
 
         # Legacy/partial payloads that only expose active_price must still execute.
         bot2 = BotConfig.objects.create(name="renkobot2", symbol="ETHUSDT", mode="PAPER")

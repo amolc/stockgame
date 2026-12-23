@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount, WatchlistItem
-from trading.presentation import stddev_band_ladder_html
+from trading.presentation import renko_signal_detail_html, stddev_band_ladder_html
 from trading.services.binance_service import BinanceService
 from trading.services.heikin_ashi import to_heikin_ashi
 from trading.services.strategy_service import StrategyService
@@ -32,10 +32,15 @@ EXIT_TREND_GATE_CHOICES = (
 
 
 def _signal_visual_html(sig):
-    """Colored StdDev ladder for a SignalLog, or None for other strategies."""
+    """Strategy-specific visual for a SignalLog, or None for other strategies."""
     bot = getattr(sig, "bot_config", None)
-    if bot is not None and getattr(bot, "strategy_type", "") == "stddev":
+    strat = getattr(bot, "strategy_type", "") if bot is not None else ""
+    if strat == "stddev":
         html = stddev_band_ladder_html(sig.price, sig.fast_ema, sig.slow_ema, sig.message)
+        if html:
+            return html
+    if strat == "renko":
+        html = renko_signal_detail_html(sig.price, getattr(sig, "details", None), sig.message)
         if html:
             return html
     return None
@@ -1450,8 +1455,9 @@ def api_status_view(request):
             'signal': s.signal_type,
             'strategy': (s.bot_config.strategy_type if s.bot_config else 'ema'),
             'price': float(s.price),
-            'fast_ema': float(s.fast_ema),
-            'slow_ema': float(s.slow_ema),
+            'fast_ema': float(s.fast_ema) if s.fast_ema is not None else None,
+            'slow_ema': float(s.slow_ema) if s.slow_ema is not None else None,
+            'details': s.details or {},
             'executed': s.executed,
             'message': s.message,
             'visual_html': _signal_visual_html(s),

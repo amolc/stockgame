@@ -730,8 +730,11 @@ class ExecutionService:
         if isinstance(candle_time, str):
             candle_time = datetime.fromisoformat(candle_time.replace("Z", "+00:00"))
         price = Decimal(str(price_raw))
-        fast_ema = Decimal(str(signal_data.get("fast_ema", price_raw)))
-        slow_ema = Decimal(str(signal_data.get("slow_ema", price_raw)))
+        fast_ema_raw = signal_data.get("fast_ema")
+        slow_ema_raw = signal_data.get("slow_ema")
+        fast_ema = Decimal(str(fast_ema_raw)) if fast_ema_raw is not None else None
+        slow_ema = Decimal(str(slow_ema_raw)) if slow_ema_raw is not None else None
+        details = signal_data.get("details") or {}
         fee_pct = bot_config.fee_pct
 
         is_live = bot_config.mode == "LIVE"
@@ -918,6 +921,7 @@ class ExecutionService:
             price=price,
             fast_ema=fast_ema,
             slow_ema=slow_ema,
+            details=details,
             executed=executed,
             message=message,
         )

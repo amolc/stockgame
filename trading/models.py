@@ -337,6 +337,9 @@ class SignalLog(models.Model):
     SIGNAL_CHOICES = (
         ('BUY', 'BUY (Golden Cross)'),
         ('SELL', 'SELL (Death Cross)'),
+        ('HOLD', 'HOLD'),
+        ('BUYCLOSE', 'BUYCLOSE (Close Long)'),
+        ('SELLCLOSE', 'SELLCLOSE (Close Short)'),
         ('NONE', 'NONE (Hold)'),
     )
 
@@ -345,8 +348,9 @@ class SignalLog(models.Model):
     symbol = models.CharField(max_length=20)
     signal_type = models.CharField(max_length=10, choices=SIGNAL_CHOICES)
     price = models.DecimalField(max_digits=16, decimal_places=4)
-    fast_ema = models.DecimalField(max_digits=16, decimal_places=4)
-    slow_ema = models.DecimalField(max_digits=16, decimal_places=4)
+    fast_ema = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    slow_ema = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    details = models.JSONField(default=dict, blank=True)
     executed = models.BooleanField(default=False)
     message = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
