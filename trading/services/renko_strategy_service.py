@@ -438,7 +438,7 @@ class RenkoStrategyService:
                 "renko_dir": int(rd),
                 "renko_streak": int(st),
                 "renko_brick_size": float(brick),
-                "vwap_1h": float(v_htf),
+                "vwap_1h": None if pd.isna(v_htf) else float(v_htf),
                 "htf_vwap_timeframe": htf_vwap_timeframe,
                 "entry_bricks": int(entry_bricks),
                 "exit_bricks": int(exit_bricks),
