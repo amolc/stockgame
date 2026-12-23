@@ -53,6 +53,14 @@
                 <button type="button" id="sim-reset-view" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium rounded-lg border border-gray-700">
                     <i class="fa-solid fa-expand"></i> Fit All
                 </button>
+                <button type="button" id="sim-toggle-trades-btn" class="px-2.5 py-1.5 bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-300 text-xs font-medium rounded-lg border border-cyan-500/40" title="Show/Hide Buy & Sell markers">
+                    <i class="fa-solid fa-tags"></i>
+                </button>
+                <div class="inline-flex rounded-lg overflow-hidden border border-gray-700" title="Switch candle style">
+                    <button type="button" data-candle="renko" class="sim-candle-btn px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px] font-mono border-r border-gray-700" title="Renko Bricks"><i class="fa-solid fa-cubes"></i></button>
+                    <button type="button" data-candle="ha" class="sim-candle-btn px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px] font-mono border-r border-gray-700" title="Heikin-Ashi Candles"><i class="fa-solid fa-chart-simple"></i></button>
+                    <button type="button" data-candle="candle" class="sim-candle-btn px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px] font-mono" title="Raw Candlesticks"><i class="fa-solid fa-chart-column"></i></button>
+                </div>
                 {% endif %}
                 {% if bot.account_id %}
                 <a href="{% url 'trading:account_detail' bot.account_id %}" target="_top" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium rounded-lg border border-gray-700 flex items-center gap-1.5">
@@ -138,6 +146,14 @@
                 <button type="button" id="sim-reset-view" class="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] font-medium border border-emerald-500/30">
                     <i class="fa-solid fa-expand mr-1"></i>Fit All
                 </button>
+                <button type="button" id="sim-toggle-trades-btn" class="px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-[10px] font-medium border border-cyan-500/40" title="Show/Hide Buy & Sell markers">
+                    <i class="fa-solid fa-tags"></i>
+                </button>
+                <div class="inline-flex rounded overflow-hidden border border-emerald-500/30" title="Switch candle style">
+                    <button type="button" data-candle="renko" class="sim-candle-btn px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] font-mono border-r border-emerald-500/30" title="Renko Bricks"><i class="fa-solid fa-cubes"></i></button>
+                    <button type="button" data-candle="ha" class="sim-candle-btn px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] font-mono border-r border-emerald-500/30" title="Heikin-Ashi Candles"><i class="fa-solid fa-chart-simple"></i></button>
+                    <button type="button" data-candle="candle" class="sim-candle-btn px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] font-mono" title="Raw Candlesticks"><i class="fa-solid fa-chart-column"></i></button>
+                </div>
             </div>
             <span id="sim-ws-badge" class="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300" title="Latest price">
                 <span id="sim-ws-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>

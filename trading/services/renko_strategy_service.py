@@ -568,6 +568,7 @@ class RenkoStrategyService:
         losses = len(closed_trades) - wins
         win_rate = round((wins / len(closed_trades) * 100.0), 1) if closed_trades else 0.0
         chart_df = df_calc.tail(chart_tail_n)
+        raw_tail = df.tail(len(chart_df))
 
         return {
             "summary": {
@@ -602,6 +603,10 @@ class RenkoStrategyService:
                 "high": [float(v) for v in chart_df["high"]],
                 "low": [float(v) for v in chart_df["low"]],
                 "close": [float(v) for v in chart_df["close"]],
+                "raw_open": [float(v) for v in raw_tail["open"]],
+                "raw_high": [float(v) for v in raw_tail["high"]],
+                "raw_low": [float(v) for v in raw_tail["low"]],
+                "raw_close": [float(v) for v in raw_tail["close"]],
                 "stddev_bands": {
                     "middle": [float(v) for v in chart_df["vwap"]],
                     "vwap": [float(v) for v in chart_df["vwap"]],

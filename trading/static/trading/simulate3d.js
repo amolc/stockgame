@@ -475,6 +475,7 @@ function bandArrays(chart) {
 function buildScene(data) {
   disposeScene();
   clearTradeLog();
+  state.lastData = data;
   const chart = data.chart || {};
   const rawTimes = chart.timestamps || [];
   const rawOpen = chart.open || [];
@@ -487,15 +488,19 @@ function buildScene(data) {
   const rawN = Math.min(rawTimes.length, rawOpen.length, rawHigh.length, rawLow.length, rawClose.length);
   if (rawN < 2) throw new Error('Not enough candles returned for the simulation.');
 
-  const isRenko = String(chart.strategy || simConfig?.strategy || '').toLowerCase() === 'renko' || Number(chart.renko_brick_size) > 0;
+  const defaultMode = (String(chart.strategy || simConfig?.strategy || '').toLowerCase() === 'renko' || Number(chart.renko_brick_size) > 0) ? 'renko' : 'ha';
+  const candleMode = state.candleMode || defaultMode;
+  state.candleMode = candleMode;
+  const isRenko = candleMode === 'renko';
   let times, open, high, low, close, degree, slope, bands, n;
   const timeToIndex = new Map();
   if (!isRenko) {
+    const useRaw = candleMode === 'candle' && Array.isArray(chart.raw_open) && chart.raw_open.length >= rawN;
     times = rawTimes.slice(0, rawN);
-    open = rawOpen.slice(0, rawN);
-    high = rawHigh.slice(0, rawN);
-    low = rawLow.slice(0, rawN);
-    close = rawClose.slice(0, rawN);
+    open = (useRaw ? chart.raw_open : rawOpen).slice(0, rawN);
+    high = (useRaw ? chart.raw_high : rawHigh).slice(0, rawN);
+    low = (useRaw ? chart.raw_low : rawLow).slice(0, rawN);
+    close = (useRaw ? chart.raw_close : rawClose).slice(0, rawN);
     degree = rawDegree;
     slope = rawSlope;
     bands = rawBands;
@@ -1191,7 +1196,7 @@ function buildScene(data) {
           position: isShort ? 'aboveBar' : 'belowBar',
           color: isShort ? '#f97316' : '#3b82f6',
           shape: isShort ? 'arrowDown' : 'arrowUp',
-          text: isShort ? 'SELL' : 'BUY',
+          text: '',
         });
       }
       if (marker.exit_time && marker.exit_price != null) {
@@ -1202,7 +1207,7 @@ function buildScene(data) {
             position: isShort ? 'belowBar' : 'aboveBar',
             color: isShort ? '#fb923c' : '#38bdf8',
             shape: 'circle',
-            text: isShort ? 'SC' : 'BC',
+            text: '',
           });
         }
       }
@@ -1251,7 +1256,14 @@ function buildScene(data) {
   liveSymbol = String(chart.symbol || simConfig?.symbol || '').toLowerCase();
   liveInterval = String(chart.interval || simConfig?.interval || '').toLowerCase();
   setText('sim-title', `${chart.symbol || simConfig.symbol} · ${chart.interval || simConfig.interval}`);
-  setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · ${isRenko ? 'Renko (15m) · 1h VWAP' : 'Heikin-Ashi'} · ${n} ${isRenko ? 'bricks' : 'candles'} · windowed replay · press Play to pause`);
+  const modeLabel = candleMode === 'renko' ? 'Renko (15m) · 1h VWAP' : (candleMode === 'candle' ? 'Candlestick (Raw)' : 'Heikin-Ashi');
+  setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · ${modeLabel} · ${n} ${isRenko ? 'bricks' : 'candles'} · windowed replay · press Play to pause`);
+  document.querySelectorAll('.sim-candle-btn').forEach((btn) => {
+    const active = btn.dataset.candle === candleMode;
+    btn.classList.toggle('bg-cyan-600/30', active);
+    btn.classList.toggle('text-cyan-200', active);
+    btn.classList.toggle('font-bold', active);
+  });
   setText('sim-summary', `Trades ${summary.total_trades ?? 0} · W/L ${summary.wins ?? 0}/${summary.losses ?? 0} · Win ${summary.win_rate ?? 0}% · Qty ${qtyText} · Net ${summary.net_pnl >= 0 ? '+' : ''}$${Number(summary.net_pnl ?? 0).toFixed(2)}`);
   renderStats(data);
   renderKpis(data);
@@ -2041,12 +2053,13 @@ function applyWindow(index) {
   if (lwcChart && dataLen >= 2) {
     if (state.windowSize === 'all') { fitAll(); return; }
     const count = Math.min(dataLen, Math.max(20, Number(state.windowSize) || 110));
-    const anchor = Math.floor(count * 0.85);
+    const anchor = Math.floor(count * 0.82);
     let left = index - anchor;
     let right = left + count - 1;
     if (left < 0) { left = 0; right = Math.min(dataLen - 1, count - 1); }
     if (right > dataLen - 1) { right = dataLen - 1; left = Math.max(0, right - count + 1); }
-    lwcChart.timeScale().setVisibleLogicalRange({ from: left, to: right + 6 });
+    const rightGap = Math.max(12, Math.round(count * 0.14));
+    lwcChart.timeScale().setVisibleLogicalRange({ from: left, to: right + rightGap });
     return;
   }
   if (!camera || !controls || dataLen < 2) return;
@@ -3143,6 +3156,34 @@ function bindControls() {
   $('sim-show-trades')?.addEventListener('change', (e) => {
     if (tradeGroup) tradeGroup.visible = e.target.checked;
     lwcCandleSeries?.setMarkers(e.target.checked ? lwcMarkers : []);
+    const tBtn = $('sim-toggle-trades-btn');
+    if (tBtn) {
+      tBtn.classList.toggle('opacity-45', !e.target.checked);
+    }
+  });
+  $('sim-toggle-trades-btn')?.addEventListener('click', () => {
+    const chk = $('sim-show-trades');
+    if (!chk) return;
+    chk.checked = !chk.checked;
+    chk.dispatchEvent(new Event('change'));
+  });
+  document.querySelectorAll('.sim-candle-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextMode = btn.dataset.candle;
+      if (!nextMode || nextMode === state.candleMode || !state.lastData) return;
+      state.candleMode = nextMode;
+      buildScene(state.lastData);
+      const viewCount = Math.min(dataLen, Math.max(30, Number(state.windowSize) || 110));
+      const rightGap = Math.max(12, Math.round(viewCount * 0.14));
+      if (lwcChart && dataLen >= 2) {
+        lwcChart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, dataLen - viewCount),
+          to: dataLen - 1 + rightGap,
+        });
+      }
+      updatePlayhead(dataLen - 1);
+      updateHud(dataLen - 1);
+    });
   });
   $('sim-follow')?.addEventListener('change', (e) => {
     state.follow = e.target.checked;

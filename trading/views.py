@@ -834,6 +834,10 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
         'high': _arr('high'),
         'low': _arr('low'),
         'close': _arr('close'),
+        'raw_open': [round(float(v), 6) for v in raw_df['open']] if len(raw_df) == len(df_ind) else _arr('open'),
+        'raw_high': [round(float(v), 6) for v in raw_df['high']] if len(raw_df) == len(df_ind) else _arr('high'),
+        'raw_low': [round(float(v), 6) for v in raw_df['low']] if len(raw_df) == len(df_ind) else _arr('low'),
+        'raw_close': [round(float(v), 6) for v in raw_df['close']] if len(raw_df) == len(df_ind) else _arr('close'),
         'trade_markers': markers,
     }
     if strat in ('stddev', 'renko'):
