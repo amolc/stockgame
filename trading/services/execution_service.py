@@ -774,13 +774,24 @@ class ExecutionService:
             if not synced:
                 logger.warning(sync_message)
 
-        # Deduplicate repeated polls on the exact same closed candle; intrabar exits
-        # bypass NONE-only deduplication so sudden SL/TP hits execute immediately.
-        is_intrabar_exit = bool(signal_data.get("is_intrabar_exit"))
+        # Deduplicate repeated polls on the exact same closed candle; exits (BUYCLOSE/SELLCLOSE)
+        # must never be blocked by an earlier HOLD/NONE log while an open position still exists.
+        is_close_signal = signal_type in ("BUYCLOSE", "SELLCLOSE")
+        is_intrabar_exit = bool(signal_data.get("is_intrabar_exit")) or is_close_signal
+        has_matching_open = False
+        if is_close_signal:
+            expected_close_side = "LONG" if signal_type == "BUYCLOSE" else "SHORT"
+            has_matching_open = Trade.objects.filter(
+                bot_config=bot_config, status="OPEN", side=expected_close_side
+            ).exists()
         already_logged = (
-            SignalLog.objects.filter(bot_config=bot_config, timestamp=candle_time, signal_type=signal_type).exists()
-            if is_intrabar_exit
-            else SignalLog.objects.filter(bot_config=bot_config, timestamp=candle_time).exists()
+            False
+            if (is_close_signal and has_matching_open)
+            else (
+                SignalLog.objects.filter(bot_config=bot_config, timestamp=candle_time, signal_type=signal_type).exists()
+                if is_intrabar_exit
+                else SignalLog.objects.filter(bot_config=bot_config, timestamp=candle_time).exists()
+            )
         )
         if already_logged:
             duplicate_message = (

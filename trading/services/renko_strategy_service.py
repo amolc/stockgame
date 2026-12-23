@@ -435,6 +435,7 @@ class RenkoStrategyService:
             "renko_dir": rd,
             "renko_streak": st,
             "renko_brick_size": brick,
+            "is_intrabar_exit": signal in ("BUYCLOSE", "SELLCLOSE"),
             "timestamp": row.name.isoformat() if hasattr(row.name, "isoformat") else str(row.name),
         }
 

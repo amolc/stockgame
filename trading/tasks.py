@@ -35,11 +35,24 @@ def run_trading_cycle_for_bot(
     if kline_cache is not None and cache_key in kline_cache:
         df = kline_cache[cache_key]
     else:
-        df = binance.fetch_klines(
-            symbol=bot.symbol,
-            interval=bot.interval,
-            lookback=bot.lookback,
-        )
+        try:
+            df = binance.fetch_klines(
+                symbol=bot.symbol,
+                interval=bot.interval,
+                lookback=bot.lookback,
+            )
+        except Exception:
+            if binance.demo or binance.testnet:
+                pub_client = BinanceService(
+                    allow_env_credentials=False, demo=False, testnet=False, market=binance.market
+                )
+                df = pub_client.fetch_klines(
+                    symbol=bot.symbol,
+                    interval=bot.interval,
+                    lookback=bot.lookback,
+                )
+            else:
+                raise
         if kline_cache is not None:
             kline_cache[cache_key] = df
 
@@ -94,7 +107,13 @@ def run_trading_cycle_for_bot(
             try:
                 df_1m = binance.fetch_klines_history(symbol=bot.symbol, interval='1m', limit=100)
             except Exception:
-                df_1m = None
+                try:
+                    if binance.demo or binance.testnet:
+                        df_1m = BinanceService(
+                            allow_env_credentials=False, demo=False, testnet=False, market=binance.market
+                        ).fetch_klines_history(symbol=bot.symbol, interval='1m', limit=100)
+                except Exception:
+                    df_1m = None
         signal_data = RenkoStrategyService.evaluate_latest_signal(
             df,
             renko_timeframe=str(params.get('renko_timeframe', '15min')),
