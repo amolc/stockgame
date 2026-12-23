@@ -996,6 +996,10 @@ function buildScene(data) {
   state.tradeAt = new Array(n).fill(null);
   const armSigma = Number(simConfig?.params?.profit_arm_sigma ?? 1.2);
   const givebackSigma = Number(simConfig?.params?.profit_giveback_sigma ?? 0.25);
+  const renkoBrick = Number(state.renkoBrickSize) || 0;
+  const renkoStopBricks = Number(simConfig?.params?.stop_loss_bricks ?? 2);
+  const renkoArmBricks = Number(simConfig?.params?.profit_arm_bricks ?? 1.5);
+  const renkoGivebackBricks = Number(simConfig?.params?.profit_giveback_bricks ?? 1.0);
   try {
   for (const marker of (chart.trade_markers || [])) {
     const entryIdx = idxOf(marker.entry_time);
@@ -1036,6 +1040,24 @@ function buildScene(data) {
         }
       }
       const peakPnl = isShort ? (entryPrice - peak) * qty : (peak - entryPrice) * qty;
+
+      // Renko TP/SL: stop is ``stop_loss_bricks`` away from entry; the target
+      // is the profit-lock arm level until armed, then the trailing lock level.
+      let renkoStop = null, renkoTarget = null, renkoGuard = null;
+      if (renkoBrick > 0) {
+        if (Number.isFinite(renkoStopBricks) && renkoStopBricks > 0) {
+          renkoStop = isShort ? entryPrice + renkoStopBricks * renkoBrick : entryPrice - renkoStopBricks * renkoBrick;
+        }
+        const fav = isShort ? entryPrice - peak : peak - entryPrice;
+        const armedRenko = Number.isFinite(renkoArmBricks) && renkoArmBricks > 0 && fav >= renkoArmBricks * renkoBrick;
+        if (armedRenko && Number.isFinite(renkoGivebackBricks) && renkoGivebackBricks > 0) {
+          renkoGuard = isShort ? peak + renkoGivebackBricks * renkoBrick : peak - renkoGivebackBricks * renkoBrick;
+          renkoTarget = renkoGuard;
+        } else if (Number.isFinite(renkoArmBricks) && renkoArmBricks > 0) {
+          renkoTarget = isShort ? entryPrice - renkoArmBricks * renkoBrick : entryPrice + renkoArmBricks * renkoBrick;
+        }
+      }
+
       const span = {
         id: marker.id,
         isShort,
@@ -1047,6 +1069,9 @@ function buildScene(data) {
         entryDev,
         peakPnl: Math.max(0, peakPnl),
         guard,
+        renkoStop,
+        renkoTarget,
+        renkoGuard,
       };
       state.tradeAt[k] = span;
       spanAtEnd = span;
@@ -1968,6 +1993,17 @@ function projectionFor(index) {
   const ot = state.tradeAt && state.tradeAt[i] ? state.tradeAt[i] : null;
   if (!ot) return null;
   if (ot.exitIdx != null && i >= ot.exitIdx) return null;
+  if (Number(state.renkoBrickSize) > 0) {
+    return {
+      idx: i,
+      ot,
+      stop: ot.renkoStop ?? null,
+      bandStop: null,
+      target: ot.renkoTarget ?? null,
+      guard: ot.renkoGuard ?? null,
+      horizonIdx: i + state.projCandles,
+    };
+  }
   const entryDev = Number(ot.entryDev) || 0;
   const sigma = stopSigma();
   let stop = null;
@@ -2024,16 +2060,23 @@ function updateProjection(index) {
     ], 0xf87171, 0.9, true);
   }
   const targetArr = proj.ot.isShort ? state.targetLower : state.targetUpper;
-  if (proj.target != null && targetArr) {
-    const pts = [];
-    const lastData = dataLen - 1;
-    for (let k = proj.idx; k <= proj.horizonIdx; k++) {
-      const val = Number(targetArr[Math.min(lastData, k)]);
-      if (!Number.isFinite(val)) continue;
-      pts.push(new THREE.Vector3(state.xAt(k), state.yAt(val), z));
+  if (proj.target != null) {
+    if (targetArr && Number(state.renkoBrickSize) <= 0) {
+      const pts = [];
+      const lastData = dataLen - 1;
+      for (let k = proj.idx; k <= proj.horizonIdx; k++) {
+        const val = Number(targetArr[Math.min(lastData, k)]);
+        if (!Number.isFinite(val)) continue;
+        pts.push(new THREE.Vector3(state.xAt(k), state.yAt(val), z));
+      }
+      if (pts.length === 1) pts.push(pts[0].clone());
+      addProjectionLine(pts, 0x34d399, 0.85, true);
+    } else {
+      addProjectionLine([
+        new THREE.Vector3(x0, state.yAt(proj.target), z),
+        new THREE.Vector3(x1, state.yAt(proj.target), z),
+      ], 0x34d399, 0.85, true);
     }
-    if (pts.length === 1) pts.push(pts[0].clone());
-    addProjectionLine(pts, 0x34d399, 0.85, true);
   }
   const future = [];
   for (let k = proj.idx; k <= Math.min(dataLen - 1, proj.horizonIdx); k++) {
@@ -2214,13 +2257,14 @@ function updateHud(index) {
     setText('sim-open-time', fmtTime(ot.entryTime));
     setText('sim-open-pnl', `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`);
     setText('sim-open-peak', `${peak >= 0 ? '+' : '-'}$${Math.abs(peak).toFixed(2)}`);
-    setText('sim-open-guard', ot.guard != null ? fmtPrice(ot.guard) : '--');
+    const guardVal = proj && proj.guard != null ? proj.guard : ot.guard;
+    setText('sim-open-guard', guardVal != null ? fmtPrice(guardVal) : '--');
     setText('sim-open-stop', proj && proj.stop != null ? fmtPrice(proj.stop) : '--');
     setText('sim-open-target', proj && proj.target != null ? fmtPrice(proj.target) : '--');
     if (actionEl) actionEl.className = `text-right font-bold ${ot.isShort ? 'text-rose-300' : 'text-emerald-300'}`;
     if (pnlEl) pnlEl.className = `text-right ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
     if (peakEl) peakEl.className = `text-right ${peak - pnl > 0.01 ? 'text-amber-300' : 'text-gray-200'}`;
-    if (guardEl) guardEl.className = `text-right ${ot.guard != null ? 'text-amber-300' : 'text-gray-200'}`;
+    if (guardEl) guardEl.className = `text-right ${guardVal != null ? 'text-amber-300' : 'text-gray-200'}`;
   } else {
     setText('sim-open-action', '--');
     setText('sim-open-price', '--');
