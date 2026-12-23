@@ -668,14 +668,19 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
             params[key] = value
     strat = (bot.strategy_type or 'ema').lower()
 
+    # Renko brick size is adaptive to the sample length. The live bot requests
+    # 1500 candles, so use the same window here or the replay/backtest grid
+    # (brick colours, SL/TP distances) will not match what the bot actually saw.
+    fetch_limit = 1500 if strat == 'renko' else 10000
+
     try:
         market = (bot.account.market if bot.account_id else "futures") or "futures"
         raw_df = _public_client(market).fetch_klines_history(
-            symbol=bot.symbol, interval=chart_interval, limit=10000
+            symbol=bot.symbol, interval=chart_interval, limit=fetch_limit
         )
     except Exception:
         raw_df = BinanceService.for_bot(bot).fetch_klines_history(
-            symbol=bot.symbol, interval=chart_interval, limit=10000
+            symbol=bot.symbol, interval=chart_interval, limit=fetch_limit
         )
     if raw_df is None or len(raw_df) < 20:
         raise ValueError("Not enough candles to build the executed-trades replay.")
@@ -1742,7 +1747,11 @@ def api_bot_simulate_view(request, bot_id: int):
             testnet=False,
             market='futures',
         )
-        df = analysis_client.fetch_klines_history(symbol=bot.symbol, interval=interval, limit=10000)
+        # Match the live bot's candle window (see _trades_replay_payload) so the
+        # adaptive Renko brick size is the same as the one used for live trading.
+        sim_strat = (bot.strategy_type or 'ema').lower()
+        fetch_limit = 1500 if sim_strat == 'renko' else 10000
+        df = analysis_client.fetch_klines_history(symbol=bot.symbol, interval=interval, limit=fetch_limit)
         if len(df) < 20:
             return JsonResponse({'ok': False, 'error': 'Not enough candles to run the simulation.'}, status=400)
 
