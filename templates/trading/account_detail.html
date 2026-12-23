@@ -486,6 +486,37 @@
         </div>
 
         <div class="glass-card p-5 order-1">
+            <div id="pnl-calendar-card" class="mb-4 rounded-xl border border-gray-800 bg-[#0d1117]/70 p-3">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div class="flex items-center gap-2 text-xs font-bold text-white">
+                        <i class="fa-regular fa-calendar-days text-emerald-400"></i>
+                        <span>Daily Progress</span>
+                        <span id="cal-month-label" class="text-[11px] font-mono font-normal text-gray-400"></span>
+                    </div>
+                    <div class="flex items-center gap-1.5 font-mono text-[11px]">
+                        <button type="button" id="cal-selected-chip" onclick="clearCalendarDay()" class="hidden items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/40" title="Clear day filter"></button>
+                        <button type="button" onclick="shiftCalendarMonth(-1)" class="px-2 py-1 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:bg-gray-700" title="Previous month">&lsaquo;</button>
+                        <button type="button" onclick="goCalendarToday()" class="px-2 py-1 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:bg-gray-700" title="Jump to current month">Today</button>
+                        <button type="button" onclick="shiftCalendarMonth(1)" class="px-2 py-1 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:bg-gray-700" title="Next month">&rsaquo;</button>
+                    </div>
+                </div>
+                <div class="flex items-start gap-2">
+                    <div id="cal-weekday-labels" class="flex flex-col gap-[3px] text-[9px] leading-[11px] text-gray-500 font-mono pt-[1px]"></div>
+                    <div class="overflow-x-auto pb-1">
+                        <div id="cal-grid" class="flex gap-[3px]"></div>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mt-2 text-[10px] text-gray-500 font-mono">
+                    <span id="cal-range-summary"></span>
+                    <span class="flex items-center gap-1.5"><span>Loss</span>
+                        <span class="inline-block w-[11px] h-[11px] rounded-[2px]" style="background:#7f1d1d"></span>
+                        <span class="inline-block w-[11px] h-[11px] rounded-[2px]" style="background:#b91c1c"></span>
+                        <span class="inline-block w-[11px] h-[11px] rounded-[2px]" style="background:#161b22;border:1px solid #30363d"></span>
+                        <span class="inline-block w-[11px] h-[11px] rounded-[2px]" style="background:#047857"></span>
+                        <span class="inline-block w-[11px] h-[11px] rounded-[2px]" style="background:#10b981"></span>
+                        <span>Profit</span></span>
+                </div>
+            </div>
             <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <h2 class="text-base font-bold text-white flex items-center gap-2">
                     <i class="fa-solid fa-receipt text-amber-400"></i> {{ account.name }} Executed Trades
@@ -663,6 +694,152 @@
             return `${get('month')}-${get('day')} ${get('hour')}:${get('minute')}${withSeconds ? ':' + get('second') : ''}`;
         }
 
+        // ---- GitHub-style daily PnL calendar ----
+        const CAL_WEEKS = 26;
+        let calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        let selectedTradeDay = null;
+
+        function istDateKey(isoStr) {
+            if (!isoStr) return null;
+            const d = new Date(isoStr);
+            if (Number.isNaN(d.getTime())) return null;
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+            }).formatToParts(d);
+            const get = (t) => (parts.find(p => p.type === t) || {}).value || '';
+            return `${get('year')}-${get('month')}-${get('day')}`;
+        }
+
+        function calDateKey(d) {
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function calendarAggregates(trades) {
+            const map = {};
+            for (const t of trades) {
+                if (t.status === 'OPEN') continue;
+                const key = istDateKey(t.exit_time);
+                if (!key) continue;
+                const a = map[key] || (map[key] = { pnl: 0, wins: 0, losses: 0, count: 0 });
+                a.pnl += Number(t.pnl) || 0;
+                a.count += 1;
+                if (t.is_win) a.wins += 1; else a.losses += 1;
+            }
+            return map;
+        }
+
+        function calCellStyle(agg, maxAbs) {
+            if (!agg) return 'background:#161b22;border:1px solid #21262d';
+            const net = agg.pnl;
+            if (Math.abs(net) < 1e-9) return 'background:#30363d;border:1px solid #484f58';
+            const ratio = maxAbs > 0 ? Math.min(1, Math.abs(net) / maxAbs) : 1;
+            const level = ratio > 0.66 ? 3 : (ratio > 0.33 ? 2 : 1);
+            const palette = net > 0 ? ['#065f46', '#047857', '#10b981'] : ['#7f1d1d', '#b91c1c', '#ef4444'];
+            return `background:${palette[level - 1]};border:1px solid rgba(255,255,255,0.05)`;
+        }
+
+        function renderCalendar(data) {
+            const grid = document.getElementById('cal-grid');
+            if (!grid) return;
+            const labels = document.getElementById('cal-weekday-labels');
+            if (labels && !labels.dataset.ready) {
+                labels.innerHTML = ['Mon', '', 'Wed', '', 'Fri', '', 'Sun']
+                    .map(t => `<span class="h-[11px] leading-[11px] w-7 text-right pr-1">${t}</span>`).join('');
+                labels.dataset.ready = '1';
+            }
+            const trades = (data && data.recent_trades) || [];
+            const agg = calendarAggregates(trades);
+            const maxAbs = Math.max(0, ...Object.values(agg).map(a => Math.abs(a.pnl)));
+
+            // End the window on the Sunday of the selected month, then walk back
+            // CAL_WEEKS full Monday-aligned weeks.
+            const end = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 0);
+            const endMon = (end.getDay() + 6) % 7;
+            end.setDate(end.getDate() + (6 - endMon));
+            const start = new Date(end);
+            start.setDate(start.getDate() - (CAL_WEEKS * 7 - 1));
+
+            const todayKey = istDateKey(new Date().toISOString());
+            const cols = [];
+            for (let w = 0; w < CAL_WEEKS; w++) {
+                let col = '<div class="flex flex-col gap-[3px]">';
+                for (let d = 0; d < 7; d++) {
+                    const cur = new Date(start);
+                    cur.setDate(start.getDate() + w * 7 + d);
+                    const key = calDateKey(cur);
+                    const a = agg[key];
+                    if (!a || key > todayKey) {
+                        const style = key > todayKey ? 'background:transparent;border:1px solid transparent' : calCellStyle(null, maxAbs);
+                        col += `<div class="w-[11px] h-[11px] rounded-[2px]" style="${style}"></div>`;
+                        continue;
+                    }
+                    const tip = `${key} · ${a.count} closed · W/L ${a.wins}/${a.losses} · Net ${a.pnl >= 0 ? '+' : '-'}$${Math.abs(a.pnl).toFixed(2)}`;
+                    const ring = selectedTradeDay === key ? ';box-shadow:0 0 0 1.5px #22d3ee' : '';
+                    col += `<div class="w-[11px] h-[11px] rounded-[2px] cursor-pointer hover:opacity-80" style="${calCellStyle(a, maxAbs)}${ring}" title="${escapeHtml(tip)}" onclick="toggleCalendarDay('${key}')"></div>`;
+                }
+                col += '</div>';
+                cols.push(col);
+            }
+            grid.innerHTML = cols.join('');
+
+            const fmtMonth = (d) => d.toLocaleString('en-US', { month: 'short' });
+            const label = document.getElementById('cal-month-label');
+            if (label) label.textContent = `${fmtMonth(start)} ${start.getFullYear()} – ${fmtMonth(end)} ${end.getFullYear()}`;
+
+            let viewNet = 0, viewTrades = 0, viewWins = 0;
+            for (const [key, a] of Object.entries(agg)) {
+                if (key >= calDateKey(start) && key <= calDateKey(end)) {
+                    viewNet += a.pnl;
+                    viewTrades += a.count;
+                    viewWins += a.wins;
+                }
+            }
+            const summary = document.getElementById('cal-range-summary');
+            if (summary) {
+                const cls = viewNet >= 0 ? 'text-emerald-400' : 'text-rose-400';
+                summary.innerHTML = `${viewTrades} closed · W/L ${viewWins}/${viewTrades - viewWins} · <span class="${cls} font-bold">${viewNet >= 0 ? '+' : '-'}$${Math.abs(viewNet).toFixed(2)}</span>`;
+            }
+
+            const chip = document.getElementById('cal-selected-chip');
+            if (chip) {
+                const on = !!selectedTradeDay;
+                chip.classList.toggle('hidden', !on);
+                chip.classList.toggle('inline-flex', on);
+                if (on) {
+                    const a = agg[selectedTradeDay];
+                    const netTxt = a ? ` · ${a.pnl >= 0 ? '+' : '-'}$${Math.abs(a.pnl).toFixed(2)}` : '';
+                    chip.innerHTML = `<i class="fa-solid fa-filter"></i> ${selectedTradeDay}${netTxt} <span class="ml-0.5 text-cyan-100">&times;</span>`;
+                }
+            }
+        }
+
+        function toggleCalendarDay(key) {
+            selectedTradeDay = selectedTradeDay === key ? null : key;
+            if (lastStatusPayload) {
+                renderCalendar(lastStatusPayload);
+                renderTradesTable(lastStatusPayload);
+            }
+        }
+
+        function clearCalendarDay() {
+            selectedTradeDay = null;
+            if (lastStatusPayload) {
+                renderCalendar(lastStatusPayload);
+                renderTradesTable(lastStatusPayload);
+            }
+        }
+
+        function shiftCalendarMonth(delta) {
+            calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + delta, 1);
+            renderCalendar(lastStatusPayload || {});
+        }
+
+        function goCalendarToday() {
+            const now = new Date();
+            calMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+            renderCalendar(lastStatusPayload || {});
+        }
+
         function chartLinkHtml(symbol, bots) {
             const botList = bots || (lastStatusPayload && lastStatusPayload.bots) || [];
             const bot = botList.find(b => b.symbol === symbol);
@@ -745,6 +922,7 @@
                 if (fStatus === 'OPEN' && t.status !== 'OPEN') return false;
                 if (fStatus === 'WIN' && !(t.status !== 'OPEN' && t.is_win)) return false;
                 if (fStatus === 'LOSS' && !(t.status !== 'OPEN' && !t.is_win)) return false;
+                if (selectedTradeDay && istDateKey(t.exit_time) !== selectedTradeDay) return false;
                 return true;
             });
 
@@ -804,6 +982,7 @@
             if (sc && data.total_signals !== undefined) sc.textContent = `${data.total_signals} total`;
 
             renderTradesTable(data);
+            renderCalendar(data);
 
             const sigBody = document.getElementById('signals-tbody');
             if (sigBody) {
