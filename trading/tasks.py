@@ -133,6 +133,7 @@ def run_trading_cycle_for_bot(
             open_entry_time=open_trade.entry_time if open_trade else None,
             open_entry_price=float(open_trade.entry_price) if open_trade else None,
             df_1m=df_1m,
+            interval=bot.interval,
         )
     else:
         signal_data = StrategyService.evaluate_latest_signal(

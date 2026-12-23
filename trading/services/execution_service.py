@@ -828,11 +828,17 @@ class ExecutionService:
                 messages.append(signal_reason)
             expected_side = "LONG" if signal_type == "BUYCLOSE" else "SHORT"
             if open_trade is not None and open_trade.side == expected_side:
-                closed, close_msg = cls._close_position(
-                    bot_config, open_trade, binance, candle_time, price, mirror=mirror, execute_live=execute_live
-                )
-                messages.append(close_msg)
-                executed = closed
+                if open_trade.entry_time is not None and open_trade.entry_time == candle_time:
+                    messages.append(
+                        f"{signal_type} ignored: {expected_side} was opened on this same candle; "
+                        "waiting for the next closed candle."
+                    )
+                else:
+                    closed, close_msg = cls._close_position(
+                        bot_config, open_trade, binance, candle_time, price, mirror=mirror, execute_live=execute_live
+                    )
+                    messages.append(close_msg)
+                    executed = closed
             else:
                 messages.append(f"{signal_type} ignored: No open {expected_side} position.")
         elif signal_type in ("BUY", "SELL"):

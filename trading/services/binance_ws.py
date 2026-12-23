@@ -74,6 +74,20 @@ def _env_str(env_key: tuple[bool, bool, str]) -> str:
     return f"{int(bool(demo))}:{int(bool(testnet))}:{market}"
 
 
+def _kline_cache_ttl() -> float:
+    """Max wall-clock seconds a process may serve its own in-memory kline copy.
+
+    Celery/web workers do not run the WebSocket loop, so their local kline cache
+    is only refreshed by a periodic read of the shared Redis snapshot. Without a
+    TTL a worker that seeded its cache once (e.g. at 03:30) would keep trading on
+    that frozen candle forever.
+    """
+    try:
+        return max(1.0, float(os.getenv("KLINE_CACHE_TTL_SECONDS", "120")))
+    except ValueError:
+        return 120.0
+
+
 def _acct_str(acct_key: tuple[str, bool, bool, str]) -> str:
     api_key, demo, testnet, market = acct_key
     key_hash = hashlib.sha256((api_key or "").encode("utf-8")).hexdigest()[:16]
@@ -128,6 +142,8 @@ class BinanceWebSocketManager:
         self._prices: dict[tuple[tuple[bool, bool, str], str], tuple[float, float]] = {}
         # (env_key, symbol, interval) -> pd.DataFrame
         self._klines: dict[tuple[tuple[bool, bool, str], str, str], pd.DataFrame] = {}
+        # (env_key, symbol, interval) -> monotonic_ts of last local update
+        self._klines_updated: dict[tuple[tuple[bool, bool, str], str, str], float] = {}
         # acct_key -> {"usdt": float|None, "positions": dict[str, float], "spot": dict[str, float], "updated_at": float}
         self._account_snapshots: dict[tuple[str, bool, bool, str], dict[str, Any]] = {}
 
@@ -273,10 +289,17 @@ class BinanceWebSocketManager:
         interval: str,
     ) -> Optional[pd.DataFrame]:
         sym = symbol.upper()
+        key = (env_key, sym, interval)
+        now = time.monotonic()
         with self._lock:
-            df = self._klines.get((env_key, sym, interval))
+            df = self._klines.get(key)
             if df is not None:
-                return df.copy()
+                updated = self._klines_updated.get(key, 0.0)
+                if now - updated <= _kline_cache_ttl():
+                    return df.copy()
+                # Local copy is stale: drop it so we fall through to Redis/REST.
+                self._klines.pop(key, None)
+                self._klines_updated.pop(key, None)
         r = _get_redis()
         if r is not None:
             try:
@@ -285,7 +308,8 @@ class BinanceWebSocketManager:
                     df = pd.read_json(raw, orient="split")
                     df.index = pd.to_datetime(df.index, utc=True)
                     with self._lock:
-                        self._klines[(env_key, sym, interval)] = df
+                        self._klines[key] = df
+                        self._klines_updated[key] = time.monotonic()
                     return df.copy()
             except Exception:
                 pass
@@ -299,8 +323,10 @@ class BinanceWebSocketManager:
         df: pd.DataFrame,
     ) -> None:
         sym = symbol.upper()
+        key = (env_key, sym, interval)
         with self._lock:
-            self._klines[(env_key, sym, interval)] = df.copy()
+            self._klines[key] = df.copy()
+            self._klines_updated[key] = time.monotonic()
             if not df.empty:
                 self._prices[(env_key, sym)] = (time.monotonic(), float(df["close"].iloc[-1]))
         r = _get_redis()
@@ -427,6 +453,7 @@ class BinanceWebSocketManager:
         with self._lock:
             self._prices.clear()
             self._klines.clear()
+            self._klines_updated.clear()
             self._account_snapshots.clear()
             self._error_cooldowns.clear()
 
@@ -537,15 +564,17 @@ class BinanceWebSocketManager:
             ]
             is_closed = bool(k.get("x", False))
             updated_df = None
+            key = (env_key, sym.upper(), interval)
             with self._lock:
-                df = self._klines.get((env_key, sym.upper(), interval))
+                df = self._klines.get(key)
                 if df is not None:
                     df.loc[ts, ["open", "high", "low", "close", "volume"]] = row
                     if not df.index.is_monotonic_increasing:
                         df.sort_index(inplace=True)
                     if len(df) > 1500:
                         df = df.iloc[-1500:]
-                        self._klines[(env_key, sym.upper(), interval)] = df
+                        self._klines[key] = df
+                    self._klines_updated[key] = time.monotonic()
                     updated_df = df
                 callbacks = list(self._candle_close_callbacks) if is_closed else []
             if updated_df is not None and is_closed:

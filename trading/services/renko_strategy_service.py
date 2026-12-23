@@ -322,6 +322,18 @@ class RenkoStrategyService:
             return ("SELLCLOSE", f"Renko Exit: flipped green ({st}b) at ${close_p:,.2f}")
         return None, ""
 
+    @staticmethod
+    def _pandas_floor_freq(interval: str) -> str:
+        """Convert a Binance interval (1m/5m/1h/1d) to a pandas floor frequency."""
+        iv = str(interval).strip()
+        if iv.endswith("m"):
+            return iv[:-1] + "min"
+        if iv.endswith("d"):
+            return iv[:-1] + "D"
+        if iv.endswith("w"):
+            return iv[:-1] + "W"
+        return iv
+
     @classmethod
     def evaluate_latest_signal(
         cls,
@@ -343,10 +355,24 @@ class RenkoStrategyService:
         open_entry_time: Optional[Any] = None,
         open_entry_price: Optional[float] = None,
         df_1m: Optional[pd.DataFrame] = None,
+        interval: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Evaluate the latest signal for live/paper bot execution."""
         if len(df) < 20:
             raise ValueError("Need at least 20 candles for Renko evaluation.")
+
+        # Only evaluate fully closed candles. The WebSocket cache keeps the
+        # currently forming candle as the last row and mutates it every tick, so
+        # trading on it lets a brick flip mid-candle (e.g. SELL then SELLCLOSE on
+        # the same candle). Drop any row that belongs to the in-progress candle.
+        if interval and isinstance(df.index, pd.DatetimeIndex):
+            try:
+                cutoff = pd.Timestamp.now(tz="UTC").floor(cls._pandas_floor_freq(interval))
+                closed = df[df.index < cutoff]
+                if len(closed) >= 20:
+                    df = closed
+            except Exception:
+                pass
 
         df_calc = cls.prepare_dataframe(
             to_heikin_ashi(df),

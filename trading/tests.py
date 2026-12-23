@@ -628,6 +628,27 @@ class BinanceWebSocketCacheTests(TestCase):
 
     @patch.dict("os.environ", {"BINANCE_USE_WEBSOCKET": "false"})
     @patch("trading.services.binance_service.Client")
+    def test_stale_local_kline_cache_is_refreshed(self, mock_client_cls):
+        import time as _time
+
+        from trading.services.binance_service import BinanceService
+
+        mock_client = mock_client_cls.return_value
+        mock_client.futures_klines.return_value = [
+            [1700000000000, "94000", "95200", "93800", "95000", "12.5", 0, 0, 0, 0, 0, 0],
+        ]
+
+        svc = BinanceService(api_key="", api_secret="", demo=False, testnet=False, market="futures", allow_env_credentials=False)
+        svc.fetch_klines("BTCUSDT", interval="15m")
+        # Simulate a worker that seeded its local cache hours ago.
+        key = ((False, False, "futures"), "BTCUSDT", "15m")
+        self.ws_manager._klines_updated[key] = _time.monotonic() - 3600
+        svc.fetch_klines("BTCUSDT", interval="15m")
+        # An expired local cache must not be served forever (worker freeze bug).
+        self.assertEqual(mock_client.futures_klines.call_count, 2)
+
+    @patch.dict("os.environ", {"BINANCE_USE_WEBSOCKET": "false"})
+    @patch("trading.services.binance_service.Client")
     def test_account_balances_cached_and_updated_by_user_ws(self, mock_client_cls):
         from trading.services.binance_service import BinanceService
 
@@ -1106,6 +1127,34 @@ class OptimizedArchitectureTests(TestCase):
         })
         self.assertFalse(dup["executed"])
         self.assertTrue(dup["duplicate"])
+
+    def test_close_signal_ignored_on_entry_candle(self):
+        idx = pd.date_range("2026-12-01", periods=80, freq="5min", tz="UTC")
+        bot = BotConfig.objects.create(name="samecandlebot", symbol="BTCUSDT", mode="PAPER")
+        bot.refresh_from_db()
+
+        entry_ts = idx[-2]
+        open_res = ExecutionService.process_signal(bot, {
+            "signal": "SELL", "timestamp": entry_ts, "price": 100.0,
+            "fast_ema": 100.0, "slow_ema": 100.0,
+        })
+        self.assertTrue(open_res["executed"])
+
+        # A close signal on the very same candle must not immediately unwind the entry.
+        same = ExecutionService.process_signal(bot, {
+            "signal": "SELLCLOSE", "reason": "flipped green", "price": 101.0,
+            "timestamp": entry_ts,
+        })
+        self.assertFalse(same["executed"])
+        self.assertEqual(Trade.objects.filter(bot_config=bot, status="OPEN").count(), 1)
+
+        # The next closed candle may close it.
+        nxt = ExecutionService.process_signal(bot, {
+            "signal": "SELLCLOSE", "reason": "flipped green", "price": 101.0,
+            "timestamp": idx[-1],
+        })
+        self.assertTrue(nxt["executed"])
+        self.assertEqual(Trade.objects.filter(bot_config=bot, status="OPEN").count(), 0)
 
     @patch("trading.views.BinanceService")
     def test_api_backtest_returns_summary_chart_and_signals(self, mock_bs_cls):
@@ -1617,6 +1666,29 @@ class OptimizedArchitectureTests(TestCase):
             open_entry_price=down_then_up[-8],
         )
         self.assertEqual(missed["signal"], "BUYCLOSE")
+
+    def test_renko_evaluate_ignores_in_progress_candle(self):
+        import numpy as np
+
+        from trading.services.renko_strategy_service import RenkoStrategyService
+
+        n = 160
+        now = pd.Timestamp.now(tz="UTC").floor("5min")
+        idx = pd.date_range(end=now, periods=n, freq="5min", tz="UTC")
+        close = 2000.0 + 30.0 * np.sin(np.arange(n) / 8.0)
+        open_ = np.concatenate(([close[0]], close[:-1]))
+        df = pd.DataFrame({
+            "open": open_,
+            "high": np.maximum(open_, close) + 2.0,
+            "low": np.minimum(open_, close) - 2.0,
+            "close": close,
+            "volume": [10.0] * n,
+        }, index=idx)
+
+        with_progress = RenkoStrategyService.evaluate_latest_signal(df, interval="5m")
+        closed_only = RenkoStrategyService.evaluate_latest_signal(df.iloc[:-1], interval="5m")
+        self.assertEqual(with_progress["signal"], closed_only["signal"])
+        self.assertEqual(with_progress["timestamp"], idx[-2].isoformat())
 
     def test_stddev_reversal_exit_closes_on_vwap_cross(self):
         from trading.services.std_dev_strategy_service import StdDevStrategyService as S
