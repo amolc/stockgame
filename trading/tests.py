@@ -1081,6 +1081,14 @@ class OptimizedArchitectureTests(TestCase):
         })
         self.assertTrue(res["executed"])
 
+        # Same ISO-string candle persists across polls; dedupe must not raise on strftime.
+        dup = ExecutionService.process_signal(bot2, {
+            "signal": "HOLD", "reason": "Renko(15min) RED 1b", "active_price": 510.0,
+            "timestamp": idx[-2].isoformat(),
+        })
+        self.assertFalse(dup["executed"])
+        self.assertTrue(dup["duplicate"])
+
     @patch("trading.views.BinanceService")
     def test_api_backtest_returns_summary_chart_and_signals(self, mock_bs_cls):
         idx = pd.date_range("2026-11-28", periods=80, freq="5min", tz="UTC")

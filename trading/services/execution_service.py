@@ -1,5 +1,6 @@
 import logging
 import subprocess
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Optional
@@ -726,6 +727,8 @@ class ExecutionService:
             }
 
         candle_time = signal_data["timestamp"]
+        if isinstance(candle_time, str):
+            candle_time = datetime.fromisoformat(candle_time.replace("Z", "+00:00"))
         price = Decimal(str(price_raw))
         fast_ema = Decimal(str(signal_data.get("fast_ema", price_raw)))
         slow_ema = Decimal(str(signal_data.get("slow_ema", price_raw)))
