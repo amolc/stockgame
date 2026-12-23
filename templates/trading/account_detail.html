@@ -500,11 +500,14 @@
                         <button type="button" onclick="shiftCalendarMonth(1)" class="px-2 py-1 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:bg-gray-700" title="Next month">&rsaquo;</button>
                     </div>
                 </div>
-                <div class="flex items-start gap-2">
-                    <div id="cal-weekday-labels" class="flex flex-col gap-[3px] text-[9px] leading-[11px] text-gray-500 font-mono pt-[1px]"></div>
-                    <div class="overflow-x-auto pb-1">
-                        <div id="cal-grid" class="flex gap-[3px]"></div>
+                <div class="flex flex-wrap items-stretch justify-between gap-3">
+                    <div class="flex items-start gap-2 shrink-0">
+                        <div id="cal-weekday-labels" class="flex flex-col gap-[3px] text-[9px] leading-[11px] text-gray-500 font-mono pt-[1px]"></div>
+                        <div class="overflow-x-auto pb-1">
+                            <div id="cal-grid" class="flex gap-[3px]"></div>
+                        </div>
                     </div>
+                    <div id="cal-streak-panel" class="flex-1 min-w-[250px]"></div>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2 mt-2 text-[10px] text-gray-500 font-mono">
                     <span id="cal-range-summary"></span>
@@ -728,6 +731,102 @@
             return map;
         }
 
+        function computeStreaks(agg) {
+            const keys = Object.keys(agg).sort();
+            const dayMs = 86400000;
+            let prevDate = null, prevSign = 0;
+            let curGreen = 0, curRed = 0, bestGreen = 0, bestRed = 0;
+            let greenDays = 0, redDays = 0;
+            let bestDay = null, worstDay = null;
+            for (const key of keys) {
+                const net = agg[key].pnl;
+                const sign = net > 0 ? 1 : (net < 0 ? -1 : 0);
+                if (sign > 0) greenDays += 1;
+                else if (sign < 0) redDays += 1;
+                if (bestDay === null || net > bestDay) bestDay = net;
+                if (worstDay === null || net < worstDay) worstDay = net;
+                const cur = new Date(key + 'T00:00:00');
+                const adjacent = prevDate !== null && Math.round((cur - prevDate) / dayMs) === 1;
+                if (sign > 0) {
+                    curGreen = (adjacent && prevSign > 0) ? curGreen + 1 : 1;
+                    curRed = 0;
+                    bestGreen = Math.max(bestGreen, curGreen);
+                } else if (sign < 0) {
+                    curRed = (adjacent && prevSign < 0) ? curRed + 1 : 1;
+                    curGreen = 0;
+                    bestRed = Math.max(bestRed, curRed);
+                } else {
+                    curGreen = 0;
+                    curRed = 0;
+                }
+                prevDate = cur;
+                prevSign = sign;
+            }
+            let current = { sign: 0, count: 0 };
+            if (prevSign > 0) current = { sign: 1, count: curGreen };
+            else if (prevSign < 0) current = { sign: -1, count: curRed };
+            return {
+                current,
+                bestGreen,
+                bestRed,
+                greenDays,
+                redDays,
+                bestDay,
+                worstDay,
+                asOf: keys.length ? keys[keys.length - 1] : null,
+            };
+        }
+
+        function fmtSignedMoney(value) {
+            const num = Number(value) || 0;
+            return `${num >= 0 ? '+' : '-'}$${Math.abs(num).toFixed(2)}`;
+        }
+
+        function streakStatBox(label, value, color) {
+            return `<div class="rounded-lg border border-gray-800 bg-[#161b22] px-2.5 py-1.5">
+                <div class="text-[9px] uppercase tracking-wide text-gray-500 font-semibold">${label}</div>
+                <div class="text-sm font-bold font-mono" style="color:${color}">${value}</div>
+            </div>`;
+        }
+
+        function renderStreakPanel(agg) {
+            const el = document.getElementById('cal-streak-panel');
+            if (!el) return;
+            const s = computeStreaks(agg);
+            const hasStreak = s.current.sign !== 0 && s.current.count > 0;
+            const tone = s.current.sign > 0
+                ? { bg: 'rgba(16,185,129,0.12)', border: 'rgba(16,185,129,0.45)', text: '#6ee7b7' }
+                : { bg: 'rgba(244,63,94,0.12)', border: 'rgba(244,63,94,0.45)', text: '#fda4af' };
+            const asOf = s.asOf
+                ? new Date(s.asOf + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                : '—';
+            const currentHtml = hasStreak
+                ? `<div class="rounded-xl px-3 py-2.5 flex items-center justify-between" style="background:${tone.bg};border:1px solid ${tone.border}">
+                        <div>
+                            <div class="text-[9px] uppercase tracking-widest font-semibold" style="color:${tone.text};opacity:.75">Current streak</div>
+                            <div class="font-mono font-bold text-2xl leading-tight" style="color:${tone.text}">${s.current.count}
+                                <span class="text-[11px] font-semibold align-middle" style="color:${tone.text};opacity:.85">${s.current.sign > 0 ? 'green day' : 'red day'}${s.current.count === 1 ? '' : 's'}</span>
+                            </div>
+                        </div>
+                        <i class="fa-solid ${s.current.sign > 0 ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'} text-2xl" style="color:${tone.text};opacity:.8"></i>
+                    </div>`
+                : `<div class="rounded-xl px-3 py-2.5 border border-gray-800 bg-[#161b22] text-[11px] text-gray-500 font-mono">No closed-trade streak yet.</div>`;
+            el.innerHTML = `
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-[10px] uppercase tracking-widest text-gray-500 font-semibold">Portfolio streak</span>
+                    <span class="text-[10px] font-mono text-gray-600">as of ${escapeHtml(asOf)}</span>
+                </div>
+                ${currentHtml}
+                <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-1.5 mt-1.5">
+                    ${streakStatBox('Best green', `${s.bestGreen}d`, '#34d399')}
+                    ${streakStatBox('Worst red', `${s.bestRed}d`, '#fb7185')}
+                    ${streakStatBox('Best day', s.bestDay === null ? '—' : fmtSignedMoney(s.bestDay), s.bestDay >= 0 ? '#34d399' : '#fb7185')}
+                    ${streakStatBox('Worst day', s.worstDay === null ? '—' : fmtSignedMoney(s.worstDay), s.worstDay <= 0 ? '#fb7185' : '#34d399')}
+                    ${streakStatBox('Green days', s.greenDays, '#34d399')}
+                    ${streakStatBox('Red days', s.redDays, '#fb7185')}
+                </div>`;
+        }
+
         function calCellStyle(agg, maxAbs) {
             if (!agg) return 'background:#161b22;border:1px solid #21262d';
             const net = agg.pnl;
@@ -750,6 +849,7 @@
             const trades = (data && data.recent_trades) || [];
             const agg = calendarAggregates(trades);
             const maxAbs = Math.max(0, ...Object.values(agg).map(a => Math.abs(a.pnl)));
+            renderStreakPanel(agg);
 
             // End the window on the Sunday of the selected month, then walk back
             // CAL_WEEKS full Monday-aligned weeks.
