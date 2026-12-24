@@ -346,8 +346,13 @@ def strategy_detail_view(request, strategy_slug: str):
 
 @_superadmin_required(api=False)
 def accounts_view(request):
-    """Dedicated Super Admin page listing all TradingAccounts plus all-account Trades & Signal Stream."""
-    accounts = list(TradingAccount.objects.all().order_by('id'))
+    """Dedicated Super Admin page listing active TradingAccounts with a portfolio
+    breakdown (account value, per-bot W/L + realized PnL, open positions)."""
+    from django.db.models import Count, Q, Sum
+
+    # The live mirror account is not needed on this overview.
+    accounts = list(TradingAccount.objects.exclude(environment='LIVE').order_by('id'))
+    visible_ids = [acct.id for acct in accounts]
     account_rows = [
         {
             'account': acct,
@@ -356,11 +361,83 @@ def accounts_view(request):
         }
         for acct in accounts
     ]
-    trade_qs = Trade.objects.select_related('bot_config', 'bot_config__account').order_by('-entry_time')
-    signal_qs = SignalLog.objects.select_related('bot_config', 'bot_config__account').order_by('-timestamp')
+    trade_qs = (
+        Trade.objects.select_related('bot_config', 'bot_config__account')
+        .filter(bot_config__account_id__in=visible_ids)
+        .order_by('-entry_time')
+    )
+    signal_qs = (
+        SignalLog.objects.select_related('bot_config', 'bot_config__account')
+        .filter(bot_config__account_id__in=visible_ids)
+        .order_by('-timestamp')
+    )
+
+    # Closed-trade stats per bot (wins, losses, realized PnL).
+    stats_by_bot = {
+        row['bot_config_id']: row
+        for row in (
+            Trade.objects.filter(status='CLOSED', bot_config__account_id__in=visible_ids)
+            .values('bot_config_id')
+            .annotate(
+                wins=Count('id', filter=Q(pnl__gt=0)),
+                losses=Count('id', filter=Q(pnl__lte=0)),
+                realized=Sum('pnl'),
+                trades=Count('id'),
+            )
+        )
+    }
+
+    open_trades = list(
+        Trade.objects.filter(status='OPEN', bot_config__account_id__in=visible_ids)
+        .select_related('bot_config')
+    )
+    open_by_bot = {tr.bot_config_id: tr for tr in open_trades}
+
+    breakdown = []
+    for acct in accounts:
+        bots = list(acct.bots.order_by('id'))
+        bot_rows = []
+        total_wins = total_losses = 0
+        total_realized = Decimal('0')
+        total_cash = Decimal('0')
+        total_open_cost = Decimal('0')
+        for bot in bots:
+            st = stats_by_bot.get(bot.id) or {}
+            wins = int(st.get('wins') or 0)
+            losses = int(st.get('losses') or 0)
+            realized = Decimal(st.get('realized') or 0)
+            total_wins += wins
+            total_losses += losses
+            total_realized += realized
+            total_cash += Decimal(bot.current_cash or 0)
+            open_trade = open_by_bot.get(bot.id)
+            if open_trade is not None:
+                total_open_cost += Decimal(open_trade.cost or 0)
+            bot_rows.append({
+                'bot': bot,
+                'wins': wins,
+                'losses': losses,
+                'realized': realized,
+                'trades': int(st.get('trades') or 0),
+                'open_trade': open_trade,
+            })
+        positions = [tr for tr in open_trades if tr.bot_config.account_id == acct.id]
+        breakdown.append({
+            'account': acct,
+            'bots': bot_rows,
+            'wins': total_wins,
+            'losses': total_losses,
+            'realized': total_realized,
+            'cash': total_cash,
+            'open_cost': total_open_cost,
+            'account_value': total_cash + total_open_cost,
+            'positions': positions,
+        })
+
     context = {
         'accounts': accounts,
         'account_rows': account_rows,
+        'breakdown': breakdown,
         'trades': list(trade_qs[:500]),
         'signals': _decorate_signals(list(signal_qs[:500])),
         'total_trades_count': trade_qs.count(),

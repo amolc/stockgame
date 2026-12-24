@@ -906,6 +906,38 @@ class AccountsPageTests(TestCase):
         self.assertContains(resp, "1 / 1 Bots Active")
         self.assertContains(resp, reverse("trading:account_detail", args=[acct.id]))
 
+    def test_accounts_page_hides_live_and_shows_bot_stats_and_positions(self):
+        acct = TradingAccount.objects.create(name="nitin", environment="DEMO", market="futures", leverage=5)
+        bot = BotConfig.objects.create(
+            account=acct, name="nitin - BTCUSDT StdDev Bot", symbol="BTCUSDT",
+            strategy_type="stddev", is_active=True, current_cash=Decimal("1000.00"),
+        )
+        for pnl, win in ((Decimal("10.00"), True), (Decimal("-5.00"), False)):
+            Trade.objects.create(
+                bot_config=bot, symbol="BTCUSDT", status="CLOSED", side="LONG",
+                entry_time=pd.Timestamp("2026-11-27 10:00:00", tz="UTC"),
+                exit_time=pd.Timestamp("2026-11-27 11:00:00", tz="UTC"),
+                entry_price=Decimal("100.00"), exit_price=Decimal("110.00"),
+                quantity=Decimal("1"), cost=Decimal("100.00"), pnl=pnl, is_win=win,
+            )
+        Trade.objects.create(
+            bot_config=bot, symbol="BTCUSDT", status="OPEN", side="SHORT",
+            entry_time=pd.Timestamp("2026-11-27 12:00:00", tz="UTC"),
+            entry_price=Decimal("105.00"), quantity=Decimal("1"), cost=Decimal("105.00"),
+        )
+        TradingAccount.objects.create(name="amol-live", environment="LIVE", market="futures", leverage=5)
+
+        User = get_user_model()
+        admin = User.objects.create_superuser("superadmin_breakdown", "breakdown@test.local", "pass1234")
+        self.client.force_login(admin)
+        resp = self.client.get(reverse("trading:accounts"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Realised P/L")
+        self.assertContains(resp, "Open Positions")
+        self.assertContains(resp, "BTCUSDT")
+        self.assertContains(resp, "StdDev Regression")
+        self.assertNotContains(resp, "amol-live")
+
     def test_account_detail_page_shows_only_that_accounts_bots(self):
         acct1 = TradingAccount.objects.create(name="nitin", environment="DEMO", market="futures", leverage=5)
         acct2 = TradingAccount.objects.create(name="amol", environment="DEMO", market="futures", leverage=5)

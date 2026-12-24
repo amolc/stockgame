@@ -121,6 +121,117 @@
         </div>
     </div>
 
+    <!-- Portfolio Breakdown: account value, per-bot W/L, open positions -->
+    <div class="mt-8 space-y-6">
+        {% for row in breakdown %}
+        <div class="glass-card p-5" id="breakdown-{{ row.account.id }}">
+            <div class="flex flex-wrap justify-between items-start gap-3 pb-3 border-b border-gray-800">
+                <div>
+                    <h2 class="text-base font-bold text-white flex items-center gap-2">
+                        {{ row.account.name }}
+                        <span class="px-2 py-0.5 text-[10px] font-mono rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                            {{ row.account.environment }} • {{ row.account.market|upper }} • {{ row.account.leverage }}x
+                        </span>
+                    </h2>
+                    <div class="text-[11px] font-mono text-gray-400 mt-1">
+                        {{ row.bots|length }} bots · <span class="text-emerald-400">{{ row.wins }}W</span> / <span class="text-rose-400">{{ row.losses }}L</span> · {{ row.positions|length }} open
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-start gap-5 text-right">
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-gray-500">Account Value</div>
+                        <div id="breakdown-value-{{ row.account.id }}" class="text-lg font-bold text-white font-mono">${{ row.account_value|floatformat:2 }}</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-gray-500">Realised P/L</div>
+                        <div class="text-lg font-bold font-mono {% if row.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ row.realized|floatformat:2 }}</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-gray-500">Cash</div>
+                        <div class="text-lg font-bold font-mono text-cyan-300">${{ row.cash|floatformat:2 }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-5 pt-4">
+                <!-- Bots -->
+                <div>
+                    <h3 class="text-[11px] font-bold text-gray-300 mb-2 uppercase tracking-wider">Bots — Wins / Losses / Realised</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left">
+                            <thead class="text-gray-400 border-b border-gray-800">
+                                <tr>
+                                    <th class="py-1.5 pr-2">Symbol</th>
+                                    <th class="py-1.5 pr-2">Strategy</th>
+                                    <th class="py-1.5 pr-2 text-center">W</th>
+                                    <th class="py-1.5 pr-2 text-center">L</th>
+                                    <th class="py-1.5 pr-2 text-right">Realised P/L</th>
+                                    <th class="py-1.5 text-center">Open</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-800/70 font-mono">
+                                {% for br in row.bots %}
+                                <tr class="hover:bg-gray-800/30">
+                                    <td class="py-1.5 pr-2 text-cyan-300 whitespace-nowrap">{{ br.bot.symbol }}</td>
+                                    <td class="py-1.5 pr-2 text-gray-400 whitespace-nowrap">{{ br.bot.get_strategy_type_display }}</td>
+                                    <td class="py-1.5 pr-2 text-center text-emerald-400">{{ br.wins }}</td>
+                                    <td class="py-1.5 pr-2 text-center text-rose-400">{{ br.losses }}</td>
+                                    <td class="py-1.5 pr-2 text-right font-bold {% if br.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ br.realized|floatformat:2 }}</td>
+                                    <td class="py-1.5 text-center">
+                                        {% if br.open_trade %}
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] {% if br.open_trade.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ br.open_trade.side }}</span>
+                                        {% else %}
+                                        <span class="text-gray-600">—</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="6" class="py-3 text-center text-gray-500">No bots configured.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Open positions -->
+                <div>
+                    <h3 class="text-[11px] font-bold text-gray-300 mb-2 uppercase tracking-wider">Open Positions</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left">
+                            <thead class="text-gray-400 border-b border-gray-800">
+                                <tr>
+                                    <th class="py-1.5 pr-2">Symbol</th>
+                                    <th class="py-1.5 pr-2">Side</th>
+                                    <th class="py-1.5 pr-2 text-right">Qty</th>
+                                    <th class="py-1.5 pr-2 text-right">Entry</th>
+                                    <th class="py-1.5 pr-2 text-right">Mark</th>
+                                    <th class="py-1.5 text-right">Unreal. P/L</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-800/70 font-mono">
+                                {% for pos in row.positions %}
+                                <tr data-trade-id="{{ pos.id }}" class="hover:bg-gray-800/30">
+                                    <td class="py-1.5 pr-2 text-cyan-300 whitespace-nowrap">{{ pos.symbol }}</td>
+                                    <td class="py-1.5 pr-2">
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] {% if pos.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ pos.side }}</span>
+                                    </td>
+                                    <td class="py-1.5 pr-2 text-right text-gray-300">{{ pos.quantity|floatformat:5 }}</td>
+                                    <td class="py-1.5 pr-2 text-right text-white">${{ pos.entry_price|floatformat:2 }}</td>
+                                    <td class="py-1.5 pr-2 text-right text-gray-300 pos-mark" data-entity="mark">--</td>
+                                    <td class="py-1.5 text-right font-bold text-gray-400 pos-pnl" data-entity="pnl">--</td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="6" class="py-3 text-center text-gray-500">No open positions.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
     <!-- All-Account Executed Trades & Signal Evaluation Stream -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8">
         <div class="glass-card p-5">
@@ -421,6 +532,38 @@
                         usdtEl.textContent = acct.usdt_balance !== null && acct.usdt_balance !== undefined
                             ? `$${acct.usdt_balance.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
                             : '--';
+                    }
+                }
+
+                // Portfolio breakdown: live account value + open-position marks/PnL.
+                const bots = data.bots || [];
+                const money = (v) => `$${Number(v).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                const botsByAcct = {};
+                for (const b of bots) {
+                    (botsByAcct[b.account_id] = botsByAcct[b.account_id] || []).push(b);
+                }
+                for (const acct of accountsCache) {
+                    const valueEl = document.getElementById(`breakdown-value-${acct.id}`);
+                    if (!valueEl) continue;
+                    let cash = 0, openVal = 0;
+                    for (const b of (botsByAcct[acct.id] || [])) {
+                        cash += Number(b.current_cash || 0);
+                        if (b.open_position) openVal += Number(b.open_position.current_value || 0);
+                    }
+                    valueEl.textContent = money(cash + openVal);
+                }
+                for (const b of bots) {
+                    const op = b.open_position;
+                    if (!op) continue;
+                    const row = document.querySelector(`tr[data-trade-id="${op.trade_id}"]`);
+                    if (!row) continue;
+                    const markEl = row.querySelector('[data-entity="mark"]');
+                    const pnlEl = row.querySelector('[data-entity="pnl"]');
+                    if (markEl) markEl.textContent = b.live_price != null ? money(b.live_price) : '--';
+                    if (pnlEl) {
+                        const pnl = Number(op.unrealized_pnl || 0);
+                        pnlEl.textContent = `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`;
+                        pnlEl.className = `py-1.5 text-right font-bold ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
                     }
                 }
                 renderTables(data);
