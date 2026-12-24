@@ -309,6 +309,13 @@ class Trade(models.Model):
     entry_price = models.DecimalField(max_digits=16, decimal_places=4)
     quantity = models.DecimalField(max_digits=16, decimal_places=8)
     cost = models.DecimalField(max_digits=16, decimal_places=4)
+    stop_price = models.DecimalField(
+        max_digits=16,
+        decimal_places=4,
+        null=True,
+        blank=True,
+        help_text="Planned volatility-based stop price for this position.",
+    )
 
     exit_time = models.DateTimeField(null=True, blank=True)
     exit_price = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)

@@ -139,6 +139,8 @@ def _run_bot_cycle_locked(
         )
     elif strat == 'stddev':
         from trading.services.std_dev_strategy_service import StdDevStrategyService
+        from trading.services import volatility
+        vol_stop = volatility.vol_stop_distance(bot.symbol, binance=binance) or 0.0
         signal_data = StdDevStrategyService.evaluate_latest_signal(
             df,
             deviation_factor=float(params.get('deviation_factor', 1.4)),
@@ -161,13 +163,18 @@ def _run_bot_cycle_locked(
             trail_sigma=float(params.get('trail_sigma', 1.0)),
             slope_decay_deg=float(params.get('slope_decay_deg', 20.0)),
             slope_exit_mid_confirm=bool(params.get('slope_exit_mid_confirm', True)),
+            vol_stop_distance=vol_stop,
             open_side=open_trade.side if open_trade else None,
             open_notes=open_trade.notes if open_trade else "",
             open_entry_time=open_trade.entry_time if open_trade else None,
             open_entry_price=float(open_trade.entry_price) if open_trade else None,
         )
+        if vol_stop:
+            signal_data["vol_stop_distance"] = vol_stop
     elif strat == 'renko':
         from trading.services.renko_strategy_service import RenkoStrategyService
+        from trading.services import volatility
+        vol_stop = volatility.vol_stop_distance(bot.symbol, binance=binance) or 0.0
         df_1m = None
         if bot.interval != '1m':
             try:
@@ -197,6 +204,7 @@ def _run_bot_cycle_locked(
             profit_arm_bricks=float(params.get('profit_arm_bricks', 2.0)),
             profit_giveback_bricks=float(params.get('profit_giveback_bricks', 1.0)),
             max_entry_dist_bricks=float(params.get('max_entry_dist_bricks', 0.0)),
+            vol_stop_distance=vol_stop,
             open_side=open_trade.side if open_trade else None,
             open_notes=open_trade.notes if open_trade else "",
             open_entry_time=open_trade.entry_time if open_trade else None,
@@ -204,6 +212,8 @@ def _run_bot_cycle_locked(
             df_1m=df_1m,
             interval=bot.interval,
         )
+        if vol_stop:
+            signal_data["vol_stop_distance"] = vol_stop
     else:
         signal_data = StrategyService.evaluate_latest_signal(
             df,

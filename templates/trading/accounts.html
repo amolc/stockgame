@@ -211,6 +211,7 @@
                                     <th class="py-1.5 pr-2 text-right">Entry</th>
                                     <th class="py-1.5 pr-2 text-right">Start (IST)</th>
                                     <th class="py-1.5 pr-2 text-right">Mark</th>
+                                    <th class="py-1.5 pr-2 text-right" title="Volatility stop (0.6 × daily ATR) and cushion to it">Vol SL</th>
                                     <th class="py-1.5 text-right">Unreal. P/L</th>
                                 </tr>
                             </thead>
@@ -230,10 +231,11 @@
                                     <td class="py-1.5 pr-2 text-right text-white">${{ pos.entry_price|floatformat:2 }}</td>
                                     <td class="py-1.5 pr-2 text-right text-gray-400 whitespace-nowrap" title="{{ pos.entry_time|date:'d M Y H:i:s' }}">{{ pos.entry_time|date:"d M H:i" }}</td>
                                     <td class="py-1.5 pr-2 text-right text-gray-300 pos-mark" data-entity="mark">--</td>
+                                    <td class="py-1.5 pr-2 text-right text-gray-400 whitespace-nowrap pos-sl" data-entity="sl" data-stop="{{ pos.stop_price|default_if_none:'' }}" data-side="{{ pos.side }}">{% if pos.stop_price %}${{ pos.stop_price|floatformat:2 }}{% else %}--{% endif %}</td>
                                     <td class="py-1.5 text-right font-bold text-gray-400 pos-pnl" data-entity="pnl">--</td>
                                 </tr>
                                 {% empty %}
-                                <tr><td colspan="7" class="py-3 text-center text-gray-500">No open positions.</td></tr>
+                                <tr><td colspan="8" class="py-3 text-center text-gray-500">No open positions.</td></tr>
                                 {% endfor %}
                             </tbody>
                         </table>
@@ -501,6 +503,18 @@
                     const markEl = row.querySelector('[data-entity="mark"]');
                     const pnlEl = row.querySelector('[data-entity="pnl"]');
                     if (markEl) markEl.textContent = b.live_price != null ? money(b.live_price) : '--';
+                    const slEl = row.querySelector('[data-entity="sl"]');
+                    if (slEl) {
+                        const stop = (op.stop_price != null) ? Number(op.stop_price) : null;
+                        const px = (b.live_price != null) ? Number(b.live_price) : null;
+                        if (stop && px) {
+                            const cushion = op.side === 'SHORT' ? (stop - px) / px * 100 : (px - stop) / px * 100;
+                            slEl.textContent = `${money(stop)} (${cushion >= 0 ? '+' : ''}${cushion.toFixed(1)}%)`;
+                            slEl.className = `py-1.5 pr-2 text-right whitespace-nowrap pos-sl ${cushion >= 4 ? 'text-emerald-400' : (cushion >= 1.5 ? 'text-amber-300' : 'text-rose-400')}`;
+                        } else {
+                            slEl.textContent = '--';
+                        }
+                    }
                     if (pnlEl) {
                         const pnl = Number(op.unrealized_pnl || 0);
                         pnlEl.textContent = `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`;

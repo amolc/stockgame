@@ -432,6 +432,7 @@ class StdDevStrategyService:
         profit_giveback_sigma: float = 0.25,
         exit_trend_gate: int = 0,
         min_degree: float = 45.0,
+        vol_stop_distance: float = 0.0,
     ) -> Tuple[Optional[str], str]:
         """Close on the separately-confirmed exit VWAP, profit guard, or hard stop.
 
@@ -500,16 +501,20 @@ class StdDevStrategyService:
             return in_loss or flipped
 
         # Catastrophe stop loss (safety net only; pivots no longer trigger exits).
+        # Widen to the volatility budget so a normal day's noise cannot stop the
+        # trade out prematurely.
+        vol_stop = float(vol_stop_distance or 0.0)
         if entry_p is not None and stop_size > 0 and entry_dev > 0:
+            stop_dist = max(stop_size * entry_dev, vol_stop)
             if side == "LONG":
-                stop = float(entry_p) - stop_size * entry_dev
+                stop = float(entry_p) - stop_dist
                 if close_p <= stop:
                     return (
                         "BUYCLOSE",
                         f"StdDev Long Catastrophe SL {stop_size:.2f}σ: {slope_txt} | Close (${close_p:,.2f}) <= Stop (${stop:,.2f})",
                     )
             else:
-                stop = float(entry_p) + stop_size * entry_dev
+                stop = float(entry_p) + stop_dist
                 if close_p >= stop:
                     return (
                         "SELLCLOSE",
@@ -621,6 +626,7 @@ class StdDevStrategyService:
         profit_arm_sigma: float = 1.2,
         profit_giveback_sigma: float = 0.25,
         exit_trend_gate: int = 1,
+        vol_stop_distance: float = 0.0,
         open_side: Optional[str] = None,
         open_notes: str = "",
         open_entry_time: Optional[Any] = None,
@@ -703,33 +709,16 @@ class StdDevStrategyService:
                     profit_giveback_sigma=profit_giveback_sigma,
                     exit_trend_gate=exit_trend_gate,
                     min_degree=min_degree,
+                    vol_stop_distance=vol_stop_distance,
                 )
                 prev_row = eval_row
                 if exit_sig is not None:
                     signal, reason = cls._flip_if_confirmed(exit_sig, exit_reason, eval_row)
                     break
-            if signal == "NONE":
-                live_row = df_calc.iloc[-1]
-                live_prev = df_calc.iloc[-2]
-                live_sig, live_reason = cls._step_reversal_exit(
-                    open_side,
-                    live_row,
-                    live_prev,
-                    trail_state,
-                    stop_loss_sigma=stop_loss_sigma,
-                    slope_decay_deg=slope_decay_deg,
-                    body_multiplier=exit_body_multiplier,
-                    profit_arm_sigma=profit_arm_sigma,
-                    profit_giveback_sigma=profit_giveback_sigma,
-                    exit_trend_gate=exit_trend_gate,
-                    min_degree=min_degree,
-                )
-                if live_sig is not None:
-                    signal, reason = cls._flip_if_confirmed(live_sig, live_reason, live_row)
-                    reason = f"[Intrabar] {reason}"
-                    eval_ts = live_row.name
-                    eval_price = float(live_row["close"])
-                    is_intrabar_exit = True
+            # Exits are evaluated only on closed candles. Evaluating the forming
+            # candle produced wick-driven "intrabar" closes that were net negative
+            # (avg -0.24/trade vs +1.14 for closed-candle exits) and diverged from
+            # the backtest. Keep buyclose/sellclose on closed bars only.
             if signal == "NONE":
                 ep = float(open_entry_price) if open_entry_price is not None else None
                 pnl_txt = ""
@@ -797,6 +786,7 @@ class StdDevStrategyService:
         profit_arm_sigma: float = 1.2,
         profit_giveback_sigma: float = 0.25,
         exit_trend_gate: int = 1,
+        vol_stop_distance: float = 0.0,
         qty: float = 1.0,
         fee_pct: float = 0.0005,
         chart_tail_n: int = 240,
@@ -927,6 +917,7 @@ class StdDevStrategyService:
                     profit_giveback_sigma=profit_giveback_sigma,
                     exit_trend_gate=exit_trend_gate,
                     min_degree=min_degree,
+                    vol_stop_distance=vol_stop_distance,
                 )
 
                 if exit_sig is not None:

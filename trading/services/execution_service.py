@@ -487,6 +487,7 @@ class ExecutionService:
         mirror: bool = False,
         reason: str = "",
         execute_live: bool = False,
+        stop_distance: Optional[float] = None,
     ) -> tuple[bool, str]:
         is_live = bot_config.mode == "LIVE"
         order_side = Client.SIDE_BUY if side == "LONG" else Client.SIDE_SELL
@@ -570,9 +571,17 @@ class ExecutionService:
         else:
             mode_tag = "Paper"
         strat_lbl = ExecutionService._strategy_label(bot_config)
+        stop_price = None
+        if stop_distance and float(stop_distance) > 0:
+            dist = Decimal(str(stop_distance))
+            candidate = (price - dist) if side == "LONG" else (price + dist)
+            if candidate > 0:
+                stop_price = candidate
         note_text = f"Auto {side} BUY ({mode_tag}) [{strat_lbl}]"
         if reason:
             note_text = f"{note_text} | {reason}"
+        if stop_price is not None:
+            note_text = f"{note_text} | Vol stop ${stop_price:,.2f}"
         with transaction.atomic():
             Trade.objects.create(
                 bot_config=bot_config,
@@ -583,6 +592,7 @@ class ExecutionService:
                 entry_price=price,
                 quantity=quantity,
                 cost=spend,
+                stop_price=stop_price,
                 notes=note_text,
             )
             bot_config.current_cash -= spend
@@ -749,6 +759,9 @@ class ExecutionService:
         fast_ema = Decimal(str(fast_ema_raw)) if fast_ema_raw is not None else None
         slow_ema = Decimal(str(slow_ema_raw)) if slow_ema_raw is not None else None
         details = signal_data.get("details") or {}
+        vol_stop_distance = signal_data.get("vol_stop_distance")
+        if vol_stop_distance is None:
+            vol_stop_distance = details.get("vol_stop_distance")
         fee_pct = bot_config.fee_pct
 
         is_live = bot_config.mode == "LIVE"
@@ -896,6 +909,7 @@ class ExecutionService:
                             opened, open_msg = cls._open_position(
                                 bot_config, binance, target_side, price, raw_qty, spend, candle_time,
                                 mirror=mirror, reason=signal_reason or "", execute_live=execute_live,
+                                stop_distance=vol_stop_distance,
                             )
                             messages.append(open_msg)
                             executed = executed or opened
@@ -921,6 +935,7 @@ class ExecutionService:
                             opened, open_msg = cls._open_position(
                                 bot_config, binance, target_side, price, raw_qty, spend, candle_time,
                                 mirror=mirror, reason=signal_reason or "", execute_live=execute_live,
+                                stop_distance=vol_stop_distance,
                             )
                             messages.append(open_msg)
                             executed = executed or opened

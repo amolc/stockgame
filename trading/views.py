@@ -1213,6 +1213,7 @@ def api_status_view(request):
                 'unrealized_pnl': round(unrealized_pnl, 2),
                 'unrealized_pnl_pct': round(unrealized_pnl_pct, 2),
                 'entry_time': open_trade.entry_time.isoformat(),
+                'stop_price': float(open_trade.stop_price) if open_trade.stop_price is not None else None,
             }
 
         session_open = _session_open_price(binance, env_key, sym) if live_price is not None else None

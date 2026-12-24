@@ -305,6 +305,7 @@ class RenkoStrategyService:
         sl_atr_mult: float = 0.0,
         profit_arm_bricks: float = 0.0,
         profit_giveback_bricks: float = 0.0,
+        vol_stop_distance: float = 0.0,
     ) -> Tuple[Optional[str], str]:
         close_p = float(row["close"])
         rd = int(row.get("renko_dir", 1))
@@ -314,11 +315,15 @@ class RenkoStrategyService:
         entry_atr = float(state.get("entry_atr") or row.get("atr") or 0.0)
         cur_ts = row.name
 
+        vol_stop = float(vol_stop_distance or 0.0)
         if entry_p is not None:
             ep = float(entry_p)
             if entry_atr > 0:
                 if float(sl_atr_mult or 0.0) > 0:
-                    sl_px = ep - float(sl_atr_mult) * entry_atr if side == "LONG" else ep + float(sl_atr_mult) * entry_atr
+                    # Widen the stop to the volatility budget so normal daily
+                    # noise cannot stop the trade out prematurely.
+                    sl_dist = max(float(sl_atr_mult) * entry_atr, vol_stop)
+                    sl_px = ep - sl_dist if side == "LONG" else ep + sl_dist
                     if (side == "LONG" and close_p <= sl_px) or (side == "SHORT" and close_p >= sl_px):
                         sig = "BUYCLOSE" if side == "LONG" else "SELLCLOSE"
                         return (sig, f"Renko ATR SL ({sl_atr_mult:.1f}×ATR) at ${close_p:,.2f}")
@@ -331,7 +336,7 @@ class RenkoStrategyService:
         if entry_p is not None and brick_size > 0:
             ep = float(entry_p)
             if float(stop_loss_bricks or 0.0) > 0:
-                sl_dist = float(stop_loss_bricks) * brick_size
+                sl_dist = max(float(stop_loss_bricks) * brick_size, vol_stop)
                 if side == "LONG" and close_p <= ep - sl_dist:
                     return ("BUYCLOSE", f"Renko Hard SL ({stop_loss_bricks:.1f}b) at ${close_p:,.2f}")
                 if side == "SHORT" and close_p >= ep + sl_dist:
@@ -417,6 +422,7 @@ class RenkoStrategyService:
         sl_atr_mult: float = 0.0,
         profit_arm_bricks: float = 0.0,
         profit_giveback_bricks: float = 0.0,
+        vol_stop_distance: float = 0.0,
         open_side: Optional[str] = None,
         open_notes: str = "",
         open_entry_time: Optional[Any] = None,
@@ -508,6 +514,7 @@ class RenkoStrategyService:
                             sl_atr_mult=sl_atr_mult,
                             profit_arm_bricks=profit_arm_bricks,
                             profit_giveback_bricks=profit_giveback_bricks,
+                            vol_stop_distance=vol_stop_distance,
                         )
                         if m_sig and missed_sig is None:
                             missed_sig = m_sig
@@ -524,6 +531,7 @@ class RenkoStrategyService:
                 sl_atr_mult=sl_atr_mult,
                 profit_arm_bricks=profit_arm_bricks,
                 profit_giveback_bricks=profit_giveback_bricks,
+                vol_stop_distance=vol_stop_distance,
             )
             if exit_sig:
                 signal = exit_sig
@@ -556,6 +564,7 @@ class RenkoStrategyService:
                 "entry_bricks": int(entry_bricks),
                 "exit_bricks": int(exit_bricks),
                 "max_entry_dist_bricks": float(max_entry_dist_bricks or 0.0),
+                "vol_stop_distance": float(vol_stop_distance or 0.0),
                 "is_intrabar_exit": signal in ("BUYCLOSE", "SELLCLOSE"),
             },
             "active_price": raw_close,
@@ -592,6 +601,7 @@ class RenkoStrategyService:
         chart_tail_n: int = 10000,
         df_1m: Optional[pd.DataFrame] = None,
         max_entry_dist_bricks: float = 0.0,
+        vol_stop_distance: float = 0.0,
     ) -> Dict[str, Any]:
         """Run a backtest of the Renko + HTF VWAP strategy."""
         if len(df) < 20:
@@ -638,6 +648,7 @@ class RenkoStrategyService:
                     sl_atr_mult=sl_atr_mult,
                     profit_arm_bricks=profit_arm_bricks,
                     profit_giveback_bricks=profit_giveback_bricks,
+                    vol_stop_distance=vol_stop_distance,
                 )
                 if exit_sig:
                     ep = float(open_pos["entry_price"])
