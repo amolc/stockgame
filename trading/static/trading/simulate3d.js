@@ -998,7 +998,7 @@ function buildScene(data) {
   const givebackSigma = Number(simConfig?.params?.profit_giveback_sigma ?? 0.25);
   const renkoBrick = Number(state.renkoBrickSize) || 0;
   const renkoStopBricks = Number(simConfig?.params?.stop_loss_bricks ?? 2);
-  const renkoArmBricks = Number(simConfig?.params?.profit_arm_bricks ?? 1.5);
+  const renkoArmBricks = Number(simConfig?.params?.profit_arm_bricks ?? 2.0);
   const renkoGivebackBricks = Number(simConfig?.params?.profit_giveback_bricks ?? 1.0);
   try {
   for (const marker of (chart.trade_markers || [])) {

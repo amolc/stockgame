@@ -495,7 +495,7 @@ def _bot_strategy_payload(bot):
             'breakeven_wait_min': int(params.get('breakeven_wait_min', 0)),
             'breakeven_min_bricks': float(params.get('breakeven_min_bricks', 0.25)),
             'stop_loss_bricks': float(params.get('stop_loss_bricks', 2.0)),
-            'profit_arm_bricks': float(params.get('profit_arm_bricks', 1.5)),
+            'profit_arm_bricks': float(params.get('profit_arm_bricks', 2.0)),
             'profit_giveback_bricks': float(params.get('profit_giveback_bricks', 1.0)),
         }
         param_rows = [
@@ -1607,7 +1607,7 @@ def api_backtest_view(request):
                 breakeven_wait_min=max(0, int(payload.get('breakeven_wait_min', 0))),
                 breakeven_min_bricks=max(0.0, float(payload.get('breakeven_min_bricks', 0.25))),
                 stop_loss_bricks=max(0.0, float(payload.get('stop_loss_bricks', 2.0))),
-                profit_arm_bricks=max(0.0, float(payload.get('profit_arm_bricks', 1.5))),
+                profit_arm_bricks=max(0.0, float(payload.get('profit_arm_bricks', 2.0))),
                 profit_giveback_bricks=max(0.0, float(payload.get('profit_giveback_bricks', 1.0))),
                 qty=qty,
                 fee_pct=max(0.0, fee_pct),
@@ -1794,7 +1794,7 @@ def api_bot_simulate_view(request, bot_id: int):
                 breakeven_wait_min=max(0, pick_int('breakeven_wait_min', int(params.get('breakeven_wait_min', 0)))),
                 breakeven_min_bricks=max(0.0, pick_float('breakeven_min_bricks', float(params.get('breakeven_min_bricks', 0.25)))),
                 stop_loss_bricks=max(0.0, pick_float('stop_loss_bricks', float(params.get('stop_loss_bricks', 2.0)))),
-                profit_arm_bricks=max(0.0, pick_float('profit_arm_bricks', float(params.get('profit_arm_bricks', 1.5)))),
+                profit_arm_bricks=max(0.0, pick_float('profit_arm_bricks', float(params.get('profit_arm_bricks', 2.0)))),
                 profit_giveback_bricks=max(0.0, pick_float('profit_giveback_bricks', float(params.get('profit_giveback_bricks', 1.0)))),
                 qty=qty,
                 fee_pct=fee_pct,

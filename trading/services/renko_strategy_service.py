@@ -24,7 +24,7 @@ class RenkoStrategyService:
         "breakeven_wait_min": 0,
         "breakeven_min_bricks": 0.25,
         "stop_loss_bricks": 2.0,
-        "profit_arm_bricks": 1.5,
+        "profit_arm_bricks": 2.0,
         "profit_giveback_bricks": 1.0,
     }
 

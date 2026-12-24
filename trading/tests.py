@@ -1901,6 +1901,42 @@ class OptimizedArchitectureTests(TestCase):
             "SELLCLOSE",
         )
 
+    def test_stddev_profit_guard_never_arms_below_entry(self):
+        from trading.services.std_dev_strategy_service import StdDevStrategyService as S
+
+        def row(close_p, open_p, high_p=None, low_p=None, vwap=100.0, slope="positive", degree=40.0, dev=1.0):
+            return pd.Series({
+                "close": close_p, "open": open_p,
+                "high": close_p if high_p is None else high_p,
+                "low": close_p if low_p is None else low_p,
+                "vwap": vwap, "middle": vwap, "exit_vwap": vwap,
+                "deviation": dev, "slope": slope, "degree": degree, "body_avg": 1.0,
+                "exit_long_signal": False, "exit_short_signal": False,
+            })
+
+        state = {"entry_price": 102.0, "entry_dev": 1.0, "entry_degree": 40.0}
+        prev = row(101.5, 101.0)
+        # Price is below entry but above vwap+arm*σ: must NOT arm a "profit" guard.
+        sig, _ = S._step_reversal_exit(
+            "LONG", row(101.0, 101.5, high_p=101.6), prev, state,
+            stop_loss_sigma=0.0, profit_arm_sigma=1.2, profit_giveback_sigma=0.25, exit_trend_gate=0,
+        )
+        self.assertIsNone(sig)
+
+        # Real profit arms the guard; a huge giveback is floored at entry (breakeven).
+        prev2 = row(103.0, 102.5, high_p=103.2)
+        sig2, _ = S._step_reversal_exit(
+            "LONG", row(103.0, 102.5, high_p=103.2), prev2, state,
+            stop_loss_sigma=0.0, profit_arm_sigma=1.2, profit_giveback_sigma=2.0, exit_trend_gate=0,
+        )
+        self.assertIsNone(sig2)
+        sig3, reason3 = S._step_reversal_exit(
+            "LONG", row(101.5, 102.0, high_p=102.0), prev2, state,
+            stop_loss_sigma=0.0, profit_arm_sigma=1.2, profit_giveback_sigma=2.0, exit_trend_gate=0,
+        )
+        self.assertEqual(sig3, "BUYCLOSE")
+        self.assertIn("$102.00", reason3)
+
     def test_stddev_exit_trend_gate_protects_valid_trend(self):
         from trading.services.std_dev_strategy_service import StdDevStrategyService as S
 

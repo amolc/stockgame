@@ -615,7 +615,7 @@ def _run_renko(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: flo
         breakeven_wait_min=int(params.get("breakeven_wait_min", 0)),
         breakeven_min_bricks=float(params.get("breakeven_min_bricks", 0.25)),
         stop_loss_bricks=float(params.get("stop_loss_bricks", 2.0)),
-        profit_arm_bricks=float(params.get("profit_arm_bricks", 1.5)),
+        profit_arm_bricks=float(params.get("profit_arm_bricks", 2.0)),
         profit_giveback_bricks=float(params.get("profit_giveback_bricks", 1.0)),
         qty=qty,
         fee_pct=fee_pct,

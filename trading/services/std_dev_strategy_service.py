@@ -522,10 +522,14 @@ class StdDevStrategyService:
                 state["peak_close"] = peak
                 gain_sigma = (peak - float(entry_p)) / entry_dev if entry_dev > 0 else 0.0
                 arm_level = vwap + arm * dev
-                if high_p >= arm_level or close_p >= arm_level:
+                # Only arm once the trade is actually in profit; otherwise a LONG
+                # entered above vwap+arm*σ would arm immediately and trail a loss.
+                if (high_p >= arm_level or close_p >= arm_level) and peak > float(entry_p):
                     state["guard_armed"] = True
                 if state.get("guard_armed"):
                     guard = peak - giveback * dev
+                    # A profit guard must never lock in a loss: floor it at entry.
+                    guard = max(guard, float(entry_p))
                     state["guard_stop"] = max(float(state.get("guard_stop", guard)), guard)
                 guard = state.get("guard_stop")
                 if guard is not None and close_p <= guard:
@@ -538,10 +542,12 @@ class StdDevStrategyService:
                 state["peak_close"] = trough
                 gain_sigma = (float(entry_p) - trough) / entry_dev if entry_dev > 0 else 0.0
                 arm_level = vwap - arm * dev
-                if low_p <= arm_level or close_p <= arm_level:
+                if (low_p <= arm_level or close_p <= arm_level) and trough < float(entry_p):
                     state["guard_armed"] = True
                 if state.get("guard_armed"):
                     guard = trough + giveback * dev
+                    # A profit guard must never lock in a loss: cap it at entry.
+                    guard = min(guard, float(entry_p))
                     state["guard_stop"] = min(float(state.get("guard_stop", guard)), guard)
                 guard = state.get("guard_stop")
                 if guard is not None and close_p >= guard:

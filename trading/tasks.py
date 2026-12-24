@@ -128,7 +128,7 @@ def run_trading_cycle_for_bot(
             breakeven_wait_min=int(params.get('breakeven_wait_min', 0)),
             breakeven_min_bricks=float(params.get('breakeven_min_bricks', 0.25)),
             stop_loss_bricks=float(params.get('stop_loss_bricks', 2.0)),
-            profit_arm_bricks=float(params.get('profit_arm_bricks', 1.5)),
+            profit_arm_bricks=float(params.get('profit_arm_bricks', 2.0)),
             profit_giveback_bricks=float(params.get('profit_giveback_bricks', 1.0)),
             open_side=open_trade.side if open_trade else None,
             open_notes=open_trade.notes if open_trade else "",
