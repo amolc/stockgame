@@ -172,7 +172,12 @@
                             <tbody class="divide-y divide-gray-800/70 font-mono">
                                 {% for br in row.bots %}
                                 <tr class="hover:bg-gray-800/30">
-                                    <td class="py-1.5 pr-2 text-cyan-300 whitespace-nowrap">{{ br.bot.symbol }}</td>
+                                    <td class="py-1.5 pr-2 text-cyan-300 whitespace-nowrap">
+                                        <span class="inline-flex items-center gap-1.5">
+                                            {{ br.bot.symbol }}
+                                            <button type="button" onclick="openTradeChart({{ br.bot.id }}, '{{ row.account.market|default:'futures' }}')" class="text-gray-400 hover:text-cyan-300" title="Show trade chart"><i class="fa-solid fa-chart-line"></i></button>
+                                        </span>
+                                    </td>
                                     <td class="py-1.5 pr-2 text-gray-400 whitespace-nowrap">{{ br.bot.get_strategy_type_display }}</td>
                                     <td class="py-1.5 pr-2 text-center text-emerald-400">{{ br.wins }}</td>
                                     <td class="py-1.5 pr-2 text-center text-rose-400">{{ br.losses }}</td>
@@ -212,7 +217,12 @@
                             <tbody class="divide-y divide-gray-800/70 font-mono">
                                 {% for pos in row.positions %}
                                 <tr data-trade-id="{{ pos.id }}" class="hover:bg-gray-800/30">
-                                    <td class="py-1.5 pr-2 text-cyan-300 whitespace-nowrap">{{ pos.symbol }}</td>
+                                    <td class="py-1.5 pr-2 text-cyan-300 whitespace-nowrap">
+                                        <span class="inline-flex items-center gap-1.5">
+                                            {{ pos.symbol }}
+                                            <button type="button" onclick="openTradeChart({{ pos.bot_config_id }}, '{{ row.account.market|default:'futures' }}')" class="text-gray-400 hover:text-cyan-300" title="Show trade chart"><i class="fa-solid fa-chart-line"></i></button>
+                                        </span>
+                                    </td>
                                     <td class="py-1.5 pr-2">
                                         <span class="px-1.5 py-0.5 rounded text-[10px] {% if pos.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ pos.side }}</span>
                                     </td>
@@ -232,6 +242,88 @@
             </div>
         </div>
         {% endfor %}
+    </div>
+
+    <!-- Trade Log: recent trades for each account -->
+    <div class="mt-8">
+        <h2 class="text-lg font-bold text-white flex items-center gap-2 mb-3">
+            <i class="fa-solid fa-scroll text-emerald-400"></i> Trade Log
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+            {% for row in breakdown %}
+            <div class="glass-card p-5" id="tradelog-{{ row.account.id }}">
+                <div class="flex flex-wrap justify-between items-start gap-3 pb-3 border-b border-gray-800">
+                    <div>
+                        <h3 class="text-base font-bold text-white flex items-center gap-2">
+                            {{ row.account.name }}
+                            <span class="px-2 py-0.5 text-[10px] font-mono rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                                {{ row.account.environment }} • {{ row.account.market|upper }}
+                            </span>
+                        </h3>
+                        <div class="text-[11px] font-mono text-gray-400 mt-1">
+                            Showing {{ row.trades|length }} of {{ row.trade_count }} trades
+                        </div>
+                    </div>
+                </div>
+                <div class="overflow-x-auto pt-3">
+                    <table class="w-full text-xs text-left">
+                        <thead class="text-gray-400 border-b border-gray-800">
+                            <tr>
+                                <th class="py-1.5 pr-2">Time (IST)</th>
+                                <th class="py-1.5 pr-2">Symbol</th>
+                                <th class="py-1.5 pr-2">Side</th>
+                                <th class="py-1.5 pr-2">Status</th>
+                                <th class="py-1.5 pr-2 text-right">Entry</th>
+                                <th class="py-1.5 pr-2 text-right">Exit</th>
+                                <th class="py-1.5 pr-2 text-right">Qty</th>
+                                <th class="py-1.5 text-right">PnL</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-800/70 font-mono">
+                            {% for tr in row.trades %}
+                            <tr class="hover:bg-gray-800/30">
+                                <td class="py-1.5 pr-2 text-gray-400 whitespace-nowrap" title="{{ tr.entry_time|date:'d M Y H:i:s' }}">{{ tr.entry_time|date:"d M H:i" }}</td>
+                                <td class="py-1.5 pr-2 text-cyan-300 whitespace-nowrap">
+                                    <span class="inline-flex items-center gap-1.5">
+                                        {{ tr.symbol }}
+                                        <button type="button" onclick="openTradeChart({{ tr.bot_config_id }}, '{{ row.account.market|default:'futures' }}')" class="text-gray-400 hover:text-cyan-300" title="Show trade chart"><i class="fa-solid fa-chart-line"></i></button>
+                                    </span>
+                                </td>
+                                <td class="py-1.5 pr-2">
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] {% if tr.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ tr.side }}</span>
+                                </td>
+                                <td class="py-1.5 pr-2">
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] {% if tr.status == 'OPEN' %}bg-cyan-500/20 text-cyan-300{% else %}bg-gray-500/20 text-gray-300{% endif %}">{{ tr.status }}</span>
+                                </td>
+                                <td class="py-1.5 pr-2 text-right text-white">${{ tr.entry_price|floatformat:2 }}</td>
+                                <td class="py-1.5 pr-2 text-right text-gray-300">{% if tr.exit_price %}${{ tr.exit_price|floatformat:2 }}{% else %}—{% endif %}</td>
+                                <td class="py-1.5 pr-2 text-right text-gray-300">{{ tr.quantity|floatformat:5 }}</td>
+                                <td class="py-1.5 text-right font-bold {% if tr.pnl is None %}text-gray-500{% elif tr.pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">
+                                    {% if tr.pnl is None %}—{% else %}${{ tr.pnl|floatformat:2 }}{% endif %}
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="8" class="py-3 text-center text-gray-500">No trades yet.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Trade Chart Modal -->
+    <div id="trade-chart-modal" class="fixed inset-0 z-[95] bg-black/70 backdrop-blur-sm items-center justify-center p-4" style="display:none" onclick="if (event.target === this) closeTradeChart()">
+        <div class="glass-card w-full max-w-6xl h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="flex justify-between items-center px-4 py-2.5 border-b border-gray-800">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-chart-line text-cyan-400"></i> <span id="trade-chart-title">Trade Chart</span>
+                </h3>
+                <button type="button" onclick="closeTradeChart()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <iframe id="trade-chart-iframe" title="Trade Chart" class="w-full flex-1 border-0 bg-[#05080c]" src="about:blank"></iframe>
+        </div>
     </div>
 
     <!-- Add/Edit Account Modal -->
@@ -554,6 +646,28 @@
                 window.location.reload();
             }
         }
+
+        function openTradeChart(botId, market) {
+            if (!botId) return;
+            const modal = document.getElementById('trade-chart-modal');
+            const iframe = document.getElementById('trade-chart-iframe');
+            const title = document.getElementById('trade-chart-title');
+            const mkt = market || 'futures';
+            iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market=${encodeURIComponent(mkt)}`;
+            if (title) title.textContent = `Trade Chart — Bot #${botId}`;
+            modal.style.display = 'flex';
+        }
+
+        function closeTradeChart() {
+            const modal = document.getElementById('trade-chart-modal');
+            const iframe = document.getElementById('trade-chart-iframe');
+            if (iframe) iframe.src = 'about:blank';
+            if (modal) modal.style.display = 'none';
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeTradeChart();
+        });
 
         refreshBalances();
         setInterval(refreshBalances, 5000);

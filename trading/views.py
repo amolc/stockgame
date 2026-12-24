@@ -383,6 +383,16 @@ def accounts_view(request):
     )
     open_by_bot = {tr.bot_config_id: tr for tr in open_trades}
 
+    # Recent trade log per account (newest first) for the overview.
+    recent_trades = list(
+        Trade.objects.filter(bot_config__account_id__in=visible_ids)
+        .select_related('bot_config')
+        .order_by('-entry_time', '-id')
+    )
+    trades_by_account = {}
+    for tr in recent_trades:
+        trades_by_account.setdefault(tr.bot_config.account_id, []).append(tr)
+
     breakdown = []
     for acct in accounts:
         bots = list(acct.bots.order_by('id'))
@@ -422,6 +432,8 @@ def accounts_view(request):
             'open_cost': total_open_cost,
             'account_value': total_cash + total_open_cost,
             'positions': positions,
+            'trades': trades_by_account.get(acct.id, [])[:30],
+            'trade_count': len(trades_by_account.get(acct.id, [])),
         })
 
     context = {

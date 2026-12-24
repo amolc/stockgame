@@ -119,6 +119,10 @@ let lwcVwap5mSeries = null;
 let lwcVwap1hSeries = null;
 let lwcMarkers = [];
 let lwcBrickTimes = [];
+let lwcProjTargetSeries = null;
+let lwcProjStopLine = null;
+let lwcProjGuardLine = null;
+let lwcProjTargetLine = null;
 let raycaster = null;
 let pointer = null;
 let tradeMeshes = [];
@@ -236,6 +240,10 @@ function disposeScene() {
     lwcVwap1hSeries = null;
     lwcMarkers = [];
     lwcBrickTimes = [];
+    lwcProjTargetSeries = null;
+    lwcProjStopLine = null;
+    lwcProjGuardLine = null;
+    lwcProjTargetLine = null;
   }
   if (renderer) {
     renderer.dispose();
@@ -2045,11 +2053,79 @@ function addProjectionLine(points, color, opacity, dashed) {
   projectionGroup.add(line);
 }
 
+function clearLwcProjection() {
+  if (lwcProjTargetSeries && lwcChart) {
+    try { lwcProjTargetSeries.setData([]); } catch (_) {}
+  }
+  if (lwcCandleSeries) {
+    if (lwcProjStopLine) { try { lwcCandleSeries.removePriceLine(lwcProjStopLine); } catch (_) {} }
+    if (lwcProjGuardLine) { try { lwcCandleSeries.removePriceLine(lwcProjGuardLine); } catch (_) {} }
+    if (lwcProjTargetLine) { try { lwcCandleSeries.removePriceLine(lwcProjTargetLine); } catch (_) {} }
+  }
+  lwcProjStopLine = null;
+  lwcProjGuardLine = null;
+  lwcProjTargetLine = null;
+}
+
+function updateLwcProjection(proj) {
+  clearLwcProjection();
+  if (!proj || !lwcChart || !lwcCandleSeries) return;
+  const LWC = window.LightweightCharts || {};
+  const dashed = LWC.LineStyle ? LWC.LineStyle.Dashed : 2;
+  if (proj.stop != null && Number.isFinite(Number(proj.stop))) {
+    lwcProjStopLine = lwcCandleSeries.createPriceLine({
+      price: Number(proj.stop), color: '#f87171', lineWidth: 1, lineStyle: dashed,
+      axisLabelVisible: true, title: 'SL',
+    });
+  }
+  if (proj.guard != null && Number.isFinite(Number(proj.guard))) {
+    lwcProjGuardLine = lwcCandleSeries.createPriceLine({
+      price: Number(proj.guard), color: '#fbbf24', lineWidth: 1, lineStyle: dashed,
+      axisLabelVisible: true, title: 'Trail',
+    });
+  }
+  if (proj.target == null || !Number.isFinite(Number(proj.target))) return;
+  const targetArr = proj.ot.isShort ? state.targetLower : state.targetUpper;
+  const lastData = Math.max(0, dataLen - 1);
+  const lastSec = lwcBrickTimes[lastData];
+  let stepSec = 60;
+  if (lwcBrickTimes.length >= 2) {
+    const a = lwcBrickTimes[lwcBrickTimes.length - 1];
+    const b = lwcBrickTimes[lwcBrickTimes.length - 2];
+    if (a > b) stepSec = a - b;
+  }
+  if (targetArr && Number(state.renkoBrickSize) <= 0 && Number.isFinite(lastSec)) {
+    const data = [];
+    for (let k = proj.idx; k <= proj.horizonIdx; k++) {
+      const clamped = Math.min(lastData, k);
+      const val = Number(targetArr[clamped]);
+      const sec = k <= lastData ? lwcBrickTimes[k] : lastSec + (k - lastData) * stepSec;
+      if (!Number.isFinite(val) || !Number.isFinite(sec)) continue;
+      data.push({ time: sec, value: val });
+    }
+    if (data.length >= 1) {
+      if (data.length === 1) data.push({ time: data[0].time + stepSec, value: data[0].value });
+      if (!lwcProjTargetSeries) {
+        lwcProjTargetSeries = lwcChart.addLineSeries({
+          color: '#34d399', lineWidth: 1, lineStyle: dashed,
+          priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        });
+      }
+      lwcProjTargetSeries.setData(data);
+    }
+  } else {
+    lwcProjTargetLine = lwcCandleSeries.createPriceLine({
+      price: Number(proj.target), color: '#34d399', lineWidth: 1, lineStyle: dashed,
+      axisLabelVisible: true, title: 'TP',
+    });
+  }
+}
+
 function updateProjection(index) {
   if (!projectionGroup) return;
   clearProjection();
   const proj = projectionFor(index);
-  if (!proj) { scheduleAxes(); return; }
+  if (!proj) { clearLwcProjection(); scheduleAxes(); return; }
   const x0 = state.xAt(proj.idx);
   const x1 = state.xAt(proj.horizonIdx);
   const z = 4.2;
@@ -2089,6 +2165,7 @@ function updateProjection(index) {
     new THREE.Vector3(x1, state.yMax, 3.5),
   ], 0x64748b, 0.4, true);
   state.projLevels = { stop: proj.stop, bandStop: proj.bandStop, target: proj.target, guard: proj.guard };
+  updateLwcProjection(proj);
   scheduleAxes();
 }
 
