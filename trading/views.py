@@ -396,6 +396,66 @@ def accounts_view(request):
     ):
         day_trades_by_account.setdefault(tr.bot_config.account_id, []).append(tr)
 
+    # GitHub-style trade calendar (last 26 weeks, IST day) per account.
+    from django.db.models.functions import TruncDate
+    today_local = timezone.localtime().date()
+    cal_end = today_local
+    cal_start = today_local - timedelta(days=(26 * 7) - 1)
+    cal_start -= timedelta(days=(cal_start.weekday() + 1) % 7)  # align to Sunday
+    cal_stats: dict = {}
+    for r in (
+        Trade.objects.filter(
+            bot_config__account_id__in=visible_ids,
+            entry_time__date__gte=cal_start,
+            entry_time__date__lte=cal_end,
+        )
+        .annotate(day=TruncDate('entry_time', tzinfo=timezone.get_current_timezone()))
+        .values('bot_config__account_id', 'day')
+        .annotate(
+            cnt=Count('id'),
+            wins=Count('id', filter=Q(status='CLOSED', pnl__gt=0)),
+            losses=Count('id', filter=Q(status='CLOSED', pnl__lte=0)),
+            net=Sum('pnl'),
+        )
+    ):
+        cal_stats[(r['bot_config__account_id'], r['day'])] = r
+
+    def _cal_cell_color(cnt: int, net: Decimal) -> str:
+        if not cnt:
+            return '#161c26'
+        base = (244, 63, 94) if (net is not None and net < 0) else (16, 185, 129)
+        if cnt <= 1:
+            alpha = 0.35
+        elif cnt <= 3:
+            alpha = 0.55
+        elif cnt <= 6:
+            alpha = 0.78
+        else:
+            alpha = 1.0
+        return f'rgba({base[0]},{base[1]},{base[2]},{alpha})'
+
+    cal_by_account: dict = {}
+    for acct in accounts:
+        weeks, week = [], []
+        day = cal_start
+        while day <= cal_end:
+            st = cal_stats.get((acct.id, day))
+            cnt = int(st['cnt']) if st else 0
+            wins = int(st['wins'] or 0) if st else 0
+            losses = int(st['losses'] or 0) if st else 0
+            net = (st['net'] or Decimal('0')) if st else Decimal('0')
+            title = f"{day.strftime('%a %d %b %Y')} · {cnt} trade{'s' if cnt != 1 else ''}"
+            if cnt:
+                title += f" · {wins}W/{losses}L · PnL {net:+.2f}"
+            week.append({'date': day, 'count': cnt, 'color': _cal_cell_color(cnt, net), 'title': title})
+            if len(week) == 7:
+                weeks.append(week)
+                week = []
+            day += timedelta(days=1)
+        if week:
+            weeks.append(week)
+        cal_by_account[acct.id] = weeks
+
     breakdown = []
     for acct in accounts:
         bots = list(acct.bots.order_by('id'))
@@ -447,6 +507,7 @@ def accounts_view(request):
             'day_losses': day_losses,
             'day_pnl': day_pnl,
             'day_open': day_open,
+            'calendar_weeks': cal_by_account.get(acct.id, []),
         })
 
     context = {

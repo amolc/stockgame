@@ -318,6 +318,33 @@
                         </tbody>
                     </table>
                 </div>
+                <div class="mt-4 pt-3 border-t border-gray-800">
+                    <div class="text-[11px] font-semibold text-gray-300 mb-2 flex items-center gap-2">
+                        <i class="fa-regular fa-calendar text-emerald-400"></i> Trade calendar <span class="text-gray-500 font-normal">· last 6 months (IST)</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <div class="inline-flex gap-[3px]">
+                            {% for week in row.calendar_weeks %}
+                            <div class="flex flex-col gap-[3px]">
+                                {% for d in week %}
+                                <div class="h-3 w-3 rounded-[2px]" style="background:{{ d.color }}" title="{{ d.title }}"></div>
+                                {% endfor %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
+                        <span>Less</span>
+                        <span class="h-3 w-3 rounded-[2px]" style="background:#161c26"></span>
+                        <span class="h-3 w-3 rounded-[2px]" style="background:rgba(16,185,129,0.35)"></span>
+                        <span class="h-3 w-3 rounded-[2px]" style="background:rgba(16,185,129,0.55)"></span>
+                        <span class="h-3 w-3 rounded-[2px]" style="background:rgba(16,185,129,0.78)"></span>
+                        <span class="h-3 w-3 rounded-[2px]" style="background:rgba(16,185,129,1)"></span>
+                        <span>More</span>
+                        <span class="ml-3 flex items-center gap-1"><span class="h-3 w-3 rounded-[2px]" style="background:rgba(16,185,129,0.78)"></span> winning day</span>
+                        <span class="flex items-center gap-1"><span class="h-3 w-3 rounded-[2px]" style="background:rgba(244,63,94,0.78)"></span> losing day</span>
+                    </div>
+                </div>
             </div>
             {% endfor %}
         </div>
