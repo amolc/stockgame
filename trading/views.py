@@ -361,16 +361,6 @@ def accounts_view(request):
         }
         for acct in accounts
     ]
-    trade_qs = (
-        Trade.objects.select_related('bot_config', 'bot_config__account')
-        .filter(bot_config__account_id__in=visible_ids)
-        .order_by('-entry_time')
-    )
-    signal_qs = (
-        SignalLog.objects.select_related('bot_config', 'bot_config__account')
-        .filter(bot_config__account_id__in=visible_ids)
-        .order_by('-timestamp')
-    )
 
     # Closed-trade stats per bot (wins, losses, realized PnL).
     stats_by_bot = {
@@ -438,10 +428,6 @@ def accounts_view(request):
         'accounts': accounts,
         'account_rows': account_rows,
         'breakdown': breakdown,
-        'trades': list(trade_qs[:500]),
-        'signals': _decorate_signals(list(signal_qs[:500])),
-        'total_trades_count': trade_qs.count(),
-        'total_signals_count': signal_qs.count(),
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
         'market_choices': TradingAccount.MARKET_CHOICES,
         'default_symbols': DEFAULT_BOT_SYMBOLS,
