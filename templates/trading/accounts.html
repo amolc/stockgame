@@ -122,7 +122,7 @@
     </div>
 
     <!-- Portfolio Breakdown: account value, per-bot W/L, open positions -->
-    <div class="mt-8 space-y-6">
+    <div class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
         {% for row in breakdown %}
         <div class="glass-card p-5" id="breakdown-{{ row.account.id }}">
             <div class="flex flex-wrap justify-between items-start gap-3 pb-3 border-b border-gray-800">
@@ -153,7 +153,7 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-6 pt-4">
+            <div class="space-y-5 pt-4">
                 <!-- Bots -->
                 <div class="min-w-0">
                     <h3 class="text-[11px] font-bold text-gray-300 mb-2 uppercase tracking-wider">Bots — Wins / Losses / Realised</h3>
