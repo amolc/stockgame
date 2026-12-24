@@ -81,6 +81,7 @@ def _simulate(bot, df, interval: str) -> Dict[str, Any]:
             stop_loss_bricks=max(0.0, float(params.get("stop_loss_bricks", 2.0))),
             profit_arm_bricks=max(0.0, float(params.get("profit_arm_bricks", 2.0))),
             profit_giveback_bricks=max(0.0, float(params.get("profit_giveback_bricks", 1.0))),
+            max_entry_dist_bricks=max(0.0, float(params.get("max_entry_dist_bricks", 0.0))),
             qty=qty,
             fee_pct=fee_pct,
             chart_tail_n=300,

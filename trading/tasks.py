@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 from typing import Optional
 from celery import shared_task
@@ -10,8 +11,73 @@ from trading.services.execution_service import ExecutionService
 
 logger = logging.getLogger(__name__)
 
+BOT_CYCLE_LOCK_PREFIX = "stockgame:bot-cycle"
+BOT_CYCLE_LOCK_TTL = 600
+
+
+def _acquire_cycle_lock(bot_id: int) -> bool:
+    """Best-effort per-bot lock so the same bot cannot run two cycles at once.
+
+    Celery Beat is the single trigger source, but a slow cycle can still overlap
+    the next beat tick or a retry. Without this guard both runs read the same
+    candle and both open a trade (duplicate position). Falls back to allowing the
+    run when Redis is unavailable.
+    """
+    try:
+        import redis
+
+        client = redis.Redis.from_url(
+            os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"),
+            socket_connect_timeout=1.5,
+            socket_timeout=1.5,
+        )
+        return bool(
+            client.set(
+                f"{BOT_CYCLE_LOCK_PREFIX}:{bot_id}",
+                str(time.time()),
+                nx=True,
+                ex=BOT_CYCLE_LOCK_TTL,
+            )
+        )
+    except Exception as exc:
+        logger.debug("Bot-cycle lock unavailable (%s); continuing unlocked.", exc)
+        return True
+
+
+def _release_cycle_lock(bot_id: int) -> None:
+    try:
+        import redis
+
+        client = redis.Redis.from_url(
+            os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"),
+            socket_connect_timeout=1.5,
+            socket_timeout=1.5,
+        )
+        client.delete(f"{BOT_CYCLE_LOCK_PREFIX}:{bot_id}")
+    except Exception:
+        pass
+
 
 def run_trading_cycle_for_bot(
+    bot: BotConfig,
+    binance: Optional[BinanceService] = None,
+    kline_cache: Optional[dict] = None,
+) -> dict:
+    """Run one cycle for a bot under a per-bot lock to prevent double execution."""
+    if not bot.is_active:
+        return {"bot": bot.name, "status": "skipped (inactive)"}
+    if bot.account_id and not bot.account.is_active:
+        return {"bot": bot.name, "status": "skipped (account paused)"}
+
+    if not _acquire_cycle_lock(bot.id):
+        return {"bot": bot.name, "status": "skipped (cycle already running)"}
+    try:
+        return _run_bot_cycle_locked(bot, binance=binance, kline_cache=kline_cache)
+    finally:
+        _release_cycle_lock(bot.id)
+
+
+def _run_bot_cycle_locked(
     bot: BotConfig,
     binance: Optional[BinanceService] = None,
     kline_cache: Optional[dict] = None,
@@ -130,6 +196,7 @@ def run_trading_cycle_for_bot(
             stop_loss_bricks=float(params.get('stop_loss_bricks', 2.0)),
             profit_arm_bricks=float(params.get('profit_arm_bricks', 2.0)),
             profit_giveback_bricks=float(params.get('profit_giveback_bricks', 1.0)),
+            max_entry_dist_bricks=float(params.get('max_entry_dist_bricks', 0.0)),
             open_side=open_trade.side if open_trade else None,
             open_notes=open_trade.notes if open_trade else "",
             open_entry_time=open_trade.entry_time if open_trade else None,

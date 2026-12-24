@@ -26,6 +26,7 @@ class RenkoStrategyService:
         "stop_loss_bricks": 2.0,
         "profit_arm_bricks": 2.0,
         "profit_giveback_bricks": 1.0,
+        "max_entry_dist_bricks": 0.0,
     }
 
     @staticmethod
@@ -58,6 +59,7 @@ class RenkoStrategyService:
         htf_vwap_window: int = 18,
         entry_vwap_window: int = 18,
         df_1m: Optional[pd.DataFrame] = None,
+        max_entry_dist_bricks: float = 0.0,
     ) -> pd.DataFrame:
         """Compute 5m VWAP, HTF VWAP, causal Renko bricks, and entry/exit signals."""
         n = len(df)
@@ -77,10 +79,27 @@ class RenkoStrategyService:
         out["middle"] = out["vwap"]
         out["exit_vwap"] = out["vwap"]
 
-        # ATR(14) from 1m raw candles when provided, else from input candles.
-        if df_1m is not None and len(df_1m) >= 2 and isinstance(out.index, pd.DatetimeIndex):
-            atr_1m = cls.compute_atr(df_1m, period=14)
-            out["atr"] = atr_1m.reindex(out.index, method="ffill").bfill().to_numpy(dtype=float)
+        # ATR(14) on the strategy (Renko) timeframe, not on 1-minute candles.
+        # A 1m ATR is ~3-15x smaller than the brick scale, so ATR-based SL/TP
+        # triggered sub-brick, near-instant exits (e.g. SOXL stopped out for
+        # -$0.08 on a 0.1% move). Keeping ATR on the brick timeframe makes the
+        # SL/TP distances comparable to the hard brick stop.
+        if isinstance(out.index, pd.DatetimeIndex):
+            try:
+                df_atr = out.resample(renko_tf).agg({
+                    "open": "first",
+                    "high": "max",
+                    "low": "min",
+                    "close": "last",
+                }).dropna(subset=["close"])
+                if not df_atr.empty:
+                    atr_tf = cls.compute_atr(df_atr, period=14)
+                    atr_s = pd.Series(atr_tf, index=df_atr.index)
+                    out["atr"] = atr_s.reindex(out.index, method="ffill").bfill().to_numpy(dtype=float)
+                else:
+                    out["atr"] = cls.compute_atr(out, period=14).to_numpy(dtype=float)
+            except Exception:
+                out["atr"] = cls.compute_atr(out, period=14).to_numpy(dtype=float)
         else:
             out["atr"] = cls.compute_atr(out, period=14).to_numpy(dtype=float)
 
@@ -253,6 +272,17 @@ class RenkoStrategyService:
         buy_cond = (renko_flip_up & above_htf) | (renko_up & cross_above_htf)
         sell_cond = (renko_flip_dn & below_htf) | (renko_dn & cross_below_htf)
 
+        # Anti-chase filter: an entry that is already extended far beyond the HTF
+        # VWAP has poor forward returns (buying tops / selling bottoms). Require
+        # the price to be within ``max_entry_dist_bricks`` bricks of the VWAP.
+        brick_size = float(out.attrs.get("renko_brick_size") or 1.0)
+        max_dist = float(max_entry_dist_bricks or 0.0)
+        if max_dist > 0 and brick_size > 0:
+            dist_long = (out["close"] - out["vwap_1h"]) / brick_size
+            dist_short = (out["vwap_1h"] - out["close"]) / brick_size
+            buy_cond = buy_cond & (dist_long <= max_dist)
+            sell_cond = sell_cond & (dist_short <= max_dist)
+
         out["buy_signal"] = np.where(buy_cond, out["close"], np.nan)
         out["sell_signal"] = np.where(sell_cond, out["close"], np.nan)
         out["exit_long_signal"] = (cur_renko == -1) & (cur_streak >= ext_b)
@@ -393,6 +423,7 @@ class RenkoStrategyService:
         open_entry_price: Optional[float] = None,
         df_1m: Optional[pd.DataFrame] = None,
         interval: Optional[str] = None,
+        max_entry_dist_bricks: float = 0.0,
     ) -> Dict[str, Any]:
         """Evaluate the latest signal for live/paper bot execution."""
         if len(df) < 20:
@@ -421,10 +452,25 @@ class RenkoStrategyService:
             htf_vwap_window=htf_vwap_window,
             entry_vwap_window=entry_vwap_window,
             df_1m=df_1m,
+            max_entry_dist_bricks=max_entry_dist_bricks,
         )
         brick = float(df_calc.attrs.get("renko_brick_size") or 1.0)
         row = df_calc.iloc[-1]
         close_p = float(row["close"])
+        # Signals/indicators are computed on Heikin-Ashi candles, but orders fill
+        # at the real market price. Record/execute at the raw close, not the HA
+        # close ((O+H+L+C)/4), so paper/demo entries and PnL match the market.
+        raw_close = close_p
+        if isinstance(df.index, pd.DatetimeIndex):
+            try:
+                raw_close = float(df.loc[row.name, "close"])
+            except Exception:
+                raw_close = float(df["close"].iloc[-1])
+        else:
+            try:
+                raw_close = float(df["close"].iloc[-1])
+            except Exception:
+                raw_close = close_p
         v_htf = float(row["vwap_1h"])
         rd = int(row["renko_dir"])
         st = int(row["renko_streak"])
@@ -496,7 +542,7 @@ class RenkoStrategyService:
         return {
             "signal": signal,
             "reason": reason,
-            "price": close_p,
+            "price": raw_close,
             "fast_ema": None,
             "slow_ema": None,
             "details": {
@@ -509,9 +555,10 @@ class RenkoStrategyService:
                 "htf_vwap_timeframe": htf_vwap_timeframe,
                 "entry_bricks": int(entry_bricks),
                 "exit_bricks": int(exit_bricks),
+                "max_entry_dist_bricks": float(max_entry_dist_bricks or 0.0),
                 "is_intrabar_exit": signal in ("BUYCLOSE", "SELLCLOSE"),
             },
-            "active_price": close_p,
+            "active_price": raw_close,
             "latest_price": float(df["close"].iloc[-1]),
             "vwap_1h": v_htf,
             "renko_dir": rd,
@@ -544,6 +591,7 @@ class RenkoStrategyService:
         fee_pct: float = 0.0005,
         chart_tail_n: int = 10000,
         df_1m: Optional[pd.DataFrame] = None,
+        max_entry_dist_bricks: float = 0.0,
     ) -> Dict[str, Any]:
         """Run a backtest of the Renko + HTF VWAP strategy."""
         if len(df) < 20:
@@ -559,6 +607,7 @@ class RenkoStrategyService:
             htf_vwap_window=htf_vwap_window,
             entry_vwap_window=entry_vwap_window,
             df_1m=df_1m,
+            max_entry_dist_bricks=max_entry_dist_bricks,
         )
         brick = float(df_calc.attrs.get("renko_brick_size") or 1.0)
 

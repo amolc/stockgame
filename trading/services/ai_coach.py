@@ -52,6 +52,7 @@ PARAM_SPECS: Dict[str, Dict[str, Tuple[Any, Optional[float], Optional[float]]]] 
         "stop_loss_bricks": (float, 0.0, 4.0),
         "profit_arm_bricks": (float, 0.0, 6.0),
         "profit_giveback_bricks": (float, 0.0, 3.0),
+        "max_entry_dist_bricks": (float, 0.0, 4.0),
     },
     "vwap": {
         "vwap_window": (int, 5, 200),
@@ -617,6 +618,7 @@ def _run_renko(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: flo
         stop_loss_bricks=float(params.get("stop_loss_bricks", 2.0)),
         profit_arm_bricks=float(params.get("profit_arm_bricks", 2.0)),
         profit_giveback_bricks=float(params.get("profit_giveback_bricks", 1.0)),
+        max_entry_dist_bricks=float(params.get("max_entry_dist_bricks", 0.0)),
         qty=qty,
         fee_pct=fee_pct,
         chart_tail_n=300,
@@ -710,6 +712,7 @@ def validate_suggestions(
         "stop_loss_bricks": [-1.0, -0.5, 0.5, 1.0],
         "profit_arm_bricks": [-0.5, -0.25, 0.25, 0.5],
         "profit_giveback_bricks": [-0.25, -0.15, 0.15, 0.25],
+        "max_entry_dist_bricks": [-0.5, -0.25, 0.25, 0.5],
         "profit_arm_sigma": [-0.3, -0.15, 0.15, 0.3],
         "profit_giveback_sigma": [-0.1, -0.05, 0.05, 0.1],
         "stop_loss_sigma": [-0.25, 0.25],

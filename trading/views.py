@@ -383,15 +383,18 @@ def accounts_view(request):
     )
     open_by_bot = {tr.bot_config_id: tr for tr in open_trades}
 
-    # Recent trade log per account (newest first) for the overview.
-    recent_trades = list(
-        Trade.objects.filter(bot_config__account_id__in=visible_ids)
+    # Today's trades (IST day) per account for the Trade Log.
+    day_start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    day_trades_by_account = {}
+    for tr in (
+        Trade.objects.filter(
+            bot_config__account_id__in=visible_ids,
+            entry_time__gte=day_start,
+        )
         .select_related('bot_config')
         .order_by('-entry_time', '-id')
-    )
-    trades_by_account = {}
-    for tr in recent_trades:
-        trades_by_account.setdefault(tr.bot_config.account_id, []).append(tr)
+    ):
+        day_trades_by_account.setdefault(tr.bot_config.account_id, []).append(tr)
 
     breakdown = []
     for acct in accounts:
@@ -422,6 +425,12 @@ def accounts_view(request):
                 'open_trade': open_trade,
             })
         positions = [tr for tr in open_trades if tr.bot_config.account_id == acct.id]
+        day_trades = day_trades_by_account.get(acct.id, [])
+        day_closed = [t for t in day_trades if t.status == 'CLOSED' and t.pnl is not None]
+        day_wins = sum(1 for t in day_closed if t.pnl > 0)
+        day_losses = sum(1 for t in day_closed if t.pnl <= 0)
+        day_pnl = sum((t.pnl for t in day_closed), Decimal('0'))
+        day_open = sum(1 for t in day_trades if t.status != 'CLOSED')
         breakdown.append({
             'account': acct,
             'bots': bot_rows,
@@ -432,8 +441,12 @@ def accounts_view(request):
             'open_cost': total_open_cost,
             'account_value': total_cash + total_open_cost,
             'positions': positions,
-            'trades': trades_by_account.get(acct.id, [])[:30],
-            'trade_count': len(trades_by_account.get(acct.id, [])),
+            'day_trades': day_trades,
+            'day_count': len(day_trades),
+            'day_wins': day_wins,
+            'day_losses': day_losses,
+            'day_pnl': day_pnl,
+            'day_open': day_open,
         })
 
     context = {
@@ -572,6 +585,7 @@ def _bot_strategy_payload(bot):
             'stop_loss_bricks': float(params.get('stop_loss_bricks', 2.0)),
             'profit_arm_bricks': float(params.get('profit_arm_bricks', 2.0)),
             'profit_giveback_bricks': float(params.get('profit_giveback_bricks', 1.0)),
+            'max_entry_dist_bricks': float(params.get('max_entry_dist_bricks', 0.0)),
         }
         param_rows = [
             {'label': 'Renko TF', 'value': sim_params['renko_timeframe']},
@@ -585,6 +599,7 @@ def _bot_strategy_payload(bot):
             {'label': 'BE Wait (m)', 'value': sim_params['breakeven_wait_min']},
             {'label': 'Hard SL (b)', 'value': f"{sim_params['stop_loss_bricks']:.1f}"},
             {'label': 'Profit Lock (b)', 'value': f"{sim_params['profit_arm_bricks']:.2f}/{sim_params['profit_giveback_bricks']:.2f}"},
+            {'label': 'Max Entry Dist (b)', 'value': f"{sim_params['max_entry_dist_bricks']:.2f}"},
         ]
         param_fields = [
             {'key': 'brick_multiplier', 'label': 'Brick ×TR', 'type': 'number', 'value': sim_params['brick_multiplier'], 'step': 0.1, 'min': 0.2},
@@ -599,6 +614,7 @@ def _bot_strategy_payload(bot):
             {'key': 'stop_loss_bricks', 'label': 'Hard SL (b)', 'type': 'number', 'value': sim_params['stop_loss_bricks'], 'step': 0.5, 'min': 0},
             {'key': 'profit_arm_bricks', 'label': 'Profit Arm (b)', 'type': 'number', 'value': sim_params['profit_arm_bricks'], 'step': 0.25, 'min': 0},
             {'key': 'profit_giveback_bricks', 'label': 'Profit Giveback (b)', 'type': 'number', 'value': sim_params['profit_giveback_bricks'], 'step': 0.25, 'min': 0},
+            {'key': 'max_entry_dist_bricks', 'label': 'Max Entry Dist (b)', 'type': 'number', 'value': sim_params['max_entry_dist_bricks'], 'step': 0.5, 'min': 0},
         ]
     elif strat == 'stddev':
         sim_strategy = 'stddev'
@@ -1684,6 +1700,7 @@ def api_backtest_view(request):
                 stop_loss_bricks=max(0.0, float(payload.get('stop_loss_bricks', 2.0))),
                 profit_arm_bricks=max(0.0, float(payload.get('profit_arm_bricks', 2.0))),
                 profit_giveback_bricks=max(0.0, float(payload.get('profit_giveback_bricks', 1.0))),
+                max_entry_dist_bricks=max(0.0, float(payload.get('max_entry_dist_bricks', 0.0))),
                 qty=qty,
                 fee_pct=max(0.0, fee_pct),
                 chart_tail_n=chart_len,
@@ -1871,6 +1888,7 @@ def api_bot_simulate_view(request, bot_id: int):
                 stop_loss_bricks=max(0.0, pick_float('stop_loss_bricks', float(params.get('stop_loss_bricks', 2.0)))),
                 profit_arm_bricks=max(0.0, pick_float('profit_arm_bricks', float(params.get('profit_arm_bricks', 2.0)))),
                 profit_giveback_bricks=max(0.0, pick_float('profit_giveback_bricks', float(params.get('profit_giveback_bricks', 1.0)))),
+                max_entry_dist_bricks=max(0.0, pick_float('max_entry_dist_bricks', float(params.get('max_entry_dist_bricks', 0.0)))),
                 qty=qty,
                 fee_pct=fee_pct,
                 chart_tail_n=chart_len,

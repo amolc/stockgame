@@ -324,6 +324,27 @@ class Trade(models.Model):
         pnl_str = f" | PnL: ${self.pnl:.2f}" if self.pnl is not None else ""
         return f"{self.symbol} {self.side} {self.status} (Entry: ${self.entry_price:.2f}{pnl_str})"
 
+    @property
+    def duration_display(self) -> str:
+        """Human-readable holding time, e.g. '3h 15m'. Uses now for open trades."""
+        if not self.entry_time:
+            return "—"
+        end = self.exit_time or timezone.now()
+        total = int((end - self.entry_time).total_seconds())
+        if total < 0:
+            total = 0
+        days, rem = divmod(total, 86400)
+        hours, rem = divmod(rem, 3600)
+        mins, _ = divmod(rem, 60)
+        parts = []
+        if days:
+            parts.append(f"{days}d")
+        if hours:
+            parts.append(f"{hours}h")
+        if mins and not days:
+            parts.append(f"{mins}m")
+        return " ".join(parts) or "<1m"
+
     class Meta:
         ordering = ['-entry_time']
         verbose_name = "Trade"

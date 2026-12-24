@@ -260,8 +260,12 @@
                                 {{ row.account.environment }} • {{ row.account.market|upper }}
                             </span>
                         </h3>
-                        <div class="text-[11px] font-mono text-gray-400 mt-1">
-                            Showing {{ row.trades|length }} of {{ row.trade_count }} trades
+                        <div class="text-[11px] font-mono text-gray-400 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span>Today · {{ row.day_count }} trade{{ row.day_count|pluralize }}</span>
+                            <span class="text-emerald-400">{{ row.day_wins }}W</span>
+                            <span class="text-rose-400">{{ row.day_losses }}L</span>
+                            {% if row.day_open %}<span class="text-cyan-300">{{ row.day_open }} open</span>{% endif %}
+                            <span class="font-bold {% if row.day_pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">PnL {% if row.day_pnl >= 0 %}+{% endif %}${{ row.day_pnl|floatformat:2 }}</span>
                         </div>
                     </div>
                 </div>
@@ -269,18 +273,20 @@
                     <table class="w-full text-xs text-left">
                         <thead class="text-gray-400 border-b border-gray-800">
                             <tr>
-                                <th class="py-1.5 pr-2">Time (IST)</th>
+                                <th class="py-1.5 pr-2">Entry (IST)</th>
                                 <th class="py-1.5 pr-2">Symbol</th>
                                 <th class="py-1.5 pr-2">Side</th>
                                 <th class="py-1.5 pr-2">Status</th>
                                 <th class="py-1.5 pr-2 text-right">Entry</th>
                                 <th class="py-1.5 pr-2 text-right">Exit</th>
+                                <th class="py-1.5 pr-2">Exit (IST)</th>
                                 <th class="py-1.5 pr-2 text-right">Qty</th>
+                                <th class="py-1.5 pr-2 text-right">Duration</th>
                                 <th class="py-1.5 text-right">PnL</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-800/70 font-mono">
-                            {% for tr in row.trades %}
+                            {% for tr in row.day_trades %}
                             <tr class="hover:bg-gray-800/30">
                                 <td class="py-1.5 pr-2 text-gray-400 whitespace-nowrap" title="{{ tr.entry_time|date:'d M Y H:i:s' }}">{{ tr.entry_time|date:"d M H:i" }}</td>
                                 <td class="py-1.5 pr-2 text-cyan-300 whitespace-nowrap">
@@ -297,13 +303,15 @@
                                 </td>
                                 <td class="py-1.5 pr-2 text-right text-white">${{ tr.entry_price|floatformat:2 }}</td>
                                 <td class="py-1.5 pr-2 text-right text-gray-300">{% if tr.exit_price %}${{ tr.exit_price|floatformat:2 }}{% else %}—{% endif %}</td>
+                                <td class="py-1.5 pr-2 text-gray-400 whitespace-nowrap" title="{{ tr.exit_time|date:'d M Y H:i:s' }}">{% if tr.exit_time %}{{ tr.exit_time|date:"d M H:i" }}{% else %}—{% endif %}</td>
                                 <td class="py-1.5 pr-2 text-right text-gray-300">{{ tr.quantity|floatformat:5 }}</td>
+                                <td class="py-1.5 pr-2 text-right text-gray-400 whitespace-nowrap">{{ tr.duration_display }}</td>
                                 <td class="py-1.5 text-right font-bold {% if tr.pnl is None %}text-gray-500{% elif tr.pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">
                                     {% if tr.pnl is None %}—{% else %}${{ tr.pnl|floatformat:2 }}{% endif %}
                                 </td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="8" class="py-3 text-center text-gray-500">No trades yet.</td></tr>
+                            <tr><td colspan="10" class="py-3 text-center text-gray-500">No trades today.</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>

@@ -66,9 +66,14 @@ jobs:
           echo "Running database migrations..."
           python manage.py migrate --noinput
 
+          echo "Retiring the legacy polling daemon (bots are triggered by Celery Beat only)..."
+          # stockgame-bot was the old 30s run_all_active_bots() loop. If it is
+          # still registered in PM2 it would fire a second, independent trigger
+          # for every bot. Remove it so Celery Beat is the only trigger.
+          pm2 delete stockgame-bot || true
+
           echo "Restarting all 4 PM2 services..."
           pm2 restart stockgame 
-          pm2 restart stockgame-bot
           pm2 restart stockgame-ws-hub
           pm2 restart stockgame-celery 
           pm2 restart stockgame-celery-beat 
