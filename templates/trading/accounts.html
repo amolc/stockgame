@@ -56,10 +56,10 @@
 
     <!-- Accounts List -->
     <div class="mt-6">
-        <div id="accounts-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div id="accounts-grid" class="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory">
             {% for row in account_rows %}
             {% with acct=row.account %}
-            <div class="glass-card p-5" id="account-card-{{ acct.id }}">
+            <div class="glass-card p-5 basis-1/2 min-w-[380px] shrink-0 snap-start" id="account-card-{{ acct.id }}">
                 <div class="flex flex-wrap justify-between items-start gap-3 pb-3 border-b border-gray-800">
                     <div>
                         <div class="flex items-center gap-2">
@@ -125,9 +125,9 @@
     </div>
 
     <!-- Portfolio Breakdown: account value, per-bot W/L, open positions -->
-    <div class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+    <div class="mt-8 flex gap-6 items-start overflow-x-auto pb-2 snap-x snap-mandatory">
         {% for row in breakdown %}
-        <div class="glass-card p-5" id="breakdown-{{ row.account.id }}">
+        <div class="glass-card p-5 basis-1/2 min-w-[520px] shrink-0 snap-start" id="breakdown-{{ row.account.id }}">
             <div class="flex flex-wrap justify-between items-start gap-3 pb-3 border-b border-gray-800">
                 <div>
                     <h2 class="text-base font-bold text-white flex items-center gap-2">
@@ -260,9 +260,9 @@
         <h2 class="text-lg font-bold text-white flex items-center gap-2 mb-3">
             <i class="fa-solid fa-scroll text-emerald-400"></i> Trade Log
         </h2>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+        <div class="flex gap-6 items-start overflow-x-auto pb-2 snap-x snap-mandatory">
             {% for row in breakdown %}
-            <div class="glass-card p-5" id="tradelog-{{ row.account.id }}">
+            <div class="glass-card p-5 basis-1/2 min-w-[520px] shrink-0 snap-start" id="tradelog-{{ row.account.id }}">
                 <div class="flex flex-wrap justify-between items-start gap-3 pb-3 border-b border-gray-800">
                     <div>
                         <h3 class="text-base font-bold text-white flex items-center gap-2">

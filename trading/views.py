@@ -351,7 +351,7 @@ def accounts_view(request):
     from django.db.models import Count, Q, Sum
 
     # The live mirror account is not needed on this overview.
-    accounts = list(TradingAccount.objects.exclude(environment='LIVE').order_by('id'))
+    accounts = list(TradingAccount.objects.all().order_by('id'))
     visible_ids = [acct.id for acct in accounts]
     account_rows = [
         {
