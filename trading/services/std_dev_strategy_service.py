@@ -48,7 +48,6 @@ class StdDevStrategyService:
         out["deviationfactor"] = float(deviation_factor)
         return out
 
-    @classmethod
     @staticmethod
     def compute_adx(df: pd.DataFrame, period: int = 14) -> pd.Series:
         """Wilder's Average Directional Index (14) on the given OHLC frame."""
@@ -74,6 +73,7 @@ class StdDevStrategyService:
         adx = dx.ewm(alpha=alpha, adjust=False, min_periods=period).mean()
         return adx.fillna(0.0)
 
+    @classmethod
     def prepare_dataframe(
         cls,
         df: pd.DataFrame,
