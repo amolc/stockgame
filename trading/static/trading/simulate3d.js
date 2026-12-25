@@ -1535,12 +1535,12 @@ function renderStats(data) {
     { key: 'oos', label: 'OOS · Stability', value: 'Not tracked' },
   ];
   grid.innerHTML = tiles.map((tile) => `
-    <div class="relative px-2 py-1.5 min-w-0">
-      <button type="button" data-metric="${escapeHtml(tile.key)}" class="absolute top-1 right-1 text-gray-600 hover:text-cyan-300" title="Explain this metric">
-        <i class="fa-solid fa-circle-info text-[8px]"></i>
+    <div class="relative px-2 py-1 min-w-0">
+      <button type="button" data-metric="${escapeHtml(tile.key)}" class="absolute top-0.5 right-1 text-gray-600 hover:text-cyan-300" title="Explain this metric">
+        <i class="fa-solid fa-circle-info text-[7px]"></i>
       </button>
-      <div class="pr-3 text-[9px] uppercase tracking-wide text-gray-500 truncate" title="${escapeHtml(tile.label)}">${escapeHtml(tile.label)}</div>
-      <div class="pr-3 text-[11px] font-mono font-semibold text-gray-100 truncate" title="${escapeHtml(tile.value)}">${escapeHtml(tile.value)}</div>
+      <div class="pr-3 text-[8px] uppercase tracking-wide text-gray-500 truncate" title="${escapeHtml(tile.label)}">${escapeHtml(tile.label)}</div>
+      <div class="pr-3 text-[10px] font-mono font-semibold text-gray-100 truncate" title="${escapeHtml(tile.value)}">${escapeHtml(tile.value)}</div>
     </div>`).join('');
 
   if (detail) {

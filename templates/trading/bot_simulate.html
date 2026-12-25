@@ -26,13 +26,13 @@
 <body data-sim-page="1" data-sim-source="{{ sim_source|default:'backtest' }}" data-return-url="{{ chart_url }}" data-live-feed="{{ bot.account.environment|default:'DEMO'|lower }}">
     <div id="sim-overlay" class="h-screen w-screen bg-[#05080c] flex flex-col overflow-hidden">
         {% if sim_source != 'trades' %}
-        <div class="flex items-center justify-between gap-3 px-5 py-3 border-b border-gray-800 bg-[#0d1117]/90 shrink-0">
+        <div class="flex items-center justify-between gap-3 px-4 py-1.5 border-b border-gray-800 bg-[#0d1117]/90 shrink-0">
             <div class="min-w-0">
-                <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                <h2 class="text-xs font-bold text-white flex items-center gap-2">
                     <i class="fa-solid fa-chart-line text-emerald-400"></i> {{ page_title|default:"Strategy Simulation" }}
                     <span id="sim-title" class="text-gray-400 font-mono text-xs">{{ bot.symbol }} · {{ bot.interval }}</span>
                 </h2>
-                <p class="text-[11px] text-gray-500 font-mono truncate" id="sim-subtitle">
+                <p class="text-[10px] text-gray-500 font-mono truncate hidden md:block" id="sim-subtitle">
                     {{ bot.account.name|default:"Default" }} · {{ bot.name }} · loading strategy data…
                 </p>
             </div>
@@ -74,60 +74,60 @@
         </div>
         {% endif %}
         {% if sim_source == 'trades' %}
-        <div id="sim-kpi-row" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[1.6fr_repeat(5,1fr)] gap-2 px-5 py-2 shrink-0 border-b border-gray-800 bg-[#0d1117]/40">
-            <div id="sim-kpi-net-card" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 flex items-center gap-2 min-w-0">
-                <span id="sim-kpi-net-icon" class="w-7 h-7 shrink-0 rounded-full bg-emerald-500/15 text-emerald-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-up text-[11px]"></i></span>
+        <div id="sim-kpi-row" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[1.6fr_repeat(5,1fr)] gap-1.5 px-4 py-1 shrink-0 border-b border-gray-800 bg-[#0d1117]/40">
+            <div id="sim-kpi-net-card" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 flex items-center gap-1.5 min-w-0">
+                <span id="sim-kpi-net-icon" class="w-5 h-5 shrink-0 rounded-full bg-emerald-500/15 text-emerald-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-up text-[11px]"></i></span>
                 <div class="min-w-0">
-                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Net P&amp;L</div>
-                    <div id="sim-kpi-net" class="text-sm font-bold font-mono text-emerald-300 truncate">--</div>
-                    <div id="sim-kpi-net-pct" class="text-[9px] font-mono text-emerald-400/80 truncate">--</div>
+                    <div class="text-[8px] uppercase tracking-wider text-gray-400">Net P&amp;L</div>
+                    <div id="sim-kpi-net" class="text-xs font-bold font-mono text-emerald-300 truncate">--</div>
+                    <div id="sim-kpi-net-pct" class="text-[8px] font-mono text-emerald-400/80 truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
-                <span class="w-7 h-7 shrink-0 rounded-full bg-cyan-500/10 text-cyan-300 flex items-center justify-center"><i class="fa-solid fa-bullseye text-[11px]"></i></span>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+                <span class="w-5 h-5 shrink-0 rounded-full bg-cyan-500/10 text-cyan-300 flex items-center justify-center"><i class="fa-solid fa-bullseye text-[11px]"></i></span>
                 <div class="min-w-0">
-                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Win Rate</div>
-                    <div id="sim-kpi-winrate" class="text-sm font-bold font-mono text-white truncate">--</div>
-                    <div id="sim-kpi-wl" class="text-[9px] font-mono text-gray-500 truncate">--</div>
+                    <div class="text-[8px] uppercase tracking-wider text-gray-400">Win Rate</div>
+                    <div id="sim-kpi-winrate" class="text-xs font-bold font-mono text-white truncate">--</div>
+                    <div id="sim-kpi-wl" class="text-[8px] font-mono text-gray-500 truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
-                <span class="w-7 h-7 shrink-0 rounded-full bg-purple-500/10 text-purple-300 flex items-center justify-center"><i class="fa-solid fa-scale-balanced text-[11px]"></i></span>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+                <span class="w-5 h-5 shrink-0 rounded-full bg-purple-500/10 text-purple-300 flex items-center justify-center"><i class="fa-solid fa-scale-balanced text-[11px]"></i></span>
                 <div class="min-w-0">
-                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Profit Factor</div>
-                    <div id="sim-kpi-pf" class="text-sm font-bold font-mono text-white truncate">--</div>
+                    <div class="text-[8px] uppercase tracking-wider text-gray-400">Profit Factor</div>
+                    <div id="sim-kpi-pf" class="text-xs font-bold font-mono text-white truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
-                <span class="w-7 h-7 shrink-0 rounded-full bg-rose-500/10 text-rose-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-down text-[11px]"></i></span>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+                <span class="w-5 h-5 shrink-0 rounded-full bg-rose-500/10 text-rose-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-down text-[11px]"></i></span>
                 <div class="min-w-0">
-                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Max Drawdown</div>
-                    <div id="sim-kpi-dd" class="text-sm font-bold font-mono text-rose-300 truncate">--</div>
-                    <div id="sim-kpi-dd-pct" class="text-[9px] font-mono text-rose-300/70 truncate">--</div>
+                    <div class="text-[8px] uppercase tracking-wider text-gray-400">Max Drawdown</div>
+                    <div id="sim-kpi-dd" class="text-xs font-bold font-mono text-rose-300 truncate">--</div>
+                    <div id="sim-kpi-dd-pct" class="text-[8px] font-mono text-rose-300/70 truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
-                <span class="w-7 h-7 shrink-0 rounded-full bg-amber-500/10 text-amber-300 flex items-center justify-center"><i class="fa-solid fa-coins text-[11px]"></i></span>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+                <span class="w-5 h-5 shrink-0 rounded-full bg-amber-500/10 text-amber-300 flex items-center justify-center"><i class="fa-solid fa-coins text-[11px]"></i></span>
                 <div class="min-w-0">
-                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Avg Trade</div>
-                    <div id="sim-kpi-avg" class="text-sm font-bold font-mono text-white truncate">--</div>
+                    <div class="text-[8px] uppercase tracking-wider text-gray-400">Avg Trade</div>
+                    <div id="sim-kpi-avg" class="text-xs font-bold font-mono text-white truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2.5 py-1.5 flex items-center gap-2 min-w-0">
-                <span class="w-7 h-7 shrink-0 rounded-full bg-blue-500/10 text-blue-300 flex items-center justify-center"><i class="fa-solid fa-repeat text-[11px]"></i></span>
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+                <span class="w-5 h-5 shrink-0 rounded-full bg-blue-500/10 text-blue-300 flex items-center justify-center"><i class="fa-solid fa-repeat text-[11px]"></i></span>
                 <div class="min-w-0">
-                    <div class="text-[9px] uppercase tracking-wider text-gray-400">Trades</div>
-                    <div id="sim-kpi-trades" class="text-sm font-bold font-mono text-white truncate">--</div>
+                    <div class="text-[8px] uppercase tracking-wider text-gray-400">Trades</div>
+                    <div id="sim-kpi-trades" class="text-xs font-bold font-mono text-white truncate">--</div>
                 </div>
             </div>
         </div>
         {% endif %}
-        <div class="px-5 py-2 border-b border-gray-800 bg-[#0d1117]/70 shrink-0">
+        <div class="px-4 py-1 border-b border-gray-800 bg-[#0d1117]/70 shrink-0">
             <button type="button" id="sim-stats-main-toggle" aria-expanded="{% if sim_source == 'trades' %}true{% else %}false{% endif %}" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1.5">
                 <i id="sim-stats-main-chevron" class="fa-solid {% if sim_source == 'trades' %}fa-chevron-down{% else %}fa-chevron-right{% endif %} text-[8px]"></i> Strategy Stats
             </button>
             <div id="sim-stats-body" class="{% if sim_source != 'trades' %}hidden{% endif %}">
-                <div id="sim-stats-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-0 mt-1.5 rounded-lg border border-gray-800 bg-[#0d1117]/60 overflow-hidden divide-x divide-gray-800/60"></div>
+                <div id="sim-stats-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-0 mt-1 rounded-lg border border-gray-800 bg-[#0d1117]/60 overflow-hidden divide-x divide-gray-800/60"></div>
                 <div class="flex justify-end mt-1">
                     <button type="button" id="sim-stats-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1">
                         <i id="sim-stats-chevron" class="fa-solid fa-chevron-right text-[8px]"></i> Details
@@ -137,7 +137,7 @@
             </div>
         </div>
         {% if sim_source == 'trades' %}
-        <div class="px-5 py-1.5 border-b border-emerald-500/20 bg-emerald-500/5 shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div class="px-4 py-1 border-b border-emerald-500/20 bg-emerald-500/5 shrink-0 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1 min-w-0">
                 <span class="text-[11px] font-mono font-semibold text-emerald-300 truncate">{{ bot.symbol }}</span>
                 <span class="text-[10px] font-mono text-gray-500 mr-1">{{ bot.interval }}</span>
