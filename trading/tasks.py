@@ -247,6 +247,21 @@ def _run_bot_cycle_locked(
         )
         if vol_stop:
             signal_data["vol_stop_distance"] = vol_stop
+    elif strat == 'multi_timeframe':
+        from trading.services.multi_timeframe_strategy_service import MultiTimeframeStrategyService
+        signal_data = MultiTimeframeStrategyService.evaluate_latest_signal(
+            df,
+            open_side=open_trade.side if open_trade else None,
+            open_entry_price=float(open_trade.entry_price) if open_trade else None,
+            open_entry_time=open_trade.entry_time if open_trade else None,
+            open_stop_price=float(open_trade.stop_price) if (open_trade and open_trade.stop_price is not None) else None,
+            open_best_price=float(open_trade.best_price) if (open_trade and open_trade.best_price is not None) else None,
+            interval=bot.interval,
+            **params,
+        )
+        # Store the ATR stop on the trade as the volatility stop distance.
+        if signal_data.get("stop_distance"):
+            signal_data["vol_stop_distance"] = signal_data["stop_distance"]
     else:
         signal_data = StrategyService.evaluate_latest_signal(
             df,
