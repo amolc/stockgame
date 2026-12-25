@@ -478,7 +478,7 @@ def accounts_view(request):
                 total_open_cost += Decimal(open_trade.cost or 0)
             try:
                 from trading.services import volatility as _vol
-                move_5d = _vol.daily_move_points(bot.symbol, days=5)
+                move_5d = _vol.daily_move_points(bot.symbol, days=15)
             except Exception:
                 move_5d = None
             bot_rows.append({
