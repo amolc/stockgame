@@ -123,6 +123,22 @@ def _run_bot_cycle_locked(
             kline_cache[cache_key] = df
 
     open_trade = Trade.objects.filter(bot_config=bot, status='OPEN').first()
+    if open_trade is not None:
+        # Ratchet the running best close since entry (max for LONG, min for SHORT)
+        # using closed Heikin-Ashi candles, matching the strategy's trailing exit.
+        try:
+            from decimal import Decimal
+            from trading.services.heikin_ashi import to_heikin_ashi
+            ha = to_heikin_ashi(df)
+            hist = ha[ha.index >= open_trade.entry_time] if open_trade.entry_time is not None else ha
+            if len(hist):
+                best = float(hist['close'].max() if open_trade.side == 'LONG' else hist['close'].min())
+                cur = float(open_trade.best_price) if open_trade.best_price is not None else None
+                if cur is None or (open_trade.side == 'LONG' and best > cur) or (open_trade.side == 'SHORT' and best < cur):
+                    open_trade.best_price = Decimal(str(round(best, 8)))
+                    open_trade.save(update_fields=['best_price'])
+        except Exception:
+            pass
     strat = getattr(bot, 'strategy_type', 'ema') or 'ema'
     params = getattr(bot, 'strategy_params', None) or {}
     if strat in ('vwap', 'vwap_both'):

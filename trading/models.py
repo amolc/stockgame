@@ -323,6 +323,13 @@ class Trade(models.Model):
         blank=True,
         help_text="Profit target set at entry (fixed until it becomes a trailing target).",
     )
+    best_price = models.DecimalField(
+        max_digits=16,
+        decimal_places=8,
+        null=True,
+        blank=True,
+        help_text="Running best close since entry (max for LONG, min for SHORT) used for the trailing level.",
+    )
 
     exit_time = models.DateTimeField(null=True, blank=True)
     exit_price = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)

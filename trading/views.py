@@ -1559,7 +1559,7 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
             slb = float(params.get('stop_loss_bricks', 2.0))
             if stop_loss is None and slb > 0:
                 stop_loss = entry + slb * brick if is_short else entry - slb * brick
-            peak = min(px, entry) if is_short else max(px, entry)
+            peak = float(trade.best_price) if getattr(trade, 'best_price', None) is not None else (min(px, entry) if is_short else max(px, entry))
             fav = (entry - peak) if is_short else (peak - entry)
             target = stored_target if stored_target is not None else ((entry - arm * brick) if is_short else (entry + arm * brick))
             if arm > 0 and give > 0 and fav >= arm * brick:
@@ -1579,7 +1579,7 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
                 if sls > 0:
                     stop_loss = entry + sls * dev if is_short else entry - sls * dev
             target = stored_target if stored_target is not None else ((entry - arm * dev) if is_short else (entry + arm * dev))
-            peak = min(px, entry) if is_short else max(px, entry)
+            peak = float(trade.best_price) if getattr(trade, 'best_price', None) is not None else (min(px, entry) if is_short else max(px, entry))
             fav = (entry - peak) if is_short else (peak - entry)
             if arm > 0 and give > 0 and fav >= arm * dev:
                 trail = (peak + give * dev) if is_short else (peak - give * dev)
