@@ -63,12 +63,15 @@
                         <th class="py-2 pr-3">Entry Price</th>
                         <th class="py-2 pr-3">Entry Time (IST)</th>
                         <th class="py-2 pr-3">Live / Mark</th>
+                        <th class="py-2 pr-3 text-right" title="Catastrophe / volatility stop price">Stop Loss</th>
+                        <th class="py-2 pr-3 text-right" title="Trailing stop (moves with the peak once armed)">Trailing SL</th>
+                        <th class="py-2 pr-3 text-right" title="Profit target / arm level">Target</th>
                         <th class="py-2 pr-3">Unrealized PnL</th>
                     </tr>
                 </thead>
                 <tbody id="tab-positions-tbody" class="divide-y divide-gray-800 font-mono">
                     <tr>
-                        <td colspan="7" class="py-4 text-center text-gray-500">Loading positions...</td>
+                        <td colspan="10" class="py-4 text-center text-gray-500">Loading positions...</td>
                     </tr>
                 </tbody>
             </table>
@@ -1201,6 +1204,9 @@
                     entry_time: b.open_position.entry_time || null,
                     mark_price: b.live_price,
                     unrealized_pnl: b.open_position.unrealized_pnl,
+                    stop_loss: b.open_position.stop_loss,
+                    trail: b.open_position.trail,
+                    target: b.open_position.target,
                 }));
 
             const isDemoEnv = (acct.environment === 'DEMO' || acct.environment === 'TESTNET');
@@ -1242,7 +1248,7 @@
 
             const tbody = document.getElementById('tab-positions-tbody');
             if (!rows.length) {
-                tbody.innerHTML = `<tr><td colspan="7" class="py-4 text-center text-gray-500">No open ${activeAccountTab} positions.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="10" class="py-4 text-center text-gray-500">No open ${activeAccountTab} positions.</td></tr>`;
                 return;
             }
             tbody.innerHTML = rows.map(p => {
@@ -1257,6 +1263,9 @@
                     <td class="py-2 pr-3 text-white">${fmtPrice(p.entry_price)}</td>
                     <td class="py-2 pr-3 text-gray-400">${entryTimeTxt}</td>
                     <td class="py-2 pr-3 text-gray-300">${fmtPrice(p.mark_price)}</td>
+                    <td class="py-2 pr-3 text-right text-rose-400">${(p.stop_loss != null) ? fmtPrice(p.stop_loss) : '--'}</td>
+                    <td class="py-2 pr-3 text-right text-amber-300">${(p.trail != null) ? fmtPrice(p.trail) : '--'}</td>
+                    <td class="py-2 pr-3 text-right text-emerald-400">${(p.target != null) ? fmtPrice(p.target) : '--'}</td>
                     <td class="py-2 pr-3 font-bold ${pnlCls}">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</td>
                 </tr>`;
             }).join('');

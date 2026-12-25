@@ -1182,6 +1182,64 @@ def binance_setup_view(request):
     return render(request, 'trading/binance_setup.html')
 
 
+def _open_trade_levels(bot, trade, live_price, last_sig):
+    """Derive an open trade's Stop-Loss, Trailing-SL and Target in price points.
+
+    Uses the stored volatility stop for SL and the bot's current indicator
+    scale (Renko brick size or StdDev band deviation) for the target/trail so
+    the UI can show live risk/reward without recomputing the full strategy.
+    """
+    params = dict(bot.strategy_params or {})
+    entry = float(trade.entry_price)
+    is_short = trade.side == 'SHORT'
+    px = float(live_price) if live_price is not None else entry
+    strat = (bot.strategy_type or 'ema').lower()
+    stop_loss = float(trade.stop_price) if trade.stop_price is not None else None
+    target = None
+    trail = None
+
+    if strat == 'renko':
+        brick = None
+        if last_sig is not None and isinstance(last_sig.details, dict):
+            try:
+                brick = float(last_sig.details.get('renko_brick_size'))
+            except (TypeError, ValueError):
+                brick = None
+        if brick and brick > 0:
+            arm = float(params.get('profit_arm_bricks', 2.0))
+            give = float(params.get('profit_giveback_bricks', 1.0))
+            slb = float(params.get('stop_loss_bricks', 2.0))
+            if stop_loss is None and slb > 0:
+                stop_loss = entry + slb * brick if is_short else entry - slb * brick
+            peak = min(px, entry) if is_short else max(px, entry)
+            fav = (entry - peak) if is_short else (peak - entry)
+            target = (entry - arm * brick) if is_short else (entry + arm * brick)
+            if arm > 0 and give > 0 and fav >= arm * brick:
+                trail = (peak + give * brick) if is_short else (peak - give * brick)
+                target = trail
+    elif strat == 'stddev':
+        dev = None
+        if last_sig is not None and last_sig.fast_ema is not None and last_sig.slow_ema is not None:
+            d = float(last_sig.slow_ema) - float(last_sig.fast_ema)
+            if d > 0:
+                dev = d
+        if dev and dev > 0:
+            arm = float(params.get('profit_arm_sigma', 1.2))
+            give = float(params.get('profit_giveback_sigma', 0.25))
+            if stop_loss is None:
+                sls = float(params.get('stop_loss_sigma', 1.0))
+                if sls > 0:
+                    stop_loss = entry + sls * dev if is_short else entry - sls * dev
+            target = (entry - arm * dev) if is_short else (entry + arm * dev)
+            peak = min(px, entry) if is_short else max(px, entry)
+            fav = (entry - peak) if is_short else (peak - entry)
+            if arm > 0 and give > 0 and fav >= arm * dev:
+                trail = (peak + give * dev) if is_short else (peak - give * dev)
+                target = trail
+
+    return {'stop_loss': stop_loss, 'trail': trail, 'target': target}
+
+
 @_superadmin_required(api=True)
 def api_status_view(request):
     """JSON API returning accounts, live Binance prices, balances, chart series, and DB state."""
@@ -1264,6 +1322,13 @@ def api_status_view(request):
                 unrealized_pnl = 0.0
                 unrealized_pnl_pct = 0.0
 
+            last_sig = (
+                SignalLog.objects.filter(bot_config=bot)
+                .only('fast_ema', 'slow_ema', 'details')
+                .order_by('-timestamp')
+                .first()
+            )
+            levels = _open_trade_levels(bot, open_trade, live_price, last_sig)
             open_pos_data = {
                 'trade_id': open_trade.id,
                 'side': open_trade.side,
@@ -1275,6 +1340,9 @@ def api_status_view(request):
                 'unrealized_pnl_pct': round(unrealized_pnl_pct, 2),
                 'entry_time': open_trade.entry_time.isoformat(),
                 'stop_price': float(open_trade.stop_price) if open_trade.stop_price is not None else None,
+                'stop_loss': round(levels['stop_loss'], 4) if levels['stop_loss'] is not None else None,
+                'trail': round(levels['trail'], 4) if levels['trail'] is not None else None,
+                'target': round(levels['target'], 4) if levels['target'] is not None else None,
             }
 
         session_open = _session_open_price(binance, env_key, sym) if live_price is not None else None
