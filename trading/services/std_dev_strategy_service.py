@@ -813,6 +813,13 @@ class StdDevStrategyService:
                 stop_txt = f"SL {stop_loss_sigma:.2f}σ (${close_p + stop_loss_sigma * entry_dev:,.2f})" if stop_loss_sigma and stop_loss_sigma > 0 else f"SL +1σ (${u1:,.2f})"
                 reason = f"{slope_txt} | SELL (VWAP Cross) | {ladder_txt} | {stop_txt}"
 
+        target_distance = None
+        if signal in ("BUY", "SELL"):
+            try:
+                target_distance = float(profit_arm_sigma) * float(row["deviation"])
+            except (TypeError, ValueError, KeyError):
+                target_distance = None
+
         return {
             "signal": signal,
             "reason": reason,
@@ -825,6 +832,7 @@ class StdDevStrategyService:
             "degree": round(float(row["degree"]), 1),
             "is_intrabar_exit": is_intrabar_exit,
             "trailing_note": trailing_note,
+            "target_distance": target_distance,
         }
 
     @classmethod

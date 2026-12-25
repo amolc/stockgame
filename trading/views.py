@@ -1541,7 +1541,8 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
     px = float(live_price) if live_price is not None else entry
     strat = (bot.strategy_type or 'ema').lower()
     stop_loss = float(trade.stop_price) if trade.stop_price is not None else None
-    target = None
+    stored_target = float(trade.target_price) if getattr(trade, 'target_price', None) is not None else None
+    target = stored_target
     trail = None
 
     if strat == 'renko':
@@ -1559,7 +1560,7 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
                 stop_loss = entry + slb * brick if is_short else entry - slb * brick
             peak = min(px, entry) if is_short else max(px, entry)
             fav = (entry - peak) if is_short else (peak - entry)
-            target = (entry - arm * brick) if is_short else (entry + arm * brick)
+            target = stored_target if stored_target is not None else ((entry - arm * brick) if is_short else (entry + arm * brick))
             if arm > 0 and give > 0 and fav >= arm * brick:
                 trail = (peak + give * brick) if is_short else (peak - give * brick)
                 target = trail
@@ -1576,7 +1577,7 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
                 sls = float(params.get('stop_loss_sigma', 1.0))
                 if sls > 0:
                     stop_loss = entry + sls * dev if is_short else entry - sls * dev
-            target = (entry - arm * dev) if is_short else (entry + arm * dev)
+            target = stored_target if stored_target is not None else ((entry - arm * dev) if is_short else (entry + arm * dev))
             peak = min(px, entry) if is_short else max(px, entry)
             fav = (entry - peak) if is_short else (peak - entry)
             if arm > 0 and give > 0 and fav >= arm * dev:

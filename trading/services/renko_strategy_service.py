@@ -547,10 +547,17 @@ class RenkoStrategyService:
                 signal = "SELL"
                 reason = f"Renko SELL ({renko_timeframe} {st}b red < {htf_vwap_timeframe} VWAP ${v_htf:,.2f}) @ ${close_p:,.2f}"
 
+        target_distance = None
+        if signal in ("BUY", "SELL") and brick > 0:
+            target_distance = float(profit_arm_bricks or 0.0) * brick
+            if target_distance <= 0:
+                target_distance = None
+
         return {
             "signal": signal,
             "reason": reason,
             "price": raw_close,
+            "target_distance": target_distance,
             "fast_ema": None,
             "slow_ema": None,
             "details": {
