@@ -40,7 +40,7 @@
                 <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">{{ a.strategy }}</span>
             </div>
             {% if chart_a_url %}
-            <iframe src="{{ chart_a_url }}" title="{{ acct_a.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
+            <iframe id="chart-a-iframe" src="{{ chart_a_url }}" title="{{ acct_a.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
             {% else %}
             <div class="flex-1 flex items-center justify-center text-xs text-gray-500">No {{ symbol }} bot in {{ acct_a.name }}.</div>
             {% endif %}
@@ -51,7 +51,7 @@
                 <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">{{ b.strategy }}</span>
             </div>
             {% if chart_b_url %}
-            <iframe src="{{ chart_b_url }}" title="{{ acct_b.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
+            <iframe id="chart-b-iframe" src="{{ chart_b_url }}" title="{{ acct_b.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
             {% else %}
             <div class="flex-1 flex items-center justify-center text-xs text-gray-500">No {{ symbol }} bot in {{ acct_b.name }}.</div>
             {% endif %}
@@ -63,7 +63,7 @@
         <div class="glass-card p-4">
             <h3 class="text-sm font-bold mb-2 flex items-center justify-between">
                 <span class="text-cyan-300">Trades · {{ acct_a.name }}</span>
-                <span class="text-[10px] font-mono text-gray-500">{{ a.closed_trades }} closed / {{ a.open_positions }} open</span>
+                <span id="count-a" class="text-[10px] font-mono text-gray-500">{{ a.closed_trades }} closed / {{ a.open_positions }} open</span>
             </h3>
             <div class="overflow-y-auto max-h-[360px]">
                 <table class="w-full text-[11px] text-left whitespace-nowrap">
@@ -74,7 +74,7 @@
                             <th class="py-1.5 pr-2 text-right">Qty</th><th class="py-1.5 text-right">PnL</th>
                         </tr>
                     </thead>
-                    <tbody class="font-mono divide-y divide-gray-800/60">
+                    <tbody id="trades-a-body" class="font-mono divide-y divide-gray-800/60">
                         {% for t in a.trades %}
                         <tr class="hover:bg-gray-800/30">
                             <td class="py-1 pr-2 text-gray-400">{{ t.entry_time|date:"d M H:i" }}</td>
@@ -94,7 +94,7 @@
         <div class="glass-card p-4">
             <h3 class="text-sm font-bold mb-2 flex items-center justify-between">
                 <span class="text-violet-300">Trades · {{ acct_b.name }}</span>
-                <span class="text-[10px] font-mono text-gray-500">{{ b.closed_trades }} closed / {{ b.open_positions }} open</span>
+                <span id="count-b" class="text-[10px] font-mono text-gray-500">{{ b.closed_trades }} closed / {{ b.open_positions }} open</span>
             </h3>
             <div class="overflow-y-auto max-h-[360px]">
                 <table class="w-full text-[11px] text-left whitespace-nowrap">
@@ -105,7 +105,7 @@
                             <th class="py-1.5 pr-2 text-right">Qty</th><th class="py-1.5 text-right">PnL</th>
                         </tr>
                     </thead>
-                    <tbody class="font-mono divide-y divide-gray-800/60">
+                    <tbody id="trades-b-body" class="font-mono divide-y divide-gray-800/60">
                         {% for t in b.trades %}
                         <tr class="hover:bg-gray-800/30">
                             <td class="py-1 pr-2 text-gray-400">{{ t.entry_time|date:"d M H:i" }}</td>
@@ -137,7 +137,7 @@
                         <th class="py-2 pl-3 text-right">Δ (A−B)</th>
                     </tr>
                 </thead>
-                <tbody class="font-mono divide-y divide-gray-800/60">
+                <tbody id="metrics-body" class="font-mono divide-y divide-gray-800/60">
                     {% for m in metrics %}
                     <tr class="hover:bg-gray-800/30">
                         <td class="py-1.5 pr-4 text-gray-400">{{ m.label }}</td>
@@ -153,5 +153,46 @@
     {% else %}
     <div class="mt-8 text-center text-gray-500 text-sm">Could not find both accounts for {{ symbol }}.</div>
     {% endif %}
+
+<script>
+(function(){
+  const url = new URL(window.location.href); url.searchParams.set('format','json');
+  const fmt = (n)=>Number(n).toFixed(2);
+  function metricRow(m){
+    const aw = m.winner==='a'?'text-emerald-300 font-bold':(m.winner==='b'?'text-gray-400':'text-cyan-100');
+    const bw = m.winner==='b'?'text-emerald-300 font-bold':(m.winner==='a'?'text-gray-400':'text-violet-100');
+    return `<tr class="hover:bg-gray-800/30"><td class="py-1.5 pr-4 text-gray-400">${m.label}</td><td class="py-1.5 px-3 text-right ${aw}">${m.a}</td><td class="py-1.5 px-3 text-right ${bw}">${m.b}</td><td class="py-1.5 pl-3 text-right ${m.delta_cls}">${m.delta}</td></tr>`;
+  }
+  function tradeRow(t){
+    const sideCls = t.side==='SHORT'?'bg-rose-500/20 text-rose-300':'bg-emerald-500/20 text-emerald-300';
+    const pnl = t.pnl; const pnlCls = pnl==null?'text-gray-500':(pnl>=0?'text-emerald-400':'text-rose-400');
+    const pnlTxt = pnl==null?'open':((pnl>=0?'+':'')+'$'+pnl.toFixed(2));
+    return `<tr class="hover:bg-gray-800/30"><td class="py-1 pr-2 text-gray-400">${t.time}</td><td class="py-1 pr-2"><span class="px-1.5 py-0.5 rounded text-[9px] ${sideCls}">${t.side}</span></td><td class="py-1 pr-2 text-right text-gray-300">${fmt(t.entry)}</td><td class="py-1 pr-2 text-right text-gray-300">${t.exit==null?'—':fmt(t.exit)}</td><td class="py-1 pr-2 text-right text-gray-400">${t.qty}</td><td class="py-1 text-right font-bold ${pnlCls}">${pnlTxt}</td></tr>`;
+  }
+  const empty = (c)=>`<tr><td colspan="${c}" class="py-3 text-center text-gray-500">No trades.</td></tr>`;
+  let lastA=-1,lastB=-1;
+  function reloadCharts(){
+    const fa=document.getElementById('chart-a-iframe'); const fb=document.getElementById('chart-b-iframe');
+    if(fa) fa.src=fa.src; if(fb) fb.src=fb.src;
+  }
+  async function refresh(){
+    try{
+      const r = await fetch(url.toString(), {headers:{'X-Requested-With':'fetch'}, cache:'no-store'});
+      const d = await r.json();
+      if(!d.ok) return;
+      const mb=document.getElementById('metrics-body'); if(mb) mb.innerHTML=d.metrics.map(metricRow).join('');
+      const ta=document.getElementById('trades-a-body'); if(ta) ta.innerHTML=d.a.trades.length?d.a.trades.map(tradeRow).join(''):empty(6);
+      const tb=document.getElementById('trades-b-body'); if(tb) tb.innerHTML=d.b.trades.length?d.b.trades.map(tradeRow).join(''):empty(6);
+      const ca=document.getElementById('count-a'); if(ca) ca.textContent=`${d.a.closed} closed / ${d.a.open} open`;
+      const cb=document.getElementById('count-b'); if(cb) cb.textContent=`${d.b.closed} closed / ${d.b.open} open`;
+      const na=d.a.closed+d.a.open, nb=d.b.closed+d.b.open;
+      if((lastA>=0 && na!==lastA) || (lastB>=0 && nb!==lastB)) reloadCharts();
+      lastA=na; lastB=nb;
+    }catch(e){}
+  }
+  setInterval(refresh, 10000);
+  setInterval(reloadCharts, 60000);
+})();
+</script>
 </body>
 </html>

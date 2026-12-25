@@ -803,6 +803,31 @@ def compare_symbol_accounts_view(request, symbol, account_a, account_b):
     chart_a = (reverse('trading:bot_trades_chart', args=[a['bot'].id]) + '?at=end&live=1') if (a and a['bot']) else None
     chart_b = (reverse('trading:bot_trades_chart', args=[b['bot'].id]) + '?at=end&live=1') if (b and b['bot']) else None
 
+    def _trade_json(stat):
+        rows = []
+        for t in (stat['trades'] if stat else []):
+            et = t['entry_time']
+            rows.append({
+                'time': timezone.localtime(et).strftime('%d %b %H:%M') if et else '',
+                'side': t['side'],
+                'entry': round(t['entry_price'], 2),
+                'exit': round(t['exit_price'], 2) if t['exit_price'] is not None else None,
+                'qty': round(t['quantity'], 4),
+                'pnl': round(t['pnl'], 2) if t['pnl'] is not None else None,
+            })
+        return rows
+
+    if request.GET.get('format') == 'json':
+        return JsonResponse({
+            'ok': True,
+            'symbol': symbol,
+            'metrics': metrics,
+            'a': {'name': acct_a.name if acct_a else '', 'closed': (a or {}).get('closed_trades', 0),
+                  'open': (a or {}).get('open_positions', 0), 'trades': _trade_json(a)},
+            'b': {'name': acct_b.name if acct_b else '', 'closed': (b or {}).get('closed_trades', 0),
+                  'open': (b or {}).get('open_positions', 0), 'trades': _trade_json(b)},
+        })
+
     return render(request, 'trading/compare_symbol.html', {
         'symbol': symbol,
         'acct_a': acct_a,
