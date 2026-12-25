@@ -596,6 +596,13 @@ class StdDevStrategyService:
                         "BUYCLOSE",
                         f"StdDev Long Profit Guard: {gain_sigma:.2f}σ peak ({peak:.2f}) → close (${close_p:,.2f}) <= guard (${guard:,.2f}) | {slope_txt}",
                     )
+                if guard is not None and low_p <= guard:
+                    # Intrabar trail hit: exit at the guard price, not the close.
+                    state["exit_price"] = float(guard)
+                    return (
+                        "BUYCLOSE",
+                        f"StdDev Long Profit Guard (intrabar): {gain_sigma:.2f}σ peak ({peak:.2f}) → low (${low_p:,.2f}) <= guard (${guard:,.2f}) | {slope_txt}",
+                    )
             else:
                 trough = min(float(state.get("peak_close", entry_p)), close_p)
                 state["peak_close"] = trough
@@ -613,6 +620,13 @@ class StdDevStrategyService:
                     return (
                         "SELLCLOSE",
                         f"StdDev Short Profit Guard: {gain_sigma:.2f}σ peak ({trough:.2f}) → close (${close_p:,.2f}) >= guard (${guard:,.2f}) | {slope_txt}",
+                    )
+                if guard is not None and high_p >= guard:
+                    # Intrabar trail hit: exit at the guard price, not the close.
+                    state["exit_price"] = float(guard)
+                    return (
+                        "SELLCLOSE",
+                        f"StdDev Short Profit Guard (intrabar): {gain_sigma:.2f}σ peak ({trough:.2f}) → high (${high_p:,.2f}) >= guard (${guard:,.2f}) | {slope_txt}",
                     )
 
         exit_vwap_raw = row.get("exit_vwap", np.nan)
@@ -780,6 +794,13 @@ class StdDevStrategyService:
                 prev_row = eval_row
                 if exit_sig is not None:
                     signal, reason = cls._flip_if_confirmed(exit_sig, exit_reason, eval_row)
+                    if signal in ("BUYCLOSE", "SELLCLOSE"):
+                        eval_ts = eval_row.name
+                        if trail_state.get("exit_price") is not None:
+                            eval_price = float(trail_state["exit_price"])
+                            is_intrabar_exit = True
+                        else:
+                            eval_price = float(eval_row["close"])
                     break
             # Exits are evaluated only on closed candles. Evaluating the forming
             # candle produced wick-driven "intrabar" closes that were net negative
@@ -1007,11 +1028,12 @@ class StdDevStrategyService:
                 )
 
                 if exit_sig is not None:
-                    exit_fee = qty * close_p * fee_pct
+                    exit_p = float(open_pos["trail_state"].get("exit_price") or close_p)
+                    exit_fee = qty * exit_p * fee_pct
                     gross = (
-                        (close_p - open_pos["entry_price"]) * qty
+                        (exit_p - open_pos["entry_price"]) * qty
                         if open_pos["side"] == "LONG"
-                        else (open_pos["entry_price"] - close_p) * qty
+                        else (open_pos["entry_price"] - exit_p) * qty
                     )
                     net_pnl = gross - open_pos["entry_fee"] - exit_fee
                     pnl_pct = (net_pnl / open_pos["cost"] * 100.0) if open_pos["cost"] else 0.0
@@ -1027,7 +1049,7 @@ class StdDevStrategyService:
                         "status": "CLOSED",
                         "side": open_pos["side"],
                         "entry_price": open_pos["entry_price"],
-                        "exit_price": close_p,
+                        "exit_price": exit_p,
                         "quantity": qty,
                         "pnl": round(net_pnl, 2),
                         "pnl_pct": round(pnl_pct, 2),
@@ -1041,7 +1063,7 @@ class StdDevStrategyService:
                         "timestamp": ts.isoformat(),
                         "symbol": symbol,
                         "signal": exit_sig,
-                        "price": close_p,
+                        "price": exit_p,
                         "executed": True,
                         "message": tagged_exit,
                         "slope": str(row["slope"]),
