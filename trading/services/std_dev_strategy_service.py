@@ -49,6 +49,31 @@ class StdDevStrategyService:
         return out
 
     @classmethod
+    @staticmethod
+    def compute_adx(df: pd.DataFrame, period: int = 14) -> pd.Series:
+        """Wilder's Average Directional Index (14) on the given OHLC frame."""
+        period = max(2, int(period or 14))
+        high = df["high"]
+        low = df["low"]
+        close = df["close"]
+        up = high.diff()
+        down = -low.diff()
+        plus_dm = np.where((up > down) & (up > 0), up, 0.0)
+        minus_dm = np.where((down > up) & (down > 0), down, 0.0)
+        tr = pd.concat([
+            (high - low).abs(),
+            (high - close.shift()).abs(),
+            (low - close.shift()).abs(),
+        ], axis=1).max(axis=1)
+        alpha = 1.0 / period
+        atr = tr.ewm(alpha=alpha, adjust=False, min_periods=period).mean()
+        plus_di = 100.0 * pd.Series(plus_dm, index=df.index).ewm(alpha=alpha, adjust=False, min_periods=period).mean() / atr
+        minus_di = 100.0 * pd.Series(minus_dm, index=df.index).ewm(alpha=alpha, adjust=False, min_periods=period).mean() / atr
+        di_sum = (plus_di + minus_di).replace(0, np.nan)
+        dx = 100.0 * (plus_di - minus_di).abs() / di_sum
+        adx = dx.ewm(alpha=alpha, adjust=False, min_periods=period).mean()
+        return adx.fillna(0.0)
+
     def prepare_dataframe(
         cls,
         df: pd.DataFrame,
@@ -66,6 +91,9 @@ class StdDevStrategyService:
         exit_body_multiplier: float = 0.75,
         htf_vwap_timeframe: str = "1h",
         vwap_state_entry: bool = False,
+        use_adx: bool = False,
+        adx_threshold: float = 20.0,
+        adx_period: int = 14,
     ) -> pd.DataFrame:
         """Compute regression bands, entry/exit VWAPs, and next-candle-confirmed signals."""
         n = len(df)
@@ -191,6 +219,10 @@ class StdDevStrategyService:
         out["body"] = (out["close"] - out["open"]).abs()
         out["body_avg"] = out["body"].rolling(window=14, min_periods=1).mean()
 
+        # ADX trend-strength filter (only enter when ADX >= threshold).
+        out["adx"] = cls.compute_adx(out, period=int(adx_period or 14)).to_numpy(dtype=float)
+        adx_ok = (out["adx"] >= float(adx_threshold)) if use_adx else pd.Series(True, index=out.index)
+
         prev_close = out["close"].shift(1)
         prev_vwap = out["vwap"].shift(1)
         prev_exit_vwap = out["exit_vwap"].shift(1)
@@ -232,11 +264,11 @@ class StdDevStrategyService:
             # Decision is driven purely by VWAP state: no slope and no fresh cross
             # requirement. Enter when price is on the correct side of BOTH the
             # rolling entry VWAP and the HTF (e.g. 15m) VWAP.
-            buy_state = (out["close"] > out["vwap"]) & above_1h
-            sell_state = (out["close"] < out["vwap"]) & below_1h
+            buy_state = (out["close"] > out["vwap"]) & above_1h & adx_ok
+            sell_state = (out["close"] < out["vwap"]) & below_1h & adx_ok
         else:
-            buy_state = pos_trend & buy_confirm & above_1h
-            sell_state = neg_trend & sell_confirm & below_1h
+            buy_state = pos_trend & buy_confirm & above_1h & adx_ok
+            sell_state = neg_trend & sell_confirm & below_1h & adx_ok
 
         out["buy_signal"] = np.where(buy_state, out["close"], np.nan)
         out["sell_signal"] = np.where(sell_state, out["close"], np.nan)
@@ -645,6 +677,9 @@ class StdDevStrategyService:
         open_entry_price: Optional[float] = None,
         htf_vwap_timeframe: str = "1h",
         vwap_state_entry: bool = False,
+        use_adx: bool = False,
+        adx_threshold: float = 20.0,
+        adx_period: int = 14,
     ) -> Dict[str, Any]:
         """Evaluate the latest fully closed candle (row -2) for StdDev Regression."""
         if len(df) < 20:
@@ -663,6 +698,9 @@ class StdDevStrategyService:
             exit_confirm_bars=exit_confirm_bars,
             htf_vwap_timeframe=htf_vwap_timeframe,
             vwap_state_entry=vwap_state_entry,
+            use_adx=use_adx,
+            adx_threshold=adx_threshold,
+            adx_period=adx_period,
         )
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
@@ -809,6 +847,9 @@ class StdDevStrategyService:
         htf_bias: Optional[pd.Series] = None,
         htf_vwap_timeframe: str = "1h",
         vwap_state_entry: bool = False,
+        use_adx: bool = False,
+        adx_threshold: float = 20.0,
+        adx_period: int = 14,
     ) -> Dict[str, Any]:
         """Run a backtest of the StandardDeviation regression channel strategy.
 
@@ -833,6 +874,9 @@ class StdDevStrategyService:
             exit_confirm_bars=exit_confirm_bars,
             htf_vwap_timeframe=htf_vwap_timeframe,
             vwap_state_entry=vwap_state_entry,
+            use_adx=use_adx,
+            adx_threshold=adx_threshold,
+            adx_period=adx_period,
         )
 
         open_pos: Optional[Dict[str, Any]] = None

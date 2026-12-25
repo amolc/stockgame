@@ -1187,6 +1187,9 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
             exit_body_multiplier=float(params.get('exit_body_multiplier', 0.75)),
             htf_vwap_timeframe=str(params.get('htf_vwap_timeframe', '1h')),
             vwap_state_entry=bool(params.get('vwap_state_entry', False)),
+            use_adx=bool(params.get('use_adx', False)),
+            adx_threshold=float(params.get('adx_threshold', 20.0)),
+            adx_period=int(params.get('adx_period', 14)),
         )
     elif strat in ('vwap', 'vwap_both'):
         from trading.services.vwap_strategy_service import VwapStrategyService
@@ -1855,6 +1858,9 @@ def api_status_view(request):
                     exit_body_multiplier=float(s_params.get('exit_body_multiplier', 0.75)),
                     htf_vwap_timeframe=str(s_params.get('htf_vwap_timeframe', '1h')),
                     vwap_state_entry=bool(s_params.get('vwap_state_entry', False)),
+                    use_adx=bool(s_params.get('use_adx', False)),
+                    adx_threshold=float(s_params.get('adx_threshold', 20.0)),
+                    adx_period=int(s_params.get('adx_period', 14)),
                 ).tail(120)
                 chart_pivots = []
                 chart_data = {
@@ -2202,6 +2208,9 @@ def api_backtest_view(request):
                 exit_body_multiplier=exit_body_multiplier,
                 htf_vwap_timeframe=str(payload.get('htf_vwap_timeframe', '1h')),
                 vwap_state_entry=bool(payload.get('vwap_state_entry', False)),
+                use_adx=bool(payload.get('use_adx', False)),
+                adx_threshold=float(payload.get('adx_threshold', 20.0)),
+                adx_period=int(payload.get('adx_period', 14)),
                 profit_lock_sigma=profit_lock_sigma,
                 profit_lock_gap_sigma=profit_lock_gap_sigma,
                 profit_arm_sigma=profit_arm_sigma,
@@ -2367,6 +2376,9 @@ def api_bot_simulate_view(request, bot_id: int):
                 exit_body_multiplier=max(0.1, pick_float('exit_body_multiplier', float(params.get('exit_body_multiplier', 0.75)))),
                 htf_vwap_timeframe=str(params.get('htf_vwap_timeframe', '1h')),
                 vwap_state_entry=bool(params.get('vwap_state_entry', False)),
+                use_adx=bool(params.get('use_adx', False)),
+                adx_threshold=float(params.get('adx_threshold', 20.0)),
+                adx_period=int(params.get('adx_period', 14)),
                 profit_lock_sigma=pick_float('profit_lock_sigma', float(params.get('profit_lock_sigma', 1.25))),
                 profit_lock_gap_sigma=pick_float('profit_lock_gap_sigma', float(params.get('profit_lock_gap_sigma', 0.75))),
                 profit_arm_sigma=pick_float('profit_arm_sigma', float(params.get('profit_arm_sigma', 1.2))),
