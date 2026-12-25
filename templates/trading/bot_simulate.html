@@ -78,7 +78,7 @@
             <div id="sim-kpi-net-card" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex-1 min-w-0 px-2 py-1 flex items-center gap-1.5">
                 <span id="sim-kpi-net-icon" class="w-5 h-5 shrink-0 rounded-full bg-emerald-500/15 text-emerald-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-up text-[11px]"></i></span>
                 <div class="min-w-0">
-                    <div class="text-[8px] uppercase tracking-wider text-gray-400">Net P&amp;L</div>
+                    <div class="text-[8px] uppercase tracking-wider text-gray-400 truncate"><span class="text-white font-bold normal-case">{{ bot.symbol }}</span> · Net P&amp;L</div>
                     <div id="sim-kpi-net" class="text-xs font-bold font-mono text-emerald-300 truncate">--</div>
                     <div id="sim-kpi-net-pct" class="text-[8px] font-mono text-emerald-400/80 truncate">--</div>
                 </div>
@@ -122,12 +122,6 @@
             </div>
         </div>
         {% endif %}
-        <div class="px-4 py-1 border-b border-gray-800 bg-[#0d1117]/70 shrink-0">
-            <div id="sim-stats-body">
-                <div id="sim-stats-grid" class="grid grid-cols-3 gap-0 rounded-lg border border-gray-800 bg-[#0d1117]/60 overflow-hidden divide-x divide-gray-800/60"></div>
-                <div id="sim-stats-detail" class="hidden"></div>
-            </div>
-        </div>
         {% if sim_source == 'trades' %}
         <div class="px-4 py-1 border-b border-emerald-500/20 bg-emerald-500/5 shrink-0 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1 min-w-0">
@@ -296,6 +290,12 @@
                     </div>
                     <canvas id="sim-pnl-chart" class="w-full block rounded border border-gray-800 bg-[#05080c]" height="86" style="height:86px"></canvas>
                 </div>
+        <div class="px-4 py-1 border-b border-gray-800 bg-[#0d1117]/70 shrink-0">
+            <div id="sim-stats-body">
+                <div id="sim-stats-grid" class="grid grid-cols-3 gap-0 rounded-lg border border-gray-800 bg-[#0d1117]/60 overflow-hidden divide-x divide-gray-800/60"></div>
+                <div id="sim-stats-detail" class="hidden"></div>
+            </div>
+        </div>
                 <div class="border-t border-gray-800 bg-[#0d1117]/80 px-4 py-1.5 shrink-0">
                     <div class="flex items-center justify-between mb-1">
                         <div class="text-[10px] uppercase tracking-wider text-gray-400">Realised PnL by exit</div>
