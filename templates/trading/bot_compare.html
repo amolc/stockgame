@@ -50,11 +50,11 @@
             const tradesUrl = "{% url 'trading:api_bot_trades_replay' bot.id %}";
             const simUrl = "{% url 'trading:api_bot_simulate' bot.id %}";
 
-            function postJson(url) {
+            function postJson(url, body) {
                 return fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-                    body: '{}',
+                    body: JSON.stringify(body || {}),
                 }).then(r => r.json());
             }
 
@@ -101,7 +101,12 @@
             const moneyFmt = (v) => Number.isFinite(v) ? money(v) : '--';
             const pfFmt = (v) => !Number.isFinite(v) ? '∞' : num(v, 2);
 
-            Promise.all([postJson(tradesUrl), postJson(simUrl)]).then(([a, b]) => {
+            // Fetch the actual replay first so the backtest runs at the same size.
+            postJson(tradesUrl).then((a) => {
+                const qty = Number(a && a.sim_meta && a.sim_meta.qty);
+                const simBody = (Number.isFinite(qty) && qty > 0) ? { params: { qty } } : {};
+                return postJson(simUrl, simBody).then((b) => ({ a, b }));
+            }).then(({ a, b }) => {
                 if (!a || a.ok === false || !b || b.ok === false) {
                     document.getElementById('cmp-status').textContent = 'metrics unavailable';
                     return;
