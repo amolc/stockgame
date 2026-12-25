@@ -924,6 +924,7 @@ class StdDevStrategyService:
         adx_period: int = 14,
         entry_buffer_sigma: float = 0.0,
         band_cross_sigma: float = 0.0,
+        min_distance: float = 0.0,
     ) -> Dict[str, Any]:
         """Run a backtest of the StandardDeviation regression channel strategy.
 
@@ -933,6 +934,8 @@ class StdDevStrategyService:
         """
         if len(df) < 20:
             raise ValueError("Need at least 20 candles to run StandardDeviation backtest.")
+        if min_distance and float(min_distance) > 0:
+            vol_stop_distance = max(float(vol_stop_distance or 0.0), float(min_distance))
 
         df_calc = cls.prepare_dataframe(
             to_heikin_ashi(df),
