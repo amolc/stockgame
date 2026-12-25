@@ -94,6 +94,7 @@ class StdDevStrategyService:
         use_adx: bool = False,
         adx_threshold: float = 20.0,
         adx_period: int = 14,
+        entry_buffer_sigma: float = 0.0,
     ) -> pd.DataFrame:
         """Compute regression bands, entry/exit VWAPs, and next-candle-confirmed signals."""
         n = len(df)
@@ -269,6 +270,15 @@ class StdDevStrategyService:
         else:
             buy_state = pos_trend & buy_confirm & above_1h & adx_ok
             sell_state = neg_trend & sell_confirm & below_1h & adx_ok
+
+        # Deadband: require price to be at least entry_buffer_sigma * σ beyond the
+        # entry VWAP so entries hugging the line (flat/choppy) are skipped.
+        buf_mult = float(entry_buffer_sigma or 0.0)
+        if buf_mult > 0:
+            dist = out["close"] - out["vwap"]
+            buf = out["deviation"].fillna(0.0) * buf_mult
+            buy_state = buy_state & (dist >= buf)
+            sell_state = sell_state & (-dist >= buf)
 
         out["buy_signal"] = np.where(buy_state, out["close"], np.nan)
         out["sell_signal"] = np.where(sell_state, out["close"], np.nan)
@@ -680,6 +690,7 @@ class StdDevStrategyService:
         use_adx: bool = False,
         adx_threshold: float = 20.0,
         adx_period: int = 14,
+        entry_buffer_sigma: float = 0.0,
     ) -> Dict[str, Any]:
         """Evaluate the latest fully closed candle (row -2) for StdDev Regression."""
         if len(df) < 20:
@@ -701,6 +712,7 @@ class StdDevStrategyService:
             use_adx=use_adx,
             adx_threshold=adx_threshold,
             adx_period=adx_period,
+            entry_buffer_sigma=entry_buffer_sigma,
         )
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
@@ -850,6 +862,7 @@ class StdDevStrategyService:
         use_adx: bool = False,
         adx_threshold: float = 20.0,
         adx_period: int = 14,
+        entry_buffer_sigma: float = 0.0,
     ) -> Dict[str, Any]:
         """Run a backtest of the StandardDeviation regression channel strategy.
 
@@ -877,6 +890,7 @@ class StdDevStrategyService:
             use_adx=use_adx,
             adx_threshold=adx_threshold,
             adx_period=adx_period,
+            entry_buffer_sigma=entry_buffer_sigma,
         )
 
         open_pos: Optional[Dict[str, Any]] = None

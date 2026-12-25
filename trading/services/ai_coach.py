@@ -592,6 +592,7 @@ def _run_stddev(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: fl
         use_adx=bool(params.get("use_adx", False)),
         adx_threshold=float(params.get("adx_threshold", 20.0)),
         adx_period=int(params.get("adx_period", 14)),
+        entry_buffer_sigma=float(params.get("entry_buffer_sigma", 0.0)),
         stop_loss_sigma=float(params.get("stop_loss_sigma", 1.0)),
         slope_decay_deg=float(params.get("slope_decay_deg", 20.0)),
         profit_arm_sigma=float(params.get("profit_arm_sigma", 1.2)),

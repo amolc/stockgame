@@ -1190,6 +1190,7 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
             use_adx=bool(params.get('use_adx', False)),
             adx_threshold=float(params.get('adx_threshold', 20.0)),
             adx_period=int(params.get('adx_period', 14)),
+            entry_buffer_sigma=float(params.get('entry_buffer_sigma', 0.0)),
         )
     elif strat in ('vwap', 'vwap_both'):
         from trading.services.vwap_strategy_service import VwapStrategyService
@@ -1861,6 +1862,7 @@ def api_status_view(request):
                     use_adx=bool(s_params.get('use_adx', False)),
                     adx_threshold=float(s_params.get('adx_threshold', 20.0)),
                     adx_period=int(s_params.get('adx_period', 14)),
+                    entry_buffer_sigma=float(s_params.get('entry_buffer_sigma', 0.0)),
                 ).tail(120)
                 chart_pivots = []
                 chart_data = {
@@ -2211,6 +2213,7 @@ def api_backtest_view(request):
                 use_adx=bool(payload.get('use_adx', False)),
                 adx_threshold=float(payload.get('adx_threshold', 20.0)),
                 adx_period=int(payload.get('adx_period', 14)),
+                entry_buffer_sigma=float(payload.get('entry_buffer_sigma', 0.0)),
                 profit_lock_sigma=profit_lock_sigma,
                 profit_lock_gap_sigma=profit_lock_gap_sigma,
                 profit_arm_sigma=profit_arm_sigma,
@@ -2379,6 +2382,7 @@ def api_bot_simulate_view(request, bot_id: int):
                 use_adx=bool(params.get('use_adx', False)),
                 adx_threshold=float(params.get('adx_threshold', 20.0)),
                 adx_period=int(params.get('adx_period', 14)),
+                entry_buffer_sigma=float(params.get('entry_buffer_sigma', 0.0)),
                 profit_lock_sigma=pick_float('profit_lock_sigma', float(params.get('profit_lock_sigma', 1.25))),
                 profit_lock_gap_sigma=pick_float('profit_lock_gap_sigma', float(params.get('profit_lock_gap_sigma', 0.75))),
                 profit_arm_sigma=pick_float('profit_arm_sigma', float(params.get('profit_arm_sigma', 1.2))),
