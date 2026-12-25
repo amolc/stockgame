@@ -16,7 +16,7 @@ class RenkoStrategyService:
         "brick_multiplier": 2.0,
         "entry_bricks": 2,
         "exit_bricks": 2,
-        "htf_vwap_timeframe": "1h",
+        "htf_vwap_timeframe": "15min",
         "htf_vwap_window": 18,
         "entry_vwap_window": 18,
         "tp_atr_mult": 0.0,
@@ -55,7 +55,7 @@ class RenkoStrategyService:
         brick_multiplier: float = 2.0,
         entry_bricks: int = 2,
         exit_bricks: int = 1,
-        htf_vwap_timeframe: str = "1h",
+        htf_vwap_timeframe: str = "15min",
         htf_vwap_window: int = 18,
         entry_vwap_window: int = 18,
         df_1m: Optional[pd.DataFrame] = None,
@@ -73,7 +73,7 @@ class RenkoStrategyService:
         ent_b = max(1, int(entry_bricks or 2))
         ext_b = max(1, int(exit_bricks or 1))
         renko_tf = str(renko_timeframe or "3min")
-        htf_tf = str(htf_vwap_timeframe or "1h")
+        htf_tf = str(htf_vwap_timeframe or "15min")
 
         out["vwap"] = cls._rolling_vwap(out, entry_win)
         out["middle"] = out["vwap"]
@@ -412,7 +412,7 @@ class RenkoStrategyService:
         brick_multiplier: float = 2.0,
         entry_bricks: int = 2,
         exit_bricks: int = 1,
-        htf_vwap_timeframe: str = "1h",
+        htf_vwap_timeframe: str = "15min",
         htf_vwap_window: int = 18,
         entry_vwap_window: int = 18,
         breakeven_wait_min: int = 0,
@@ -586,7 +586,7 @@ class RenkoStrategyService:
         brick_multiplier: float = 2.0,
         entry_bricks: int = 2,
         exit_bricks: int = 1,
-        htf_vwap_timeframe: str = "1h",
+        htf_vwap_timeframe: str = "15min",
         htf_vwap_window: int = 18,
         entry_vwap_window: int = 18,
         breakeven_wait_min: int = 0,

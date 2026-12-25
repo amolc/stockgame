@@ -71,7 +71,7 @@ def _simulate(bot, df, interval: str) -> Dict[str, Any]:
             brick_multiplier=float(params.get("brick_multiplier", 2.0)),
             entry_bricks=max(1, int(params.get("entry_bricks", 2))),
             exit_bricks=max(1, int(params.get("exit_bricks", 2))),
-            htf_vwap_timeframe=str(params.get("htf_vwap_timeframe", "1h")),
+            htf_vwap_timeframe=str(params.get("htf_vwap_timeframe", "15min")),
             htf_vwap_window=max(1, int(params.get("htf_vwap_window", 18))),
             entry_vwap_window=max(1, int(params.get("entry_vwap_window", 18))),
             tp_atr_mult=max(0.0, float(params.get("tp_atr_mult", 0.0))),

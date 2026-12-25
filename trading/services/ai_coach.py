@@ -608,7 +608,7 @@ def _run_renko(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: flo
         brick_multiplier=float(params.get("brick_multiplier", 2.0)),
         entry_bricks=int(params.get("entry_bricks", 2)),
         exit_bricks=int(params.get("exit_bricks", 2)),
-        htf_vwap_timeframe=str(params.get("htf_vwap_timeframe", "1h")),
+        htf_vwap_timeframe=str(params.get("htf_vwap_timeframe", "15min")),
         htf_vwap_window=int(params.get("htf_vwap_window", 18)),
         entry_vwap_window=int(params.get("entry_vwap_window", 18)),
         tp_atr_mult=float(params.get("tp_atr_mult", 0.0)),

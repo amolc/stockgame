@@ -1336,7 +1336,9 @@ function buildScene(data) {
   liveSymbol = String(chart.symbol || simConfig?.symbol || '').toLowerCase();
   liveInterval = String(chart.interval || simConfig?.interval || '').toLowerCase();
   setText('sim-title', `${chart.symbol || simConfig.symbol} · ${chart.interval || simConfig.interval}`);
-  const modeLabel = candleMode === 'renko' ? 'Renko (15m) · 1h VWAP' : (candleMode === 'candle' ? 'Candlestick (Raw)' : 'Heikin-Ashi');
+  const renkoTf = String(simConfig?.params?.renko_timeframe || '3min');
+  const vwapTf = String(simConfig?.params?.htf_vwap_timeframe || '15min');
+  const modeLabel = candleMode === 'renko' ? `Renko (${renkoTf}) · ${vwapTf} VWAP` : (candleMode === 'candle' ? 'Candlestick (Raw)' : 'Heikin-Ashi');
   setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · ${modeLabel} · ${n} ${isRenko ? 'bricks' : 'candles'} · windowed replay · press Play to pause`);
   document.querySelectorAll('.sim-candle-btn').forEach((btn) => {
     const active = btn.dataset.candle === candleMode;
