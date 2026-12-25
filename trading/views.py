@@ -491,8 +491,10 @@ def accounts_view(request):
         day_losses = sum(1 for t in day_closed if t.pnl <= 0)
         day_pnl = sum((t.pnl for t in day_closed), Decimal('0'))
         day_open = sum(1 for t in day_trades if t.status != 'CLOSED')
+        peer = next((x for x in accounts if x.id != acct.id), acct)
         breakdown.append({
             'account': acct,
+            'compare_peer_id': peer.id,
             'bots': bot_rows,
             'wins': total_wins,
             'losses': total_losses,
