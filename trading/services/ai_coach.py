@@ -588,6 +588,7 @@ def _run_stddev(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: fl
         exit_confirm_bars=int(params.get("exit_confirm_bars", 1)),
         exit_body_multiplier=float(params.get("exit_body_multiplier", 0.75)),
         htf_vwap_timeframe=str(params.get("htf_vwap_timeframe", "1h")),
+        vwap_state_entry=bool(params.get("vwap_state_entry", False)),
         stop_loss_sigma=float(params.get("stop_loss_sigma", 1.0)),
         slope_decay_deg=float(params.get("slope_decay_deg", 20.0)),
         profit_arm_sigma=float(params.get("profit_arm_sigma", 1.2)),

@@ -65,6 +65,7 @@ class StdDevStrategyService:
         exit_confirm_bars: int = 1,
         exit_body_multiplier: float = 0.75,
         htf_vwap_timeframe: str = "1h",
+        vwap_state_entry: bool = False,
     ) -> pd.DataFrame:
         """Compute regression bands, entry/exit VWAPs, and next-candle-confirmed signals."""
         n = len(df)
@@ -227,8 +228,18 @@ class StdDevStrategyService:
         above_1h = out["close"] > out["vwap_1h"]
         below_1h = out["close"] < out["vwap_1h"]
 
-        out["buy_signal"] = np.where(pos_trend & buy_confirm & above_1h, out["close"], np.nan)
-        out["sell_signal"] = np.where(neg_trend & sell_confirm & below_1h, out["close"], np.nan)
+        if vwap_state_entry:
+            # Decision is driven purely by VWAP state: no slope and no fresh cross
+            # requirement. Enter when price is on the correct side of BOTH the
+            # rolling entry VWAP and the HTF (e.g. 15m) VWAP.
+            buy_state = (out["close"] > out["vwap"]) & above_1h
+            sell_state = (out["close"] < out["vwap"]) & below_1h
+        else:
+            buy_state = pos_trend & buy_confirm & above_1h
+            sell_state = neg_trend & sell_confirm & below_1h
+
+        out["buy_signal"] = np.where(buy_state, out["close"], np.nan)
+        out["sell_signal"] = np.where(sell_state, out["close"], np.nan)
         out["exit_long_signal"] = exit_long.fillna(False)
         out["exit_short_signal"] = exit_short.fillna(False)
         out["entry_vwap_window"] = entry_window
@@ -633,6 +644,7 @@ class StdDevStrategyService:
         open_entry_time: Optional[Any] = None,
         open_entry_price: Optional[float] = None,
         htf_vwap_timeframe: str = "1h",
+        vwap_state_entry: bool = False,
     ) -> Dict[str, Any]:
         """Evaluate the latest fully closed candle (row -2) for StdDev Regression."""
         if len(df) < 20:
@@ -650,6 +662,7 @@ class StdDevStrategyService:
             entry_confirm_bars=entry_confirm_bars,
             exit_confirm_bars=exit_confirm_bars,
             htf_vwap_timeframe=htf_vwap_timeframe,
+            vwap_state_entry=vwap_state_entry,
         )
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
@@ -795,6 +808,7 @@ class StdDevStrategyService:
         chart_tail_n: int = 240,
         htf_bias: Optional[pd.Series] = None,
         htf_vwap_timeframe: str = "1h",
+        vwap_state_entry: bool = False,
     ) -> Dict[str, Any]:
         """Run a backtest of the StandardDeviation regression channel strategy.
 
@@ -818,6 +832,7 @@ class StdDevStrategyService:
             entry_confirm_bars=entry_confirm_bars,
             exit_confirm_bars=exit_confirm_bars,
             htf_vwap_timeframe=htf_vwap_timeframe,
+            vwap_state_entry=vwap_state_entry,
         )
 
         open_pos: Optional[Dict[str, Any]] = None

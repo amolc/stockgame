@@ -160,6 +160,7 @@ def _run_bot_cycle_locked(
             profit_giveback_sigma=float(params.get('profit_giveback_sigma', 0.25)),
             exit_trend_gate=int(params.get('exit_trend_gate', 1)),
             htf_vwap_timeframe=str(params.get('htf_vwap_timeframe', '1h')),
+            vwap_state_entry=bool(params.get('vwap_state_entry', False)),
             stop_loss_sigma=float(params.get('stop_loss_sigma', 1.0)),
             trail_sigma=float(params.get('trail_sigma', 1.0)),
             slope_decay_deg=float(params.get('slope_decay_deg', 20.0)),
