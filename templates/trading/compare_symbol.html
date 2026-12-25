@@ -85,9 +85,9 @@
                 <table class="w-full text-[11px] text-left whitespace-nowrap">
                     <thead class="text-[9px] uppercase tracking-wider text-gray-500 border-b border-gray-800 sticky top-0 bg-[#161b22]">
                         <tr>
-                            <th class="py-1.5 pr-2">Time (IST)</th><th class="py-1.5 pr-2">Side</th>
+                            <th class="py-1.5 pr-2">Entry (IST)</th><th class="py-1.5 pr-2">Side</th>
                             <th class="py-1.5 pr-2 text-right">Entry</th><th class="py-1.5 pr-2 text-right">Exit</th>
-                            <th class="py-1.5 pr-2 text-right">Qty</th><th class="py-1.5 text-right">PnL</th>
+                            <th class="py-1.5 pr-2">Exit (IST)</th><th class="py-1.5 pr-2 text-right">Qty</th><th class="py-1.5 text-right">PnL</th>
                         </tr>
                     </thead>
                     <tbody id="trades-a-body" class="font-mono divide-y divide-gray-800/60">
@@ -97,11 +97,12 @@
                             <td class="py-1 pr-2"><span class="px-1.5 py-0.5 rounded text-[9px] {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span></td>
                             <td class="py-1 pr-2 text-right text-gray-300">{{ t.entry_price|floatformat:2 }}</td>
                             <td class="py-1 pr-2 text-right text-gray-300">{% if t.exit_price %}{{ t.exit_price|floatformat:2 }}{% else %}—{% endif %}</td>
+                            <td class="py-1 pr-2 text-gray-400 whitespace-nowrap">{% if t.exit_time %}{{ t.exit_time|date:"d M H:i" }}{% else %}—{% endif %}</td>
                             <td class="py-1 pr-2 text-right text-gray-400">{{ t.quantity|floatformat:4 }}</td>
                             <td class="py-1 text-right font-bold {% if t.pnl is None %}text-gray-500{% elif t.pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if t.pnl is None %}open{% else %}{% if t.pnl >= 0 %}+{% endif %}${{ t.pnl|floatformat:2 }}{% endif %}</td>
                         </tr>
                         {% empty %}
-                        <tr><td colspan="6" class="py-3 text-center text-gray-500">No trades.</td></tr>
+                        <tr><td colspan="7" class="py-3 text-center text-gray-500">No trades.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -116,9 +117,9 @@
                 <table class="w-full text-[11px] text-left whitespace-nowrap">
                     <thead class="text-[9px] uppercase tracking-wider text-gray-500 border-b border-gray-800 sticky top-0 bg-[#161b22]">
                         <tr>
-                            <th class="py-1.5 pr-2">Time (IST)</th><th class="py-1.5 pr-2">Side</th>
+                            <th class="py-1.5 pr-2">Entry (IST)</th><th class="py-1.5 pr-2">Side</th>
                             <th class="py-1.5 pr-2 text-right">Entry</th><th class="py-1.5 pr-2 text-right">Exit</th>
-                            <th class="py-1.5 pr-2 text-right">Qty</th><th class="py-1.5 text-right">PnL</th>
+                            <th class="py-1.5 pr-2">Exit (IST)</th><th class="py-1.5 pr-2 text-right">Qty</th><th class="py-1.5 text-right">PnL</th>
                         </tr>
                     </thead>
                     <tbody id="trades-b-body" class="font-mono divide-y divide-gray-800/60">
@@ -128,11 +129,12 @@
                             <td class="py-1 pr-2"><span class="px-1.5 py-0.5 rounded text-[9px] {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span></td>
                             <td class="py-1 pr-2 text-right text-gray-300">{{ t.entry_price|floatformat:2 }}</td>
                             <td class="py-1 pr-2 text-right text-gray-300">{% if t.exit_price %}{{ t.exit_price|floatformat:2 }}{% else %}—{% endif %}</td>
+                            <td class="py-1 pr-2 text-gray-400 whitespace-nowrap">{% if t.exit_time %}{{ t.exit_time|date:"d M H:i" }}{% else %}—{% endif %}</td>
                             <td class="py-1 pr-2 text-right text-gray-400">{{ t.quantity|floatformat:4 }}</td>
                             <td class="py-1 text-right font-bold {% if t.pnl is None %}text-gray-500{% elif t.pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if t.pnl is None %}open{% else %}{% if t.pnl >= 0 %}+{% endif %}${{ t.pnl|floatformat:2 }}{% endif %}</td>
                         </tr>
                         {% empty %}
-                        <tr><td colspan="6" class="py-3 text-center text-gray-500">No trades.</td></tr>
+                        <tr><td colspan="7" class="py-3 text-center text-gray-500">No trades.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -183,7 +185,7 @@
     const sideCls = t.side==='SHORT'?'bg-rose-500/20 text-rose-300':'bg-emerald-500/20 text-emerald-300';
     const pnl = t.pnl; const pnlCls = pnl==null?'text-gray-500':(pnl>=0?'text-emerald-400':'text-rose-400');
     const pnlTxt = pnl==null?'open':((pnl>=0?'+':'')+'$'+pnl.toFixed(2));
-    return `<tr class="hover:bg-gray-800/30"><td class="py-1 pr-2 text-gray-400">${t.time}</td><td class="py-1 pr-2"><span class="px-1.5 py-0.5 rounded text-[9px] ${sideCls}">${t.side}</span></td><td class="py-1 pr-2 text-right text-gray-300">${fmt(t.entry)}</td><td class="py-1 pr-2 text-right text-gray-300">${t.exit==null?'—':fmt(t.exit)}</td><td class="py-1 pr-2 text-right text-gray-400">${t.qty}</td><td class="py-1 text-right font-bold ${pnlCls}">${pnlTxt}</td></tr>`;
+    return `<tr class="hover:bg-gray-800/30"><td class="py-1 pr-2 text-gray-400">${t.time}</td><td class="py-1 pr-2"><span class="px-1.5 py-0.5 rounded text-[9px] ${sideCls}">${t.side}</span></td><td class="py-1 pr-2 text-right text-gray-300">${fmt(t.entry)}</td><td class="py-1 pr-2 text-right text-gray-300">${t.exit==null?'—':fmt(t.exit)}</td><td class="py-1 pr-2 text-gray-400 whitespace-nowrap">${t.exit_time||'—'}</td><td class="py-1 pr-2 text-right text-gray-400">${t.qty}</td><td class="py-1 text-right font-bold ${pnlCls}">${pnlTxt}</td></tr>`;
   }
   const empty = (c)=>`<tr><td colspan="${c}" class="py-3 text-center text-gray-500">No trades.</td></tr>`;
   let lastA=-1,lastB=-1;
@@ -202,8 +204,8 @@
       const d = await r.json();
       if(!d.ok) return;
       const mb=document.getElementById('metrics-body'); if(mb) mb.innerHTML=d.metrics.map(metricRow).join('');
-      const ta=document.getElementById('trades-a-body'); if(ta) ta.innerHTML=d.a.trades.length?d.a.trades.map(tradeRow).join(''):empty(6);
-      const tb=document.getElementById('trades-b-body'); if(tb) tb.innerHTML=d.b.trades.length?d.b.trades.map(tradeRow).join(''):empty(6);
+      const ta=document.getElementById('trades-a-body'); if(ta) ta.innerHTML=d.a.trades.length?d.a.trades.map(tradeRow).join(''):empty(7);
+      const tb=document.getElementById('trades-b-body'); if(tb) tb.innerHTML=d.b.trades.length?d.b.trades.map(tradeRow).join(''):empty(7);
       const ca=document.getElementById('count-a'); if(ca) ca.textContent=`${d.a.closed} closed / ${d.a.open} open`;
       const cb=document.getElementById('count-b'); if(cb) cb.textContent=`${d.b.closed} closed / ${d.b.open} open`;
       ['a','b'].forEach((k)=>{const el=document.getElementById('open-'+k); if(!el) return; const op=d[k].open_position; if(op){el.classList.remove('hidden'); el.innerHTML=openStrip(op);} else {el.classList.add('hidden');}});

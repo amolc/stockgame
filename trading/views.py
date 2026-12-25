@@ -828,6 +828,7 @@ def compare_symbol_accounts_view(request, symbol, account_a, account_b):
             et = t['entry_time']
             rows.append({
                 'time': timezone.localtime(et).strftime('%d %b %H:%M') if et else '',
+                'exit_time': timezone.localtime(t['exit_time']).strftime('%d %b %H:%M') if t.get('exit_time') else '',
                 'side': t['side'],
                 'entry': round(t['entry_price'], 2),
                 'exit': round(t['exit_price'], 2) if t['exit_price'] is not None else None,
