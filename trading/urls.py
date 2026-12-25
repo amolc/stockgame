@@ -9,6 +9,7 @@ urlpatterns = [
     path('', views.dashboard_view, name='dashboard'),
     path('strategy/<str:strategy_slug>/', views.strategy_detail_view, name='strategy_detail'),
     path('accounts/', views.accounts_view, name='accounts'),
+    path('accounts/compare/', views.accounts_compare_view, name='accounts_compare'),
     path('accounts/<int:account_id>/', views.account_detail_view, name='account_detail'),
     path('bots/<int:bot_id>/trades-chart/', views.bot_trades_chart_view, name='bot_trades_chart'),
     path('bots/<int:bot_id>/simulate/', views.bot_simulate_view, name='bot_simulate'),

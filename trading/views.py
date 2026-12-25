@@ -521,6 +521,175 @@ def accounts_view(request):
     return render(request, 'trading/accounts.html', context)
 
 
+@_superadmin_required(api=False)
+def accounts_compare_view(request):
+    """Side-by-side performance comparison between two trading accounts."""
+    from django.db.models import Sum
+
+    accounts = list(TradingAccount.objects.exclude(environment='LIVE').order_by('id'))
+
+    def _qid(name, default):
+        try:
+            return int(request.GET.get(name))
+        except (TypeError, ValueError):
+            return default
+
+    default_a = accounts[0].id if accounts else None
+    default_b = (accounts[1].id if len(accounts) > 1 else default_a)
+    ida = _qid('a', default_a)
+    idb = _qid('b', default_b)
+    acct_a = next((x for x in accounts if x.id == ida), accounts[0] if accounts else None)
+    acct_b = next((x for x in accounts if x.id == idb), (accounts[1] if len(accounts) > 1 else acct_a))
+
+    today_start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def stats(acct):
+        if acct is None:
+            return None
+        trades = Trade.objects.filter(bot_config__account=acct)
+        closed_qs = trades.filter(status='CLOSED', pnl__isnull=False)
+        closed = list(closed_qs.values('symbol', 'pnl', 'exit_time', 'bot_config__strategy_type'))
+        wins = sum(1 for t in closed if float(t['pnl'] or 0) > 0)
+        losses = sum(1 for t in closed if float(t['pnl'] or 0) <= 0)
+        net = sum(float(t['pnl'] or 0) for t in closed)
+        gp = sum(float(t['pnl']) for t in closed if float(t['pnl'] or 0) > 0)
+        gl = -sum(float(t['pnl']) for t in closed if float(t['pnl'] or 0) < 0)
+        pf = (gp / gl) if gl > 0 else (float('inf') if gp > 0 else 0.0)
+        equity = peak = mdd = 0.0
+        for t in sorted(closed, key=lambda x: x['exit_time'] or timezone.now()):
+            equity += float(t['pnl'] or 0)
+            peak = max(peak, equity)
+            mdd = max(mdd, peak - equity)
+        bots = list(acct.bots.all())
+        cash = sum(float(b.current_cash or 0) for b in bots)
+        open_trades = list(trades.filter(status='OPEN'))
+        open_cost = sum(float(t.cost or 0) for t in open_trades)
+        today = trades.filter(entry_time__gte=today_start)
+        today_closed = [t for t in today if t.status == 'CLOSED' and t.pnl is not None]
+        sym = {}
+        for t in closed:
+            d = sym.setdefault(t['symbol'], {'symbol': t['symbol'], 'trades': 0, 'wins': 0, 'losses': 0, 'net': 0.0})
+            p = float(t['pnl'] or 0)
+            d['trades'] += 1
+            d['net'] += p
+            if p > 0:
+                d['wins'] += 1
+            else:
+                d['losses'] += 1
+        strat = {}
+        for t in closed:
+            key = (t['bot_config__strategy_type'] or 'ema').upper()
+            d = strat.setdefault(key, {'strategy': key, 'trades': 0, 'wins': 0, 'losses': 0, 'net': 0.0})
+            p = float(t['pnl'] or 0)
+            d['trades'] += 1
+            d['net'] += p
+            if p > 0:
+                d['wins'] += 1
+            else:
+                d['losses'] += 1
+        return {
+            'account': acct,
+            'bots_total': len(bots),
+            'bots_active': sum(1 for b in bots if b.is_active),
+            'total_trades': len(closed) + len(open_trades),
+            'closed_trades': len(closed),
+            'open_positions': len(open_trades),
+            'wins': wins,
+            'losses': losses,
+            'win_rate': (wins / len(closed) * 100.0) if closed else 0.0,
+            'net_pnl': net,
+            'gross_profit': gp,
+            'gross_loss': gl,
+            'profit_factor': pf,
+            'avg_trade': (net / len(closed)) if closed else 0.0,
+            'max_dd': mdd,
+            'cash': cash,
+            'open_cost': open_cost,
+            'account_value': cash + open_cost,
+            'today_trades': len(today_closed),
+            'today_wins': sum(1 for t in today_closed if float(t.pnl) > 0),
+            'today_losses': sum(1 for t in today_closed if float(t.pnl) <= 0),
+            'today_pnl': sum(float(t.pnl) for t in today_closed),
+            'by_symbol': sym,
+            'by_strategy': strat,
+        }
+
+    a = stats(acct_a)
+    b = stats(acct_b)
+
+    def _money(v):
+        return ('-' if v < 0 else '+') + '$' + f'{abs(v):,.2f}'
+
+    def _num(v, d=0):
+        return f'{v:,.{d}f}'
+
+    def _pct(v):
+        return f'{v:,.1f}%'
+
+    def _pf(v):
+        return '∞' if v == float('inf') else f'{v:,.2f}'
+
+    metric_defs = [
+        ('Bots (active/total)', lambda s: f"{s['bots_active']}/{s['bots_total']}", None, None),
+        ('Total trades', lambda s: _num(s['total_trades']), lambda s: s['total_trades'], True),
+        ('Closed trades', lambda s: _num(s['closed_trades']), lambda s: s['closed_trades'], True),
+        ('Open positions', lambda s: _num(s['open_positions']), None, None),
+        ('Wins', lambda s: _num(s['wins']), lambda s: s['wins'], True),
+        ('Losses', lambda s: _num(s['losses']), lambda s: -s['losses'], True),
+        ('Win rate', lambda s: _pct(s['win_rate']), lambda s: s['win_rate'], True),
+        ('Net PnL', lambda s: _money(s['net_pnl']), lambda s: s['net_pnl'], True),
+        ('Profit factor', lambda s: _pf(s['profit_factor']), lambda s: (s['profit_factor'] if s['profit_factor'] != float('inf') else 999), True),
+        ('Avg / trade', lambda s: _money(s['avg_trade']), lambda s: s['avg_trade'], True),
+        ('Max drawdown', lambda s: '$' + f"{s['max_dd']:,.2f}", lambda s: s['max_dd'], False),
+        ('Account value', lambda s: '$' + f"{s['account_value']:,.2f}", lambda s: s['account_value'], True),
+        ('Open cost', lambda s: '$' + f"{s['open_cost']:,.2f}", None, None),
+        ("Today's trades", lambda s: _num(s['today_trades']), None, None),
+        ("Today's PnL", lambda s: _money(s['today_pnl']), lambda s: s['today_pnl'], True),
+    ]
+
+    metrics = []
+    if a and b:
+        for label, disp, numeric, higher_better in metric_defs:
+            av, bv = disp(a), disp(b)
+            delta_txt, delta_cls = '—', 'text-gray-500'
+            if numeric is not None:
+                na, nb = numeric(a), numeric(b)
+                d = na - nb
+                if abs(d) < 1e-9:
+                    delta_txt = '—'
+                else:
+                    good = (d >= 0) if higher_better else (d <= 0)
+                    delta_cls = 'text-emerald-400' if good else 'text-rose-400'
+                    if abs(na) >= 1000 or abs(nb) >= 1000:
+                        delta_txt = ('+' if d >= 0 else '') + f'{d:,.2f}'
+                    else:
+                        delta_txt = ('+' if d >= 0 else '') + f'{d:,.2f}'
+            metrics.append({'label': label, 'a': av, 'b': bv, 'delta': delta_txt, 'delta_cls': delta_cls})
+
+    symbols = sorted(set((a or {}).get('by_symbol', {})) | set((b or {}).get('by_symbol', {})))
+    symbol_rows = []
+    for s in symbols:
+        ra = (a or {}).get('by_symbol', {}).get(s)
+        rb = (b or {}).get('by_symbol', {}).get(s)
+        symbol_rows.append({'symbol': s, 'a': ra, 'b': rb})
+
+    strategies = sorted(set((a or {}).get('by_strategy', {})) | set((b or {}).get('by_strategy', {})))
+    strategy_rows = [{'strategy': s, 'a': (a or {}).get('by_strategy', {}).get(s), 'b': (b or {}).get('by_strategy', {}).get(s)} for s in strategies]
+
+    return render(request, 'trading/account_compare.html', {
+        'accounts': accounts,
+        'acct_a': acct_a,
+        'acct_b': acct_b,
+        'a': a,
+        'b': b,
+        'metrics': metrics,
+        'symbol_rows': symbol_rows,
+        'strategy_rows': strategy_rows,
+        'selected_a': acct_a.id if acct_a else '',
+        'selected_b': acct_b.id if acct_b else '',
+    })
+
+
 def _get_pm2_services_status():
     """Return PM2 status and last restart time (IST) for the 4 StockGame services."""
     import json
