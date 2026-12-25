@@ -487,6 +487,7 @@ class StdDevStrategyService:
         exit_trend_gate: int = 0,
         min_degree: float = 45.0,
         vol_stop_distance: float = 0.0,
+        intrabar_trail: bool = False,
     ) -> Tuple[Optional[str], str]:
         """Close on the separately-confirmed exit VWAP, profit guard, or hard stop.
 
@@ -596,7 +597,7 @@ class StdDevStrategyService:
                         "BUYCLOSE",
                         f"StdDev Long Profit Guard: {gain_sigma:.2f}σ peak ({peak:.2f}) → close (${close_p:,.2f}) <= guard (${guard:,.2f}) | {slope_txt}",
                     )
-                if guard is not None and low_p <= guard:
+                if intrabar_trail and guard is not None and low_p <= guard:
                     # Intrabar trail hit: exit at the guard price, not the close.
                     state["exit_price"] = float(guard)
                     return (
@@ -621,7 +622,7 @@ class StdDevStrategyService:
                         "SELLCLOSE",
                         f"StdDev Short Profit Guard: {gain_sigma:.2f}σ peak ({trough:.2f}) → close (${close_p:,.2f}) >= guard (${guard:,.2f}) | {slope_txt}",
                     )
-                if guard is not None and high_p >= guard:
+                if intrabar_trail and guard is not None and high_p >= guard:
                     # Intrabar trail hit: exit at the guard price, not the close.
                     state["exit_price"] = float(guard)
                     return (
