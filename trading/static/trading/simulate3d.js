@@ -117,6 +117,7 @@ let lwcChart = null;
 let lwcCandleSeries = null;
 let lwcVwap5mSeries = null;
 let lwcVwap1hSeries = null;
+let lwcBandSeries = [];
 let lwcMarkers = [];
 let lwcBrickTimes = [];
 let lwcProjTargetSeries = null;
@@ -238,6 +239,7 @@ function disposeScene() {
     lwcCandleSeries = null;
     lwcVwap5mSeries = null;
     lwcVwap1hSeries = null;
+    lwcBandSeries = [];
     lwcMarkers = [];
     lwcBrickTimes = [];
     lwcProjTargetSeries = null;
@@ -1164,7 +1166,24 @@ function buildScene(data) {
       grid: { vertLines: { color: '#131722' }, horzLines: { color: '#161b26' } },
       crosshair: { mode: LWC.CrosshairMode ? LWC.CrosshairMode.Normal : 0 },
       rightPriceScale: { borderColor: '#1f2937', autoScale: true, scaleMargins: { top: 0.08, bottom: 0.08 } },
-      timeScale: { borderColor: '#1f2937', timeVisible: true, secondsVisible: false, barSpacing: 9, minBarSpacing: 4, rightOffset: 10 },
+      localization: {
+        timeFormatter: (time) => {
+          const d = new Date(time * 1000);
+          return d.toLocaleString('en-IN', {
+            timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short',
+            hour: '2-digit', minute: '2-digit', hour12: false,
+          }) + ' IST';
+        },
+      },
+      timeScale: {
+        borderColor: '#1f2937', timeVisible: true, secondsVisible: false, barSpacing: 9, minBarSpacing: 4, rightOffset: 10,
+        tickMarkFormatter: (time) => {
+          const d = new Date(time * 1000);
+          return d.toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false,
+          });
+        },
+      },
     });
     lwcBrickTimes = [];
     let lastSec = 0;
@@ -1218,6 +1237,34 @@ function buildScene(data) {
       visible: showChan,
     });
     lwcVwap1hSeries.setData(vwap1hData);
+
+    // Standard-deviation bands (±1σ / ±2σ) so the StdDev entries/exits are visible.
+    lwcBandSeries = [];
+    const bandSet = [
+      { arr: bands.upper1, color: 'rgba(148,163,184,0.85)', style: 2 },
+      { arr: bands.lower1, color: 'rgba(148,163,184,0.85)', style: 2 },
+      { arr: bands.upper2, color: 'rgba(100,116,139,0.75)', style: 1 },
+      { arr: bands.lower2, color: 'rgba(100,116,139,0.75)', style: 1 },
+    ];
+    for (const def of bandSet) {
+      if (!def.arr) continue;
+      const data = [];
+      for (let i = 0; i < n; i++) {
+        const val = Number(def.arr[i]);
+        if (Number.isFinite(val) && lwcBrickTimes[i] != null) data.push({ time: lwcBrickTimes[i], value: val });
+      }
+      if (!data.length) continue;
+      const s = lwcChart.addLineSeries({
+        color: def.color,
+        lineWidth: 1,
+        lineStyle: def.style,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        visible: showChan,
+      });
+      s.setData(data);
+      lwcBandSeries.push(s);
+    }
 
     const rawMarkers = [];
     for (const marker of (chart.trade_markers || [])) {
@@ -3273,6 +3320,7 @@ function bindControls() {
     if (channelGroup) channelGroup.visible = e.target.checked;
     lwcVwap5mSeries?.applyOptions({ visible: e.target.checked });
     lwcVwap1hSeries?.applyOptions({ visible: e.target.checked });
+    lwcBandSeries.forEach((s) => s.applyOptions({ visible: e.target.checked }));
   });
   $('sim-show-trades')?.addEventListener('change', (e) => {
     if (tradeGroup) tradeGroup.visible = e.target.checked;
