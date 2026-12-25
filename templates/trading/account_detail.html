@@ -1186,13 +1186,25 @@
                     if (!entryTimeBySymbol[b.symbol]) entryTimeBySymbol[b.symbol] = b.open_position.entry_time;
                 }
             }
+            const levelsByKey = {};
+            for (const b of bots) {
+                if (b.open_position) {
+                    levelsByKey[`${b.symbol}:${b.open_position.side || 'LONG'}`] = b.open_position;
+                }
+            }
             const exchPositionsOk = !!data.exchange_positions_ok;
             const exchPositions = (data.exchange_positions || [])
                 .filter(p => Number(p.qty) > 0)
-                .map(p => ({
-                    ...p,
-                    entry_time: p.entry_time || entryTimeByKey[`${p.symbol}:${p.side || 'LONG'}`] || entryTimeBySymbol[p.symbol] || null,
-                }));
+                .map(p => {
+                    const op = levelsByKey[`${p.symbol}:${p.side || 'LONG'}`] || {};
+                    return {
+                        ...p,
+                        entry_time: p.entry_time || entryTimeByKey[`${p.symbol}:${p.side || 'LONG'}`] || entryTimeBySymbol[p.symbol] || null,
+                        stop_loss: op.stop_loss,
+                        trail: op.trail,
+                        target: op.target,
+                    };
+                });
 
             const paperPositions = bots
                 .filter(b => b.has_open_position && b.open_position)
