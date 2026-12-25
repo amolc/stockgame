@@ -2430,6 +2430,40 @@ def api_bot_simulate_view(request, bot_id: int):
                 fee_pct=fee_pct,
                 chart_tail_n=chart_len,
             )
+        elif strat == 'multi_timeframe':
+            from trading.services.multi_timeframe_strategy_service import MultiTimeframeStrategyService as MTF
+            mtf = dict(params)
+            for _k in MTF.DEFAULTS:
+                if _k in overrides:
+                    mtf[_k] = overrides[_k]
+            result = MTF.run_backtest(df, symbol=bot.symbol, qty=qty, fee_pct=fee_pct, **mtf)
+            _ema_f = df['close'].ewm(span=int(mtf.get('ema_fast', 9)), adjust=False).mean()
+            _ema_m = df['close'].ewm(span=int(mtf.get('ema_medium', 21)), adjust=False).mean()
+            _ema_s = df['close'].ewm(span=int(mtf.get('ema_slow', 50)), adjust=False).mean()
+            _markers = [
+                {'id': t['id'], 'side': t['side'], 'entry_time': t['entry_time'],
+                 'entry_price': t['entry_price'], 'exit_time': t.get('exit_time'),
+                 'exit_price': t.get('exit_price')}
+                for t in result['recent_trades']
+            ]
+            result['chart'] = {
+                'symbol': bot.symbol, 'interval': interval, 'strategy': 'multi_timeframe',
+                'timestamps': [ts.isoformat() for ts in df.index],
+                'unix_times': [int(ts.timestamp()) for ts in df.index],
+                'open': [float(v) for v in df['open']],
+                'high': [float(v) for v in df['high']],
+                'low': [float(v) for v in df['low']],
+                'close': [float(v) for v in df['close']],
+                'raw_open': [float(v) for v in df['open']],
+                'raw_high': [float(v) for v in df['high']],
+                'raw_low': [float(v) for v in df['low']],
+                'raw_close': [float(v) for v in df['close']],
+                'fast_ema': [float(v) for v in _ema_f],
+                'slow_ema': [float(v) for v in _ema_m],
+                'vslow_ema': [float(v) for v in _ema_s],
+                'trade_markers': _markers,
+                'pivots': [],
+            }
         elif strat in ('vwap', 'vwap_both'):
             from trading.services.vwap_strategy_service import VwapStrategyService
             result = VwapStrategyService.run_backtest(

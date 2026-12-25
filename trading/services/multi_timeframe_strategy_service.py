@@ -269,8 +269,11 @@ class MultiTimeframeStrategyService:
                     cum += net
                     peak = max(peak, cum)
                     mdd = max(mdd, peak - cum)
+                    _cost = qty * entry
                     open_pos.update({"status": "CLOSED", "exit_time": ts_iso, "exit_price": round(close_p, 6),
-                                     "pnl": round(net, 2), "is_win": net > 0, "exit_reason": rsn})
+                                     "pnl": round(net, 2), "is_win": net > 0, "exit_reason": rsn,
+                                     "quantity": qty, "cost": _cost,
+                                     "pnl_pct": round(net / _cost * 100.0, 2) if _cost else 0.0})
                     trades.append(open_pos)
                     signals.append({"time": ts_iso, "signal": sig, "price": close_p, "reason": rsn, "pnl": round(net, 2)})
                     open_pos = None
@@ -278,12 +281,14 @@ class MultiTimeframeStrategyService:
                 if bool(row["long_entry"]):
                     seq += 1
                     open_pos = {"id": seq, "side": "LONG", "status": "OPEN", "entry_time": ts_iso,
-                                "entry_price": round(close_p, 6), "qty": qty, "state": {"entry": close_p, "bars": 0}}
+                                "entry_price": round(close_p, 6), "qty": qty, "quantity": qty, "cost": qty * close_p,
+                                "state": {"entry": close_p, "bars": 0}}
                     signals.append({"time": ts_iso, "signal": "BUY", "price": close_p, "reason": "MTF long entry"})
                 elif bool(row["short_entry"]):
                     seq += 1
                     open_pos = {"id": seq, "side": "SHORT", "status": "OPEN", "entry_time": ts_iso,
-                                "entry_price": round(close_p, 6), "qty": qty, "state": {"entry": close_p, "bars": 0}}
+                                "entry_price": round(close_p, 6), "qty": qty, "quantity": qty, "cost": qty * close_p,
+                                "state": {"entry": close_p, "bars": 0}}
                     signals.append({"time": ts_iso, "signal": "SELL", "price": close_p, "reason": "MTF short entry"})
         if open_pos is not None:
             trades.append(open_pos)
