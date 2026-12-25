@@ -39,6 +39,14 @@
                 <span class="text-sm font-bold text-cyan-300">{{ acct_a.name }} · {{ symbol }}</span>
                 <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">{{ a.strategy }}</span>
             </div>
+            <div id="open-a" class="px-4 py-1 border-b border-gray-800 bg-[#0d1117]/60 text-[10px] font-mono {% if not a.open_position %}hidden{% endif %}">
+                {% if a.open_position %}OPEN <span class="font-bold {% if a.open_position.side == 'SHORT' %}text-rose-300{% else %}text-emerald-300{% endif %}">{{ a.open_position.side }}</span>
+                @ ${{ a.open_position.entry|floatformat:2 }}
+                · SL <span class="text-rose-400">{% if a.open_position.stop_loss %}${{ a.open_position.stop_loss|floatformat:2 }}{% else %}--{% endif %}</span>
+                · Trail <span class="text-amber-300">{% if a.open_position.trail %}${{ a.open_position.trail|floatformat:2 }}{% else %}--{% endif %}</span>
+                · TP <span class="text-emerald-400">{% if a.open_position.target %}${{ a.open_position.target|floatformat:2 }}{% else %}--{% endif %}</span>
+                {% endif %}
+            </div>
             {% if chart_a_url %}
             <iframe id="chart-a-iframe" src="{{ chart_a_url }}" title="{{ acct_a.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
             {% else %}
@@ -49,6 +57,14 @@
             <div class="px-4 py-2 border-b border-gray-800 flex items-center justify-between">
                 <span class="text-sm font-bold text-violet-300">{{ acct_b.name }} · {{ symbol }}</span>
                 <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">{{ b.strategy }}</span>
+            </div>
+            <div id="open-b" class="px-4 py-1 border-b border-gray-800 bg-[#0d1117]/60 text-[10px] font-mono {% if not b.open_position %}hidden{% endif %}">
+                {% if b.open_position %}OPEN <span class="font-bold {% if b.open_position.side == 'SHORT' %}text-rose-300{% else %}text-emerald-300{% endif %}">{{ b.open_position.side }}</span>
+                @ ${{ b.open_position.entry|floatformat:2 }}
+                · SL <span class="text-rose-400">{% if b.open_position.stop_loss %}${{ b.open_position.stop_loss|floatformat:2 }}{% else %}--{% endif %}</span>
+                · Trail <span class="text-amber-300">{% if b.open_position.trail %}${{ b.open_position.trail|floatformat:2 }}{% else %}--{% endif %}</span>
+                · TP <span class="text-emerald-400">{% if b.open_position.target %}${{ b.open_position.target|floatformat:2 }}{% else %}--{% endif %}</span>
+                {% endif %}
             </div>
             {% if chart_b_url %}
             <iframe id="chart-b-iframe" src="{{ chart_b_url }}" title="{{ acct_b.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
@@ -175,6 +191,11 @@
     const fa=document.getElementById('chart-a-iframe'); const fb=document.getElementById('chart-b-iframe');
     if(fa) fa.src=fa.src; if(fb) fb.src=fb.src;
   }
+  function openStrip(op){
+    const sc = op.side==='SHORT'?'text-rose-300':'text-emerald-300';
+    const f = (v)=> (v==null?'--':'$'+Number(v).toFixed(2));
+    return `OPEN <span class="font-bold ${sc}">${op.side}</span> @ $${Number(op.entry).toFixed(2)} · SL <span class="text-rose-400">${f(op.stop_loss)}</span> · Trail <span class="text-amber-300">${f(op.trail)}</span> · TP <span class="text-emerald-400">${f(op.target)}</span>`;
+  }
   async function refresh(){
     try{
       const r = await fetch(url.toString(), {headers:{'X-Requested-With':'fetch'}, cache:'no-store'});
@@ -185,6 +206,7 @@
       const tb=document.getElementById('trades-b-body'); if(tb) tb.innerHTML=d.b.trades.length?d.b.trades.map(tradeRow).join(''):empty(6);
       const ca=document.getElementById('count-a'); if(ca) ca.textContent=`${d.a.closed} closed / ${d.a.open} open`;
       const cb=document.getElementById('count-b'); if(cb) cb.textContent=`${d.b.closed} closed / ${d.b.open} open`;
+      ['a','b'].forEach((k)=>{const el=document.getElementById('open-'+k); if(!el) return; const op=d[k].open_position; if(op){el.classList.remove('hidden'); el.innerHTML=openStrip(op);} else {el.classList.add('hidden');}});
       const na=d.a.closed+d.a.open, nb=d.b.closed+d.b.open;
       if((lastA>=0 && na!==lastA) || (lastB>=0 && nb!==lastB)) reloadCharts();
       lastA=na; lastB=nb;

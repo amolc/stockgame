@@ -733,10 +733,29 @@ def compare_symbol_accounts_view(request, symbol, account_a, account_b):
                 'pnl': float(t.pnl) if t.pnl is not None else None,
                 'status': t.status,
             })
+        open_pos = None
+        if bot is not None and open_trades:
+            _ot = open_trades[0]
+            _last_sig = (
+                SignalLog.objects.filter(bot_config=bot)
+                .only('fast_ema', 'slow_ema', 'details')
+                .order_by('-timestamp')
+                .first()
+            )
+            _lv = _open_trade_levels(bot, _ot, None, _last_sig)
+            open_pos = {
+                'trade_id': _ot.id,
+                'side': _ot.side,
+                'entry': float(_ot.entry_price),
+                'stop_loss': _lv['stop_loss'],
+                'trail': _lv['trail'],
+                'target': _lv['target'],
+            }
         return {
             'account': acct,
             'bot': bot,
             'trades': trade_rows,
+            'open_position': open_pos,
             'strategy': (bot.strategy_type or '').upper() if bot else '—',
             'mode': bot.mode if bot else '—',
             'total_trades': len(closed) + len(open_trades),
@@ -823,9 +842,11 @@ def compare_symbol_accounts_view(request, symbol, account_a, account_b):
             'symbol': symbol,
             'metrics': metrics,
             'a': {'name': acct_a.name if acct_a else '', 'closed': (a or {}).get('closed_trades', 0),
-                  'open': (a or {}).get('open_positions', 0), 'trades': _trade_json(a)},
+                  'open': (a or {}).get('open_positions', 0), 'trades': _trade_json(a),
+                  'open_position': (a or {}).get('open_position')},
             'b': {'name': acct_b.name if acct_b else '', 'closed': (b or {}).get('closed_trades', 0),
-                  'open': (b or {}).get('open_positions', 0), 'trades': _trade_json(b)},
+                  'open': (b or {}).get('open_positions', 0), 'trades': _trade_json(b),
+                  'open_position': (b or {}).get('open_position')},
         })
 
     return render(request, 'trading/compare_symbol.html', {
