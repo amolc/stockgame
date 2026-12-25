@@ -1185,6 +1185,7 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
             entry_confirm_bars=int(params.get('entry_confirm_bars', 1)),
             exit_confirm_bars=int(params.get('exit_confirm_bars', 1)),
             exit_body_multiplier=float(params.get('exit_body_multiplier', 0.75)),
+            htf_vwap_timeframe=str(params.get('htf_vwap_timeframe', '1h')),
         )
     elif strat in ('vwap', 'vwap_both'):
         from trading.services.vwap_strategy_service import VwapStrategyService
@@ -1851,6 +1852,7 @@ def api_status_view(request):
                     entry_confirm_bars=int(s_params.get('entry_confirm_bars', 1)),
                     exit_confirm_bars=int(s_params.get('exit_confirm_bars', 1)),
                     exit_body_multiplier=float(s_params.get('exit_body_multiplier', 0.75)),
+                    htf_vwap_timeframe=str(s_params.get('htf_vwap_timeframe', '1h')),
                 ).tail(120)
                 chart_pivots = []
                 chart_data = {
@@ -2196,6 +2198,7 @@ def api_backtest_view(request):
                 entry_confirm_bars=entry_confirm_bars,
                 exit_confirm_bars=exit_confirm_bars,
                 exit_body_multiplier=exit_body_multiplier,
+                htf_vwap_timeframe=str(payload.get('htf_vwap_timeframe', '1h')),
                 profit_lock_sigma=profit_lock_sigma,
                 profit_lock_gap_sigma=profit_lock_gap_sigma,
                 profit_arm_sigma=profit_arm_sigma,
@@ -2359,6 +2362,7 @@ def api_bot_simulate_view(request, bot_id: int):
                 entry_confirm_bars=max(0, min(5, pick_int('entry_confirm_bars', int(params.get('entry_confirm_bars', 1))))),
                 exit_confirm_bars=max(0, min(5, pick_int('exit_confirm_bars', int(params.get('exit_confirm_bars', 1))))),
                 exit_body_multiplier=max(0.1, pick_float('exit_body_multiplier', float(params.get('exit_body_multiplier', 0.75)))),
+                htf_vwap_timeframe=str(params.get('htf_vwap_timeframe', '1h')),
                 profit_lock_sigma=pick_float('profit_lock_sigma', float(params.get('profit_lock_sigma', 1.25))),
                 profit_lock_gap_sigma=pick_float('profit_lock_gap_sigma', float(params.get('profit_lock_gap_sigma', 0.75))),
                 profit_arm_sigma=pick_float('profit_arm_sigma', float(params.get('profit_arm_sigma', 1.2))),

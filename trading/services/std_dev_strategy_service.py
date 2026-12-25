@@ -64,6 +64,7 @@ class StdDevStrategyService:
         entry_confirm_bars: int = 1,
         exit_confirm_bars: int = 1,
         exit_body_multiplier: float = 0.75,
+        htf_vwap_timeframe: str = "1h",
     ) -> pd.DataFrame:
         """Compute regression bands, entry/exit VWAPs, and next-candle-confirmed signals."""
         n = len(df)
@@ -84,7 +85,7 @@ class StdDevStrategyService:
         out["exit_vwap"] = _rolling_vwap(exit_window)
         if isinstance(out.index, pd.DatetimeIndex) and len(out) > 0:
             try:
-                df_1h = out.resample("1h").agg({
+                df_1h = out.resample(htf_vwap_timeframe).agg({
                     "open": "first",
                     "high": "max",
                     "low": "min",
@@ -631,6 +632,7 @@ class StdDevStrategyService:
         open_notes: str = "",
         open_entry_time: Optional[Any] = None,
         open_entry_price: Optional[float] = None,
+        htf_vwap_timeframe: str = "1h",
     ) -> Dict[str, Any]:
         """Evaluate the latest fully closed candle (row -2) for StdDev Regression."""
         if len(df) < 20:
@@ -647,6 +649,7 @@ class StdDevStrategyService:
             exit_vwap_window=exit_vwap_window,
             entry_confirm_bars=entry_confirm_bars,
             exit_confirm_bars=exit_confirm_bars,
+            htf_vwap_timeframe=htf_vwap_timeframe,
         )
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
@@ -791,6 +794,7 @@ class StdDevStrategyService:
         fee_pct: float = 0.0005,
         chart_tail_n: int = 240,
         htf_bias: Optional[pd.Series] = None,
+        htf_vwap_timeframe: str = "1h",
     ) -> Dict[str, Any]:
         """Run a backtest of the StandardDeviation regression channel strategy.
 
@@ -813,6 +817,7 @@ class StdDevStrategyService:
             exit_vwap_window=exit_vwap_window,
             entry_confirm_bars=entry_confirm_bars,
             exit_confirm_bars=exit_confirm_bars,
+            htf_vwap_timeframe=htf_vwap_timeframe,
         )
 
         open_pos: Optional[Dict[str, Any]] = None

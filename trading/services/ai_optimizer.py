@@ -103,6 +103,7 @@ def _simulate(bot, df, interval: str) -> Dict[str, Any]:
             entry_confirm_bars=max(0, min(5, int(params.get("entry_confirm_bars", 1)))),
             exit_confirm_bars=max(0, min(5, int(params.get("exit_confirm_bars", 1)))),
             exit_body_multiplier=max(0.1, float(params.get("exit_body_multiplier", 0.75))),
+            htf_vwap_timeframe=str(params.get("htf_vwap_timeframe", "1h")),
             profit_lock_sigma=float(params.get("profit_lock_sigma", 1.25)),
             profit_lock_gap_sigma=float(params.get("profit_lock_gap_sigma", 0.75)),
             profit_arm_sigma=float(params.get("profit_arm_sigma", 1.2)),
