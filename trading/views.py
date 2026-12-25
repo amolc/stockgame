@@ -498,6 +498,11 @@ def accounts_view(request):
         day_pnl = sum((t.pnl for t in day_closed), Decimal('0'))
         day_open = sum(1 for t in day_trades if t.status != 'CLOSED')
         peer = next((x for x in accounts if x.id != acct.id), acct)
+        try:
+            from trading.models import PortfolioSnapshot
+            _snap = PortfolioSnapshot.objects.filter(account=acct).order_by('-as_of', '-id').first()
+        except Exception:
+            _snap = None
         breakdown.append({
             'account': acct,
             'compare_peer_id': peer.id,
@@ -515,6 +520,9 @@ def accounts_view(request):
             'day_losses': day_losses,
             'day_pnl': day_pnl,
             'day_open': day_open,
+            'snap_sharpe': float(_snap.sharpe) if _snap else None,
+            'snap_sortino': float(_snap.sortino) if _snap else None,
+            'snap_calmar': float(_snap.calmar) if _snap else None,
             'calendar_weeks': cal_by_account.get(acct.id, []),
         })
 
