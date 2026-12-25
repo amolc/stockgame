@@ -22,7 +22,7 @@
                 <span class="text-gray-500">vs</span>
                 <span class="text-violet-300">{{ acct_b.name }}</span>
             </h1>
-            <p class="text-sm text-gray-400 mt-1">Same instrument, side‑by‑side performance and replay charts.</p>
+            <p class="text-sm text-gray-400 mt-1">Same instrument, side‑by‑side replay, trades and metrics.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
             <a href="{% url 'trading:accounts_compare' %}?a={{ acct_a.id }}&b={{ acct_b.id }}" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs rounded-lg border border-gray-700 flex items-center gap-1.5">
@@ -35,8 +35,101 @@
     </header>
 
     {% if a and b %}
-    <!-- Metrics -->
+    <!-- 1) CHARTS -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mt-5">
+        <div class="glass-card overflow-hidden flex flex-col h-[520px]">
+            <div class="px-4 py-2 border-b border-gray-800 flex items-center justify-between">
+                <span class="text-sm font-bold text-cyan-300">{{ acct_a.name }} · {{ symbol }}</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">{{ a.strategy }}</span>
+            </div>
+            {% if chart_a_url %}
+            <iframe src="{{ chart_a_url }}" title="{{ acct_a.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
+            {% else %}
+            <div class="flex-1 flex items-center justify-center text-xs text-gray-500">No {{ symbol }} bot in {{ acct_a.name }}.</div>
+            {% endif %}
+        </div>
+        <div class="glass-card overflow-hidden flex flex-col h-[520px]">
+            <div class="px-4 py-2 border-b border-gray-800 flex items-center justify-between">
+                <span class="text-sm font-bold text-violet-300">{{ acct_b.name }} · {{ symbol }}</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">{{ b.strategy }}</span>
+            </div>
+            {% if chart_b_url %}
+            <iframe src="{{ chart_b_url }}" title="{{ acct_b.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
+            {% else %}
+            <div class="flex-1 flex items-center justify-center text-xs text-gray-500">No {{ symbol }} bot in {{ acct_b.name }}.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- 2) TRADES TAKEN -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mt-5">
+        <div class="glass-card p-4">
+            <h3 class="text-sm font-bold mb-2 flex items-center justify-between">
+                <span class="text-cyan-300">Trades · {{ acct_a.name }}</span>
+                <span class="text-[10px] font-mono text-gray-500">{{ a.closed_trades }} closed / {{ a.open_positions }} open</span>
+            </h3>
+            <div class="overflow-y-auto max-h-[360px]">
+                <table class="w-full text-[11px] text-left whitespace-nowrap">
+                    <thead class="text-[9px] uppercase tracking-wider text-gray-500 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                        <tr>
+                            <th class="py-1.5 pr-2">Time (IST)</th><th class="py-1.5 pr-2">Side</th>
+                            <th class="py-1.5 pr-2 text-right">Entry</th><th class="py-1.5 pr-2 text-right">Exit</th>
+                            <th class="py-1.5 pr-2 text-right">Qty</th><th class="py-1.5 text-right">PnL</th>
+                        </tr>
+                    </thead>
+                    <tbody class="font-mono divide-y divide-gray-800/60">
+                        {% for t in a.trades %}
+                        <tr class="hover:bg-gray-800/30">
+                            <td class="py-1 pr-2 text-gray-400">{{ t.entry_time|date:"d M H:i" }}</td>
+                            <td class="py-1 pr-2"><span class="px-1.5 py-0.5 rounded text-[9px] {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span></td>
+                            <td class="py-1 pr-2 text-right text-gray-300">{{ t.entry_price|floatformat:2 }}</td>
+                            <td class="py-1 pr-2 text-right text-gray-300">{% if t.exit_price %}{{ t.exit_price|floatformat:2 }}{% else %}—{% endif %}</td>
+                            <td class="py-1 pr-2 text-right text-gray-400">{{ t.quantity|floatformat:4 }}</td>
+                            <td class="py-1 text-right font-bold {% if t.pnl is None %}text-gray-500{% elif t.pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if t.pnl is None %}open{% else %}{% if t.pnl >= 0 %}+{% endif %}${{ t.pnl|floatformat:2 }}{% endif %}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6" class="py-3 text-center text-gray-500">No trades.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="glass-card p-4">
+            <h3 class="text-sm font-bold mb-2 flex items-center justify-between">
+                <span class="text-violet-300">Trades · {{ acct_b.name }}</span>
+                <span class="text-[10px] font-mono text-gray-500">{{ b.closed_trades }} closed / {{ b.open_positions }} open</span>
+            </h3>
+            <div class="overflow-y-auto max-h-[360px]">
+                <table class="w-full text-[11px] text-left whitespace-nowrap">
+                    <thead class="text-[9px] uppercase tracking-wider text-gray-500 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                        <tr>
+                            <th class="py-1.5 pr-2">Time (IST)</th><th class="py-1.5 pr-2">Side</th>
+                            <th class="py-1.5 pr-2 text-right">Entry</th><th class="py-1.5 pr-2 text-right">Exit</th>
+                            <th class="py-1.5 pr-2 text-right">Qty</th><th class="py-1.5 text-right">PnL</th>
+                        </tr>
+                    </thead>
+                    <tbody class="font-mono divide-y divide-gray-800/60">
+                        {% for t in b.trades %}
+                        <tr class="hover:bg-gray-800/30">
+                            <td class="py-1 pr-2 text-gray-400">{{ t.entry_time|date:"d M H:i" }}</td>
+                            <td class="py-1 pr-2"><span class="px-1.5 py-0.5 rounded text-[9px] {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span></td>
+                            <td class="py-1 pr-2 text-right text-gray-300">{{ t.entry_price|floatformat:2 }}</td>
+                            <td class="py-1 pr-2 text-right text-gray-300">{% if t.exit_price %}{{ t.exit_price|floatformat:2 }}{% else %}—{% endif %}</td>
+                            <td class="py-1 pr-2 text-right text-gray-400">{{ t.quantity|floatformat:4 }}</td>
+                            <td class="py-1 text-right font-bold {% if t.pnl is None %}text-gray-500{% elif t.pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if t.pnl is None %}open{% else %}{% if t.pnl >= 0 %}+{% endif %}${{ t.pnl|floatformat:2 }}{% endif %}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6" class="py-3 text-center text-gray-500">No trades.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3) METRICS -->
     <div class="glass-card p-4 mt-5">
+        <h3 class="text-sm font-bold text-white mb-2 flex items-center gap-2"><i class="fa-solid fa-table-columns text-emerald-400"></i> Metrics <span class="text-[10px] font-normal text-gray-500">· better value highlighted green</span></h3>
         <div class="overflow-x-auto">
             <table class="w-full text-sm text-left whitespace-nowrap">
                 <thead class="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-800">
@@ -51,39 +144,13 @@
                     {% for m in metrics %}
                     <tr class="hover:bg-gray-800/30">
                         <td class="py-1.5 pr-4 text-gray-400">{{ m.label }}</td>
-                        <td class="py-1.5 px-3 text-right text-cyan-100">{{ m.a }}</td>
-                        <td class="py-1.5 px-3 text-right text-violet-100">{{ m.b }}</td>
+                        <td class="py-1.5 px-3 text-right {% if m.winner == 'a' %}text-emerald-300 font-bold{% elif m.winner == 'b' %}text-gray-400{% else %}text-cyan-100{% endif %}">{{ m.a }}</td>
+                        <td class="py-1.5 px-3 text-right {% if m.winner == 'b' %}text-emerald-300 font-bold{% elif m.winner == 'a' %}text-gray-400{% else %}text-violet-100{% endif %}">{{ m.b }}</td>
                         <td class="py-1.5 pl-3 text-right {{ m.delta_cls }}">{{ m.delta }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
-        </div>
-    </div>
-
-    <!-- Charts side by side -->
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mt-5">
-        <div class="glass-card overflow-hidden flex flex-col h-[560px]">
-            <div class="px-4 py-2 border-b border-gray-800 flex items-center justify-between">
-                <span class="text-sm font-bold text-cyan-300">{{ acct_a.name }} · {{ symbol }}</span>
-                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">{{ a.strategy }}</span>
-            </div>
-            {% if chart_a_url %}
-            <iframe src="{{ chart_a_url }}" title="{{ acct_a.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
-            {% else %}
-            <div class="flex-1 flex items-center justify-center text-xs text-gray-500">No {{ symbol }} bot in {{ acct_a.name }}.</div>
-            {% endif %}
-        </div>
-        <div class="glass-card overflow-hidden flex flex-col h-[560px]">
-            <div class="px-4 py-2 border-b border-gray-800 flex items-center justify-between">
-                <span class="text-sm font-bold text-violet-300">{{ acct_b.name }} · {{ symbol }}</span>
-                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">{{ b.strategy }}</span>
-            </div>
-            {% if chart_b_url %}
-            <iframe src="{{ chart_b_url }}" title="{{ acct_b.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
-            {% else %}
-            <div class="flex-1 flex items-center justify-center text-xs text-gray-500">No {{ symbol }} bot in {{ acct_b.name }}.</div>
-            {% endif %}
         </div>
     </div>
     {% else %}

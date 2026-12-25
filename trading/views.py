@@ -721,9 +721,22 @@ def compare_symbol_accounts_view(request, symbol, account_a, account_b):
         open_cost = sum(float(t.cost or 0) for t in open_trades)
         today_closed = [t for t in trades.filter(entry_time__gte=today_start)
                         if t.status == 'CLOSED' and t.pnl is not None]
+        trade_rows = []
+        for t in trades.order_by('-entry_time')[:60]:
+            trade_rows.append({
+                'entry_time': t.entry_time,
+                'exit_time': t.exit_time,
+                'side': t.side,
+                'entry_price': float(t.entry_price),
+                'exit_price': float(t.exit_price) if t.exit_price is not None else None,
+                'quantity': float(t.quantity),
+                'pnl': float(t.pnl) if t.pnl is not None else None,
+                'status': t.status,
+            })
         return {
             'account': acct,
             'bot': bot,
+            'trades': trade_rows,
             'strategy': (bot.strategy_type or '').upper() if bot else '—',
             'mode': bot.mode if bot else '—',
             'total_trades': len(closed) + len(open_trades),
@@ -774,7 +787,7 @@ def compare_symbol_accounts_view(request, symbol, account_a, account_b):
     metrics = []
     if a and b:
         for label, disp, numeric, higher_better in metric_defs:
-            delta_txt, delta_cls = '—', 'text-gray-500'
+            delta_txt, delta_cls, winner = '—', 'text-gray-500', None
             if numeric is not None:
                 na, nb = numeric(a), numeric(b)
                 d = na - nb
@@ -784,7 +797,8 @@ def compare_symbol_accounts_view(request, symbol, account_a, account_b):
                     good = (d >= 0) if higher_better else (d <= 0)
                     delta_cls = 'text-emerald-400' if good else 'text-rose-400'
                     delta_txt = ('+' if d >= 0 else '') + f'{d:,.2f}'
-            metrics.append({'label': label, 'a': disp(a), 'b': disp(b), 'delta': delta_txt, 'delta_cls': delta_cls})
+                    winner = ('a' if d > 0 else 'b') if higher_better else ('a' if d < 0 else 'b')
+            metrics.append({'label': label, 'a': disp(a), 'b': disp(b), 'delta': delta_txt, 'delta_cls': delta_cls, 'winner': winner})
 
     chart_a = (reverse('trading:bot_trades_chart', args=[a['bot'].id]) + '?at=end&live=1') if (a and a['bot']) else None
     chart_b = (reverse('trading:bot_trades_chart', args=[b['bot'].id]) + '?at=end&live=1') if (b and b['bot']) else None
