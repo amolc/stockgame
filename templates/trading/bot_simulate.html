@@ -74,8 +74,8 @@
         </div>
         {% endif %}
         {% if sim_source == 'trades' %}
-        <div id="sim-kpi-row" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[1.6fr_repeat(5,1fr)] gap-1.5 px-4 py-1 shrink-0 border-b border-gray-800 bg-[#0d1117]/40">
-            <div id="sim-kpi-net-card" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 flex items-center gap-1.5 min-w-0">
+        <div id="sim-kpi-row" class="flex items-stretch gap-1.5 px-4 py-1 shrink-0 border-b border-gray-800 bg-[#0d1117]/40 overflow-x-auto">
+            <div id="sim-kpi-net-card" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex-1 min-w-0 px-2 py-1 flex items-center gap-1.5">
                 <span id="sim-kpi-net-icon" class="w-5 h-5 shrink-0 rounded-full bg-emerald-500/15 text-emerald-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-up text-[11px]"></i></span>
                 <div class="min-w-0">
                     <div class="text-[8px] uppercase tracking-wider text-gray-400">Net P&amp;L</div>
@@ -83,7 +83,7 @@
                     <div id="sim-kpi-net-pct" class="text-[8px] font-mono text-emerald-400/80 truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] flex-1 min-w-0 px-2 py-1 flex items-center gap-1.5">
                 <span class="w-5 h-5 shrink-0 rounded-full bg-cyan-500/10 text-cyan-300 flex items-center justify-center"><i class="fa-solid fa-bullseye text-[11px]"></i></span>
                 <div class="min-w-0">
                     <div class="text-[8px] uppercase tracking-wider text-gray-400">Win Rate</div>
@@ -91,14 +91,14 @@
                     <div id="sim-kpi-wl" class="text-[8px] font-mono text-gray-500 truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] flex-1 min-w-0 px-2 py-1 flex items-center gap-1.5">
                 <span class="w-5 h-5 shrink-0 rounded-full bg-purple-500/10 text-purple-300 flex items-center justify-center"><i class="fa-solid fa-scale-balanced text-[11px]"></i></span>
                 <div class="min-w-0">
                     <div class="text-[8px] uppercase tracking-wider text-gray-400">Profit Factor</div>
                     <div id="sim-kpi-pf" class="text-xs font-bold font-mono text-white truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] flex-1 min-w-0 px-2 py-1 flex items-center gap-1.5">
                 <span class="w-5 h-5 shrink-0 rounded-full bg-rose-500/10 text-rose-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-down text-[11px]"></i></span>
                 <div class="min-w-0">
                     <div class="text-[8px] uppercase tracking-wider text-gray-400">Max Drawdown</div>
@@ -106,14 +106,14 @@
                     <div id="sim-kpi-dd-pct" class="text-[8px] font-mono text-rose-300/70 truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] flex-1 min-w-0 px-2 py-1 flex items-center gap-1.5">
                 <span class="w-5 h-5 shrink-0 rounded-full bg-amber-500/10 text-amber-300 flex items-center justify-center"><i class="fa-solid fa-coins text-[11px]"></i></span>
                 <div class="min-w-0">
                     <div class="text-[8px] uppercase tracking-wider text-gray-400">Avg Trade</div>
                     <div id="sim-kpi-avg" class="text-xs font-bold font-mono text-white truncate">--</div>
                 </div>
             </div>
-            <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-2 py-1 flex items-center gap-1.5 min-w-0">
+            <div class="rounded-xl border border-gray-800 bg-[#0d1117] flex-1 min-w-0 px-2 py-1 flex items-center gap-1.5">
                 <span class="w-5 h-5 shrink-0 rounded-full bg-blue-500/10 text-blue-300 flex items-center justify-center"><i class="fa-solid fa-repeat text-[11px]"></i></span>
                 <div class="min-w-0">
                     <div class="text-[8px] uppercase tracking-wider text-gray-400">Trades</div>
