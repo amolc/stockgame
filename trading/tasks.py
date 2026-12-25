@@ -157,6 +157,15 @@ def _run_bot_cycle_locked(
         from trading.services.std_dev_strategy_service import StdDevStrategyService
         from trading.services import volatility
         vol_stop = volatility.vol_stop_distance(bot.symbol, binance=binance) or 0.0
+        # Volatility floor: SL/TP must be >= 35% of the 15-day average daily move
+        # so trades never close for cents on noise.
+        try:
+            move15 = volatility.daily_move_points(bot.symbol, days=15, binance=binance) or 0.0
+        except Exception:
+            move15 = 0.0
+        min_dist = 0.35 * move15
+        if min_dist > 0 and vol_stop < min_dist:
+            vol_stop = min_dist
         signal_data = StdDevStrategyService.evaluate_latest_signal(
             df,
             deviation_factor=float(params.get('deviation_factor', 1.4)),
@@ -182,6 +191,7 @@ def _run_bot_cycle_locked(
             adx_period=int(params.get('adx_period', 14)),
             entry_buffer_sigma=float(params.get('entry_buffer_sigma', 0.0)),
             band_cross_sigma=float(params.get('band_cross_sigma', 0.0)),
+            min_distance=min_dist,
             stop_loss_sigma=float(params.get('stop_loss_sigma', 1.0)),
             trail_sigma=float(params.get('trail_sigma', 1.0)),
             slope_decay_deg=float(params.get('slope_decay_deg', 20.0)),

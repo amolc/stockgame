@@ -722,6 +722,7 @@ class StdDevStrategyService:
         adx_period: int = 14,
         entry_buffer_sigma: float = 0.0,
         band_cross_sigma: float = 0.0,
+        min_distance: float = 0.0,
     ) -> Dict[str, Any]:
         """Evaluate the latest fully closed candle (row -2) for StdDev Regression."""
         if len(df) < 20:
@@ -868,6 +869,8 @@ class StdDevStrategyService:
                     target_distance = abs(band - float(eval_price))
             except (TypeError, ValueError, KeyError):
                 target_distance = None
+            if min_distance and float(min_distance) > 0:
+                target_distance = max(target_distance or 0.0, float(min_distance))
 
         return {
             "signal": signal,
