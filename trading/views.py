@@ -476,12 +476,18 @@ def accounts_view(request):
             open_trade = open_by_bot.get(bot.id)
             if open_trade is not None:
                 total_open_cost += Decimal(open_trade.cost or 0)
+            try:
+                from trading.services import volatility as _vol
+                move_5d = _vol.daily_move_pct(bot.symbol, days=5)
+            except Exception:
+                move_5d = None
             bot_rows.append({
                 'bot': bot,
                 'wins': wins,
                 'losses': losses,
                 'realized': realized,
                 'trades': int(st.get('trades') or 0),
+                'move_5d': move_5d,
                 'open_trade': open_trade,
             })
         positions = [tr for tr in open_trades if tr.bot_config.account_id == acct.id]

@@ -135,3 +135,66 @@ def stop_price_for(entry_price: float, side: str, distance: float) -> Optional[f
     if side == "LONG":
         return max(0.0, float(entry_price) - float(distance))
     return float(entry_price) + float(distance)
+
+
+_MEM_MOVE: dict[str, tuple[float, float]] = {}
+
+
+def daily_move_pct(symbol: str, days: int = 5, binance=None) -> Optional[float]:
+    """Average absolute daily change (%) over the last ``days`` daily candles."""
+    sym = (symbol or "").upper()
+    if not sym:
+        return None
+    key = f"{sym}:mv{days}"
+    now = time.monotonic()
+    mem = _MEM_MOVE.get(key)
+    if mem and (now - mem[1]) < CACHE_TTL_SECONDS:
+        return mem[0]
+
+    r = _redis()
+    if r is not None:
+        try:
+            cached = r.get(f"stockgame:vol:move:{key}")
+            if cached is not None:
+                val = float(cached)
+                _MEM_MOVE[key] = (val, now)
+                return val
+        except Exception:
+            pass
+
+    if binance is None:
+        try:
+            from trading.services.binance_service import BinanceService
+
+            binance = BinanceService(
+                allow_env_credentials=False, demo=False, testnet=False, market="futures"
+            )
+        except Exception:
+            return mem[0] if mem else None
+    try:
+        if getattr(binance, "market", "futures") == "futures":
+            raw = binance.client.futures_klines(symbol=sym, interval="1d", limit=int(days) + 1)
+        else:
+            raw = binance.client.get_klines(symbol=sym, interval="1d", limit=int(days) + 1)
+    except Exception as exc:
+        logger.debug("daily move fetch failed for %s: %s", sym, exc)
+        return mem[0] if mem else None
+
+    closes = [float(row[4]) for row in raw if row]
+    if len(closes) < 2:
+        return mem[0] if mem else None
+    rets = []
+    for i in range(1, len(closes)):
+        if closes[i - 1]:
+            rets.append(abs((closes[i] - closes[i - 1]) / closes[i - 1]) * 100.0)
+    rets = rets[-max(1, int(days)):]
+    val = sum(rets) / len(rets) if rets else 0.0
+    if val <= 0:
+        return mem[0] if mem else None
+    _MEM_MOVE[key] = (val, now)
+    if r is not None:
+        try:
+            r.setex(f"stockgame:vol:move:{key}", CACHE_TTL_SECONDS, str(val))
+        except Exception:
+            pass
+    return val

@@ -167,6 +167,7 @@
                                     <th class="py-1.5 pr-2">Symbol</th>
                                     <th class="py-1.5 pr-2 text-center" title="Compare this symbol against the other account">Cmp</th>
                                     <th class="py-1.5 pr-2">Strategy</th>
+                                    <th class="py-1.5 pr-2 text-right" title="Average daily move (%) over the last 5 days">5d Move</th>
                                     <th class="py-1.5 pr-2 text-center">W</th>
                                     <th class="py-1.5 pr-2 text-center">L</th>
                                     <th class="py-1.5 pr-2 text-right">Realised P/L</th>
@@ -186,6 +187,7 @@
                                         <a href="{% url 'trading:compare_symbol' br.bot.symbol row.account.id row.compare_peer_id %}" class="text-gray-400 hover:text-emerald-300" title="Compare {{ br.bot.symbol }}: {{ row.account.name }} vs other account"><i class="fa-solid fa-code-compare"></i></a>
                                     </td>
                                     <td class="py-1.5 pr-2 text-gray-400 whitespace-nowrap">{{ br.bot.get_strategy_type_display }}</td>
+                                    <td class="py-1.5 pr-2 text-right text-amber-300 whitespace-nowrap">{% if br.move_5d %}{{ br.move_5d|floatformat:1 }}%{% else %}--{% endif %}</td>
                                     <td class="py-1.5 pr-2 text-center text-emerald-400">{{ br.wins }}</td>
                                     <td class="py-1.5 pr-2 text-center text-rose-400">{{ br.losses }}</td>
                                     <td class="py-1.5 pr-2 text-right font-bold {% if br.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ br.realized|floatformat:2 }}</td>
@@ -198,7 +200,7 @@
                                     </td>
                                 </tr>
                                 {% empty %}
-                                <tr><td colspan="7" class="py-3 text-center text-gray-500">No bots configured.</td></tr>
+                                <tr><td colspan="8" class="py-3 text-center text-gray-500">No bots configured.</td></tr>
                                 {% endfor %}
                             </tbody>
                         </table>
