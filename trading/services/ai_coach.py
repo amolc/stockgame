@@ -604,7 +604,7 @@ def _run_renko(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: flo
     return RenkoStrategyService.run_backtest(
         df,
         symbol=symbol,
-        renko_timeframe=str(params.get("renko_timeframe", "15min")),
+        renko_timeframe=str(params.get("renko_timeframe", "3min")),
         brick_multiplier=float(params.get("brick_multiplier", 2.0)),
         entry_bricks=int(params.get("entry_bricks", 2)),
         exit_bricks=int(params.get("exit_bricks", 2)),

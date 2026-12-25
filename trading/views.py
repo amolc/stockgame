@@ -632,7 +632,7 @@ def _bot_strategy_payload(bot):
     if strat == 'renko':
         sim_strategy = 'renko'
         sim_params = {
-            'renko_timeframe': str(params.get('renko_timeframe', '15min')),
+            'renko_timeframe': str(params.get('renko_timeframe', '3min')),
             'brick_multiplier': float(params.get('brick_multiplier', 2.0)),
             'entry_bricks': int(params.get('entry_bricks', 2)),
             'exit_bricks': int(params.get('exit_bricks', 2)),
@@ -843,7 +843,7 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
         from trading.services.renko_strategy_service import RenkoStrategyService
         df_ind = RenkoStrategyService.prepare_dataframe(
             df,
-            renko_timeframe=str(params.get('renko_timeframe', '15min')),
+            renko_timeframe=str(params.get('renko_timeframe', '3min')),
             brick_multiplier=float(params.get('brick_multiplier', 2.0)),
             entry_bricks=int(params.get('entry_bricks', 2)),
             exit_bricks=int(params.get('exit_bricks', 2)),
@@ -1413,7 +1413,7 @@ def api_status_view(request):
                 from trading.services.renko_strategy_service import RenkoStrategyService
                 df = RenkoStrategyService.prepare_dataframe(
                     raw_df,
-                    renko_timeframe=str(s_params.get('renko_timeframe', '15min')),
+                    renko_timeframe=str(s_params.get('renko_timeframe', '3min')),
                     brick_multiplier=float(s_params.get('brick_multiplier', 2.0)),
                     entry_bricks=int(s_params.get('entry_bricks', 2)),
                     exit_bricks=int(s_params.get('exit_bricks', 2)),
@@ -1748,7 +1748,7 @@ def api_backtest_view(request):
             result = RenkoStrategyService.run_backtest(
                 df,
                 symbol=symbol,
-                renko_timeframe=str(payload.get('renko_timeframe', '15min')),
+                renko_timeframe=str(payload.get('renko_timeframe', '3min')),
                 brick_multiplier=max(0.2, float(payload.get('brick_multiplier', 2.0))),
                 entry_bricks=max(1, int(payload.get('entry_bricks', 2))),
                 exit_bricks=max(1, int(payload.get('exit_bricks', 2))),
@@ -1936,7 +1936,7 @@ def api_bot_simulate_view(request, bot_id: int):
             result = RenkoStrategyService.run_backtest(
                 df,
                 symbol=bot.symbol,
-                renko_timeframe=str(params.get('renko_timeframe', '15min')),
+                renko_timeframe=str(params.get('renko_timeframe', '3min')),
                 brick_multiplier=max(0.2, pick_float('brick_multiplier', float(params.get('brick_multiplier', 2.0)))),
                 entry_bricks=max(1, pick_int('entry_bricks', int(params.get('entry_bricks', 2)))),
                 exit_bricks=max(1, pick_int('exit_bricks', int(params.get('exit_bricks', 2)))),

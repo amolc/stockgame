@@ -164,7 +164,7 @@ class TradingAccount(models.Model):
                 account=self,
                 name=f"{self.name} - {sym} EMA Bot",
                 symbol=sym,
-                interval="5m",
+                interval="3m",
                 lookback="3 days ago UTC",
                 fast_ema_period=20,
                 slow_ema_period=50,
@@ -227,7 +227,7 @@ class BotConfig(models.Model):
     )
     name = models.CharField(max_length=100, default="BTCUSDT EMA Crossover Bot")
     symbol = models.CharField(max_length=20, default="BTCUSDT")
-    interval = models.CharField(max_length=5, choices=INTERVAL_CHOICES, default="5m")
+    interval = models.CharField(max_length=5, choices=INTERVAL_CHOICES, default="3m")
     lookback = models.CharField(max_length=50, default="3 days ago UTC")
 
     fast_ema_period = models.PositiveIntegerField(default=20, help_text="Fast EMA span (e.g. 20)")

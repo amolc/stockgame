@@ -189,7 +189,7 @@ def _run_bot_cycle_locked(
                     df_1m = None
         signal_data = RenkoStrategyService.evaluate_latest_signal(
             df,
-            renko_timeframe=str(params.get('renko_timeframe', '15min')),
+            renko_timeframe=str(params.get('renko_timeframe', '3min')),
             brick_multiplier=float(params.get('brick_multiplier', 2.0)),
             entry_bricks=int(params.get('entry_bricks', 2)),
             exit_bricks=int(params.get('exit_bricks', 2)),
@@ -252,7 +252,7 @@ def run_all_active_bots(account_id: Optional[int] = None):
         default_bot = BotConfig.objects.create(
             name="BTCUSDT Default EMA Bot",
             symbol="BTCUSDT",
-            interval="5m",
+            interval="3m",
             fast_ema_period=20,
             slow_ema_period=50,
             initial_capital=10000.00,

@@ -18,7 +18,7 @@ from trading.services.binance_service import BinanceService
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_INTERVAL = "5m"
+DEFAULT_INTERVAL = "3m"
 HISTORY_LIMIT = 10000
 LOCK_PREFIX = "stockgame:ai_optimize"
 
@@ -67,7 +67,7 @@ def _simulate(bot, df, interval: str) -> Dict[str, Any]:
         result = RenkoStrategyService.run_backtest(
             df,
             symbol=bot.symbol,
-            renko_timeframe=str(params.get("renko_timeframe", "15min")),
+            renko_timeframe=str(params.get("renko_timeframe", "3min")),
             brick_multiplier=float(params.get("brick_multiplier", 2.0)),
             entry_bricks=max(1, int(params.get("entry_bricks", 2))),
             exit_bricks=max(1, int(params.get("exit_bricks", 2))),

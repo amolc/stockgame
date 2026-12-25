@@ -12,7 +12,7 @@ class RenkoStrategyService:
     """Trend-following strategy using resampled Renko bricks and HTF VWAP filter."""
 
     DEFAULT_PARAMS: Dict[str, Any] = {
-        "renko_timeframe": "15min",
+        "renko_timeframe": "3min",
         "brick_multiplier": 2.0,
         "entry_bricks": 2,
         "exit_bricks": 2,
@@ -72,7 +72,7 @@ class RenkoStrategyService:
         mult = max(0.2, float(brick_multiplier or 2.0))
         ent_b = max(1, int(entry_bricks or 2))
         ext_b = max(1, int(exit_bricks or 1))
-        renko_tf = str(renko_timeframe or "15min")
+        renko_tf = str(renko_timeframe or "3min")
         htf_tf = str(htf_vwap_timeframe or "1h")
 
         out["vwap"] = cls._rolling_vwap(out, entry_win)
