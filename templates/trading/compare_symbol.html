@@ -12,23 +12,20 @@
     </style>
 </head>
 <body class="p-6 md:p-8">
-    <header class="flex flex-col lg:flex-row justify-between items-start lg:items-center pb-4 border-b border-gray-800 gap-3">
-        <div>
-            <h1 class="text-2xl font-bold text-white flex items-center gap-2">
-                <i class="fa-solid fa-scale-balanced text-emerald-400"></i>
-                <span class="font-mono text-cyan-300">{{ symbol }}</span>
-                <span class="text-gray-500 text-lg">·</span>
-                <span class="text-cyan-300">{{ acct_a.name }}</span>
-                <span class="text-gray-500">vs</span>
-                <span class="text-violet-300">{{ acct_b.name }}</span>
-            </h1>
-            <p class="text-sm text-gray-400 mt-1">Same instrument, side‑by‑side replay, trades and metrics.</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2.5">
-            <a href="{% url 'trading:accounts_compare' %}?a={{ acct_a.id }}&b={{ acct_b.id }}" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs rounded-lg border border-gray-700 flex items-center gap-1.5">
+    <header class="flex items-center justify-between pb-2 border-b border-gray-800 gap-3">
+        <h1 class="text-base font-bold text-white flex items-center gap-2 min-w-0 truncate">
+            <i class="fa-solid fa-scale-balanced text-emerald-400"></i>
+            <span class="font-mono text-cyan-300">{{ symbol }}</span>
+            <span class="text-gray-500">·</span>
+            <span class="text-cyan-300">{{ acct_a.name }}</span>
+            <span class="text-gray-500 text-xs">vs</span>
+            <span class="text-violet-300">{{ acct_b.name }}</span>
+        </h1>
+        <div class="flex items-center gap-1.5 shrink-0">
+            <a href="{% url 'trading:accounts_compare' %}?a={{ acct_a.id }}&b={{ acct_b.id }}" class="px-2 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 text-[10px] rounded-lg border border-gray-700 flex items-center gap-1">
                 <i class="fa-solid fa-table-columns"></i> Account Compare
             </a>
-            <a href="{% url 'trading:accounts' %}" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs rounded-lg border border-gray-700 flex items-center gap-1.5">
+            <a href="{% url 'trading:accounts' %}" class="px-2 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 text-[10px] rounded-lg border border-gray-700 flex items-center gap-1">
                 <i class="fa-solid fa-users-gear"></i> Accounts
             </a>
         </div>

@@ -123,17 +123,9 @@
         </div>
         {% endif %}
         <div class="px-4 py-1 border-b border-gray-800 bg-[#0d1117]/70 shrink-0">
-            <button type="button" id="sim-stats-main-toggle" aria-expanded="{% if sim_source == 'trades' %}true{% else %}false{% endif %}" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1.5">
-                <i id="sim-stats-main-chevron" class="fa-solid {% if sim_source == 'trades' %}fa-chevron-down{% else %}fa-chevron-right{% endif %} text-[8px]"></i> Strategy Stats
-            </button>
-            <div id="sim-stats-body" class="{% if sim_source != 'trades' %}hidden{% endif %}">
-                <div id="sim-stats-grid" class="grid grid-cols-3 gap-0 mt-1 rounded-lg border border-gray-800 bg-[#0d1117]/60 overflow-hidden divide-x divide-gray-800/60"></div>
-                <div class="flex justify-end mt-1">
-                    <button type="button" id="sim-stats-toggle" aria-expanded="false" class="text-[10px] uppercase tracking-wider text-gray-500 hover:text-gray-300 flex items-center gap-1">
-                        <i id="sim-stats-chevron" class="fa-solid fa-chevron-right text-[8px]"></i> Details
-                    </button>
-                </div>
-                <div id="sim-stats-detail" class="hidden mt-2 rounded-lg border border-gray-800 bg-[#0d1117] p-2 text-[10px] font-mono leading-relaxed"></div>
+            <div id="sim-stats-body">
+                <div id="sim-stats-grid" class="grid grid-cols-3 gap-0 rounded-lg border border-gray-800 bg-[#0d1117]/60 overflow-hidden divide-x divide-gray-800/60"></div>
+                <div id="sim-stats-detail" class="hidden"></div>
             </div>
         </div>
         {% if sim_source == 'trades' %}
