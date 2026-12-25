@@ -2433,7 +2433,7 @@ def api_bot_simulate_view(request, bot_id: int):
         elif strat == 'multi_timeframe':
             from trading.services.multi_timeframe_strategy_service import MultiTimeframeStrategyService as MTF
             mtf = dict(params)
-            for _k in MTF.DEFAULTS:
+            for _k in MTF.DEFAULT_PARAMS:
                 if _k in overrides:
                     mtf[_k] = overrides[_k]
             result = MTF.run_backtest(df, symbol=bot.symbol, qty=qty, fee_pct=fee_pct, **mtf)
