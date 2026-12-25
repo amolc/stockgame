@@ -1581,7 +1581,8 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
             target = stored_target if stored_target is not None else ((entry - arm * dev) if is_short else (entry + arm * dev))
             peak = float(trade.best_price) if getattr(trade, 'best_price', None) is not None else (min(px, entry) if is_short else max(px, entry))
             fav = (entry - peak) if is_short else (peak - entry)
-            if arm > 0 and give > 0 and fav >= arm * dev:
+            arm_dist = abs(stored_target - entry) if stored_target is not None else (arm * dev if arm > 0 else 0.0)
+            if give > 0 and arm_dist > 0 and fav >= arm_dist:
                 trail = (peak + give * dev) if is_short else (peak - give * dev)
                 target = trail
 

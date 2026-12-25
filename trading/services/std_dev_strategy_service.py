@@ -837,8 +837,18 @@ class StdDevStrategyService:
 
         target_distance = None
         if signal in ("BUY", "SELL"):
+            # Zone-aware target: enter in 0-1sigma -> TP at 2sigma; enter 1-2sigma
+            # -> TP at 3sigma; etc. This keeps the TP beyond the entry zone so a
+            # trade that opens already extended is not stopped/targeted by noise.
             try:
-                target_distance = float(profit_arm_sigma) * float(row["deviation"])
+                midf = float(row["middle"])
+                devf = float(row["deviation"])
+                if devf > 0:
+                    dist_sigma = abs(float(eval_price) - midf) / devf
+                    zone = int(max(0.0, dist_sigma))  # floor of how many sigma out
+                    n_sigma = zone + 2
+                    band = (midf + n_sigma * devf) if signal == "BUY" else (midf - n_sigma * devf)
+                    target_distance = abs(band - float(eval_price))
             except (TypeError, ValueError, KeyError):
                 target_distance = None
 
