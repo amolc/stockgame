@@ -690,6 +690,115 @@ def accounts_compare_view(request):
     })
 
 
+@_superadmin_required(api=False)
+def compare_symbol_accounts_view(request, symbol, account_a, account_b):
+    """Compare one instrument across two accounts side by side."""
+    symbol = (symbol or '').upper()
+    acct_a = TradingAccount.objects.filter(id=account_a).first()
+    acct_b = TradingAccount.objects.filter(id=account_b).first()
+    today_start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def perf(acct):
+        if acct is None:
+            return None
+        bot = BotConfig.objects.filter(account=acct, symbol__iexact=symbol).order_by('id').first()
+        trades = Trade.objects.filter(bot_config__account=acct, symbol__iexact=symbol)
+        closed = list(trades.filter(status='CLOSED', pnl__isnull=False).values('pnl', 'exit_time'))
+        wins = sum(1 for t in closed if float(t['pnl'] or 0) > 0)
+        losses = sum(1 for t in closed if float(t['pnl'] or 0) <= 0)
+        net = sum(float(t['pnl'] or 0) for t in closed)
+        gp = sum(float(t['pnl']) for t in closed if float(t['pnl'] or 0) > 0)
+        gl = -sum(float(t['pnl']) for t in closed if float(t['pnl'] or 0) < 0)
+        pf = (gp / gl) if gl > 0 else (float('inf') if gp > 0 else 0.0)
+        equity = peak = mdd = 0.0
+        for t in sorted(closed, key=lambda x: x['exit_time'] or timezone.now()):
+            equity += float(t['pnl'] or 0)
+            peak = max(peak, equity)
+            mdd = max(mdd, peak - equity)
+        open_trades = list(trades.filter(status='OPEN'))
+        open_cost = sum(float(t.cost or 0) for t in open_trades)
+        today_closed = [t for t in trades.filter(entry_time__gte=today_start)
+                        if t.status == 'CLOSED' and t.pnl is not None]
+        return {
+            'account': acct,
+            'bot': bot,
+            'strategy': (bot.strategy_type or '').upper() if bot else '—',
+            'mode': bot.mode if bot else '—',
+            'total_trades': len(closed) + len(open_trades),
+            'closed_trades': len(closed),
+            'open_positions': len(open_trades),
+            'wins': wins,
+            'losses': losses,
+            'win_rate': (wins / len(closed) * 100.0) if closed else 0.0,
+            'net_pnl': net,
+            'profit_factor': pf,
+            'avg_trade': (net / len(closed)) if closed else 0.0,
+            'max_dd': mdd,
+            'open_cost': open_cost,
+            'today_trades': len(today_closed),
+            'today_pnl': sum(float(t.pnl) for t in today_closed),
+        }
+
+    a = perf(acct_a)
+    b = perf(acct_b)
+
+    def _money(v):
+        return ('-' if v < 0 else '+') + '$' + f'{abs(v):,.2f}'
+
+    def _num(v, d=0):
+        return f'{v:,.{d}f}'
+
+    def _pf(v):
+        return '∞' if v == float('inf') else f'{v:,.2f}'
+
+    metric_defs = [
+        ('Strategy', lambda s: s['strategy'], None, None),
+        ('Mode', lambda s: s['mode'], None, None),
+        ('Total trades', lambda s: _num(s['total_trades']), lambda s: s['total_trades'], True),
+        ('Closed trades', lambda s: _num(s['closed_trades']), lambda s: s['closed_trades'], True),
+        ('Open positions', lambda s: _num(s['open_positions']), None, None),
+        ('Wins', lambda s: _num(s['wins']), lambda s: s['wins'], True),
+        ('Losses', lambda s: _num(s['losses']), lambda s: -s['losses'], True),
+        ('Win rate', lambda s: f"{s['win_rate']:,.1f}%", lambda s: s['win_rate'], True),
+        ('Net PnL', lambda s: _money(s['net_pnl']), lambda s: s['net_pnl'], True),
+        ('Profit factor', lambda s: _pf(s['profit_factor']), lambda s: (s['profit_factor'] if s['profit_factor'] != float('inf') else 999), True),
+        ('Avg / trade', lambda s: _money(s['avg_trade']), lambda s: s['avg_trade'], True),
+        ('Max drawdown', lambda s: '$' + f"{s['max_dd']:,.2f}", lambda s: s['max_dd'], False),
+        ('Open cost', lambda s: '$' + f"{s['open_cost']:,.2f}", None, None),
+        ("Today's trades", lambda s: _num(s['today_trades']), None, None),
+        ("Today's PnL", lambda s: _money(s['today_pnl']), lambda s: s['today_pnl'], True),
+    ]
+
+    metrics = []
+    if a and b:
+        for label, disp, numeric, higher_better in metric_defs:
+            delta_txt, delta_cls = '—', 'text-gray-500'
+            if numeric is not None:
+                na, nb = numeric(a), numeric(b)
+                d = na - nb
+                if abs(d) < 1e-9:
+                    delta_txt = '—'
+                else:
+                    good = (d >= 0) if higher_better else (d <= 0)
+                    delta_cls = 'text-emerald-400' if good else 'text-rose-400'
+                    delta_txt = ('+' if d >= 0 else '') + f'{d:,.2f}'
+            metrics.append({'label': label, 'a': disp(a), 'b': disp(b), 'delta': delta_txt, 'delta_cls': delta_cls})
+
+    chart_a = (reverse('trading:bot_trades_chart', args=[a['bot'].id]) + '?at=end&live=1') if (a and a['bot']) else None
+    chart_b = (reverse('trading:bot_trades_chart', args=[b['bot'].id]) + '?at=end&live=1') if (b and b['bot']) else None
+
+    return render(request, 'trading/compare_symbol.html', {
+        'symbol': symbol,
+        'acct_a': acct_a,
+        'acct_b': acct_b,
+        'a': a,
+        'b': b,
+        'metrics': metrics,
+        'chart_a_url': chart_a,
+        'chart_b_url': chart_b,
+    })
+
+
 def _get_pm2_services_status():
     """Return PM2 status and last restart time (IST) for the 4 StockGame services."""
     import json

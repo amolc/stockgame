@@ -14,6 +14,7 @@ urlpatterns = [
     path('bots/<int:bot_id>/trades-chart/', views.bot_trades_chart_view, name='bot_trades_chart'),
     path('bots/<int:bot_id>/simulate/', views.bot_simulate_view, name='bot_simulate'),
     path('bots/<int:bot_id>/compare/', views.bot_compare_view, name='bot_compare'),
+    path('compare/<str:symbol>/<int:account_a>/<int:account_b>/', views.compare_symbol_accounts_view, name='compare_symbol'),
     path('api/bot/<int:bot_id>/trades-replay/', views.api_bot_trades_replay_view, name='api_bot_trades_replay'),
     path('api/bot/<int:bot_id>/simulate/', views.api_bot_simulate_view, name='api_bot_simulate'),
     path('api/bot/<int:bot_id>/simulate/ai/', views.api_bot_simulate_ai_view, name='api_bot_simulate_ai'),

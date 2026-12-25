@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StockGame - {{ symbol }} · {{ acct_a.name }} vs {{ acct_b.name }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <style>
+        body { background-color: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .glass-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; }
+    </style>
+</head>
+<body class="p-6 md:p-8">
+    <header class="flex flex-col lg:flex-row justify-between items-start lg:items-center pb-4 border-b border-gray-800 gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-scale-balanced text-emerald-400"></i>
+                <span class="font-mono text-cyan-300">{{ symbol }}</span>
+                <span class="text-gray-500 text-lg">·</span>
+                <span class="text-cyan-300">{{ acct_a.name }}</span>
+                <span class="text-gray-500">vs</span>
+                <span class="text-violet-300">{{ acct_b.name }}</span>
+            </h1>
+            <p class="text-sm text-gray-400 mt-1">Same instrument, side‑by‑side performance and replay charts.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+            <a href="{% url 'trading:accounts_compare' %}?a={{ acct_a.id }}&b={{ acct_b.id }}" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs rounded-lg border border-gray-700 flex items-center gap-1.5">
+                <i class="fa-solid fa-table-columns"></i> Account Compare
+            </a>
+            <a href="{% url 'trading:accounts' %}" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs rounded-lg border border-gray-700 flex items-center gap-1.5">
+                <i class="fa-solid fa-users-gear"></i> Accounts
+            </a>
+        </div>
+    </header>
+
+    {% if a and b %}
+    <!-- Metrics -->
+    <div class="glass-card p-4 mt-5">
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left whitespace-nowrap">
+                <thead class="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-800">
+                    <tr>
+                        <th class="py-2 pr-4">Metric</th>
+                        <th class="py-2 px-3 text-right text-cyan-300">{{ acct_a.name }}</th>
+                        <th class="py-2 px-3 text-right text-violet-300">{{ acct_b.name }}</th>
+                        <th class="py-2 pl-3 text-right">Δ (A−B)</th>
+                    </tr>
+                </thead>
+                <tbody class="font-mono divide-y divide-gray-800/60">
+                    {% for m in metrics %}
+                    <tr class="hover:bg-gray-800/30">
+                        <td class="py-1.5 pr-4 text-gray-400">{{ m.label }}</td>
+                        <td class="py-1.5 px-3 text-right text-cyan-100">{{ m.a }}</td>
+                        <td class="py-1.5 px-3 text-right text-violet-100">{{ m.b }}</td>
+                        <td class="py-1.5 pl-3 text-right {{ m.delta_cls }}">{{ m.delta }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Charts side by side -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mt-5">
+        <div class="glass-card overflow-hidden flex flex-col h-[560px]">
+            <div class="px-4 py-2 border-b border-gray-800 flex items-center justify-between">
+                <span class="text-sm font-bold text-cyan-300">{{ acct_a.name }} · {{ symbol }}</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">{{ a.strategy }}</span>
+            </div>
+            {% if chart_a_url %}
+            <iframe src="{{ chart_a_url }}" title="{{ acct_a.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
+            {% else %}
+            <div class="flex-1 flex items-center justify-center text-xs text-gray-500">No {{ symbol }} bot in {{ acct_a.name }}.</div>
+            {% endif %}
+        </div>
+        <div class="glass-card overflow-hidden flex flex-col h-[560px]">
+            <div class="px-4 py-2 border-b border-gray-800 flex items-center justify-between">
+                <span class="text-sm font-bold text-violet-300">{{ acct_b.name }} · {{ symbol }}</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">{{ b.strategy }}</span>
+            </div>
+            {% if chart_b_url %}
+            <iframe src="{{ chart_b_url }}" title="{{ acct_b.name }} {{ symbol }} replay" class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
+            {% else %}
+            <div class="flex-1 flex items-center justify-center text-xs text-gray-500">No {{ symbol }} bot in {{ acct_b.name }}.</div>
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+    <div class="mt-8 text-center text-gray-500 text-sm">Could not find both accounts for {{ symbol }}.</div>
+    {% endif %}
+</body>
+</html>

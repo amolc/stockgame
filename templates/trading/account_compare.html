@@ -120,7 +120,7 @@
                     <tbody class="font-mono divide-y divide-gray-800/60">
                         {% for row in symbol_rows %}
                         <tr class="hover:bg-gray-800/30">
-                            <td class="py-1.5 pr-3 text-gray-200">{{ row.symbol }}</td>
+                            <td class="py-1.5 pr-3"><a href="{% url 'trading:compare_symbol' row.symbol selected_a selected_b %}" class="text-cyan-300 hover:underline" title="Compare {{ row.symbol }} across accounts">{{ row.symbol }}</a></td>
                             <td class="py-1.5 px-2 text-right">
                                 {% if row.a %}<span class="text-gray-400">{{ row.a.trades }}·{{ row.a.wins }}W/{{ row.a.losses }}L</span>
                                 <span class="{% if row.a.net >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if row.a.net >= 0 %}+{% endif %}${{ row.a.net|floatformat:2 }}</span>{% else %}<span class="text-gray-600">—</span>{% endif %}
