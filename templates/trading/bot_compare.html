@@ -7,14 +7,121 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { background-color: #05080c; }
+        .cmp-scroll::-webkit-scrollbar { height: 6px; }
+        .cmp-scroll::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
     </style>
 </head>
-<body class="h-screen w-screen overflow-hidden">
-    <div class="h-screen w-screen flex">
+<body class="h-screen w-screen overflow-hidden flex flex-col">
+    {% csrf_token %}
+    <div class="shrink-0 border-b border-gray-800 bg-[#0d1117]">
+        <div class="flex items-center justify-between px-4 pt-2.5">
+            <div class="text-xs font-semibold text-gray-200 flex items-center gap-2">
+                <span class="text-cyan-300 font-mono">{{ bot.symbol }}</span>
+                <span class="uppercase tracking-wider text-gray-400">Actual vs Backtest</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700">{{ bot.strategy_type|upper }}</span>
+            </div>
+            <div id="cmp-status" class="text-[10px] text-gray-500 font-mono">loading metrics…</div>
+        </div>
+        <div class="overflow-x-auto cmp-scroll px-3 pb-2 pt-1.5">
+            <table class="text-[11px] font-mono whitespace-nowrap">
+                <thead>
+                    <tr class="text-[9px] uppercase tracking-wider text-gray-500">
+                        <th class="text-left pr-3 py-1">Metric</th>
+                        <th class="text-right px-2 py-1 text-cyan-300">Actual</th>
+                        <th class="text-right px-2 py-1 text-violet-300">Backtest</th>
+                        <th class="text-right px-2 py-1">Δ (A−B)</th>
+                    </tr>
+                </thead>
+                <tbody id="cmp-body"></tbody>
+            </table>
+        </div>
+    </div>
+    <div class="flex-1 flex min-h-0">
         <iframe src="{{ trades_url }}" title="Executed Trades Replay"
                 class="w-1/2 h-full border-0 border-r border-gray-800"></iframe>
         <iframe src="{{ backtest_url }}" title="Strategy Backtest"
                 class="w-1/2 h-full border-0"></iframe>
     </div>
+
+    <script>
+        (function () {
+            const csrfEl = document.querySelector('input[name="csrfmiddlewaretoken"]');
+            const csrf = csrfEl ? csrfEl.value : '';
+            const tradesUrl = "{% url 'trading:api_bot_trades_replay' bot.id %}";
+            const simUrl = "{% url 'trading:api_bot_simulate' bot.id %}";
+
+            function postJson(url) {
+                return fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                    body: '{}',
+                }).then(r => r.json());
+            }
+
+            function metrics(payload) {
+                const s = (payload && payload.summary) || {};
+                const trades = ((payload && payload.recent_trades) || []).filter(t => t.pnl != null);
+                let gp = 0, gl = 0;
+                for (const t of trades) {
+                    const p = Number(t.pnl);
+                    if (!Number.isFinite(p)) continue;
+                    if (p > 0) gp += p; else gl += -p;
+                }
+                const n = Number(s.total_trades || 0);
+                const net = Number(s.net_pnl || 0);
+                const pf = gl > 0 ? gp / gl : (gp > 0 ? Infinity : 0);
+                return {
+                    net, win: Number(s.win_rate || 0), trades: n,
+                    wins: Number(s.wins || 0), losses: Number(s.losses || 0),
+                    dd: Number(s.max_drawdown || 0),
+                    pf, avg: n ? net / n : 0,
+                };
+            }
+
+            const money = (v) => (v < 0 ? '-' : '+') + '$' + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const num = (v, d = 2) => Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+            const pct = (v) => num(v, 1) + '%';
+
+            function row(label, a, b, fmt, goodWhenHigher) {
+                let dTxt = '--', dCls = 'text-gray-500';
+                if (Number.isFinite(a) && Number.isFinite(b)) {
+                    const d = a - b;
+                    const good = goodWhenHigher ? d >= 0 : d <= 0;
+                    dTxt = (d >= 0 ? '+' : '') + fmt(d);
+                    dCls = Math.abs(d) < 1e-9 ? 'text-gray-500' : (good ? 'text-emerald-400' : 'text-rose-400');
+                }
+                return `<tr class="border-t border-gray-800/60">
+                    <td class="text-left pr-3 py-1 text-gray-400">${label}</td>
+                    <td class="text-right px-2 py-1 text-cyan-200">${fmt(a)}</td>
+                    <td class="text-right px-2 py-1 text-violet-200">${fmt(b)}</td>
+                    <td class="text-right px-2 py-1 ${dCls}">${dTxt}</td>
+                </tr>`;
+            }
+
+            const moneyFmt = (v) => Number.isFinite(v) ? money(v) : '--';
+            const pfFmt = (v) => !Number.isFinite(v) ? '∞' : num(v, 2);
+
+            Promise.all([postJson(tradesUrl), postJson(simUrl)]).then(([a, b]) => {
+                if (!a || a.ok === false || !b || b.ok === false) {
+                    document.getElementById('cmp-status').textContent = 'metrics unavailable';
+                    return;
+                }
+                const A = metrics(a), B = metrics(b);
+                const rows = [
+                    row('Net PnL', A.net, B.net, moneyFmt, true),
+                    row('Win rate', A.win, B.win, pct, true),
+                    row('Trades', A.trades, B.trades, (v) => num(v, 0), true),
+                    row('Wins / Losses', A.wins - A.losses, B.wins - B.losses, (v) => (v >= 0 ? '+' : '') + num(v, 0), true),
+                    row('Profit factor', A.pf, B.pf, pfFmt, true),
+                    row('Avg / trade', A.avg, B.avg, moneyFmt, true),
+                    row('Max drawdown', A.dd, B.dd, moneyFmt, false),
+                ];
+                document.getElementById('cmp-body').innerHTML = rows.join('');
+                document.getElementById('cmp-status').textContent = 'Δ = Actual − Backtest';
+            }).catch(() => {
+                document.getElementById('cmp-status').textContent = 'metrics unavailable';
+            });
+        })();
+    </script>
 </body>
 </html>
