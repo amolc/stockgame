@@ -1526,13 +1526,11 @@ function renderStats(data) {
   const pct = (v) => `${(Number(v || 0) * 100).toFixed(1)}%`;
   const dur = (ms) => (ms >= 3600000 ? `${(ms / 3600000).toFixed(1)}h` : `${Math.round(ms / 60000)}m`);
 
+  // Only the risk-adjusted ratios that aren't already in the KPI strip.
   const tiles = [
-    { key: 'mdd_calmar', label: 'Max DD · Calmar', value: `${money(-mdd)} · ${ratio(calmar)}` },
-    { key: 'sortino_sharpe', label: 'Sortino · Sharpe', value: `${ratio(sortino)} · ${ratio(sharpe)}` },
-    { key: 'expectancy', label: 'Exp · Payoff · Win', value: `${money(expectancy)} · ${ratio(payoff)} · ${pct(winRate)}` },
-    { key: 'pf_recovery', label: 'PF · Recovery', value: `${ratio(profitFactor)} · ${ratio(recovery)}` },
-    { key: 'turnover', label: 'Trades · Fees · Exp', value: `${n} · ${money(fees)} · ${exposure.toFixed(0)}%` },
-    { key: 'oos', label: 'OOS · Stability', value: 'Not tracked' },
+    { key: 'mdd_calmar', label: 'Calmar', value: ratio(calmar) },
+    { key: 'sortino_sharpe', label: 'Sharpe', value: ratio(sharpe) },
+    { key: 'sortino_sharpe', label: 'Sortino', value: ratio(sortino) },
   ];
   grid.innerHTML = tiles.map((tile) => `
     <div class="relative px-2 py-1 min-w-0">
