@@ -181,6 +181,7 @@ def _run_bot_cycle_locked(
             adx_threshold=float(params.get('adx_threshold', 20.0)),
             adx_period=int(params.get('adx_period', 14)),
             entry_buffer_sigma=float(params.get('entry_buffer_sigma', 0.0)),
+            band_cross_sigma=float(params.get('band_cross_sigma', 0.0)),
             stop_loss_sigma=float(params.get('stop_loss_sigma', 1.0)),
             trail_sigma=float(params.get('trail_sigma', 1.0)),
             slope_decay_deg=float(params.get('slope_decay_deg', 20.0)),

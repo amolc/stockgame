@@ -95,6 +95,7 @@ class StdDevStrategyService:
         adx_threshold: float = 20.0,
         adx_period: int = 14,
         entry_buffer_sigma: float = 0.0,
+        band_cross_sigma: float = 0.0,
     ) -> pd.DataFrame:
         """Compute regression bands, entry/exit VWAPs, and next-candle-confirmed signals."""
         n = len(df)
@@ -270,6 +271,20 @@ class StdDevStrategyService:
         else:
             buy_state = pos_trend & buy_confirm & above_1h & adx_ok
             sell_state = neg_trend & sell_confirm & below_1h & adx_ok
+
+        # Band-crossover entry: only enter when price breaks a ±kσ band in the
+        # trend direction (higher-conviction, far fewer trades than state entry).
+        if band_cross_sigma and float(band_cross_sigma) > 0:
+            kk = float(band_cross_sigma)
+            up_b = out["vwap"] + kk * out["deviation"]
+            lo_b = out["vwap"] - kk * out["deviation"]
+            pc = out["close"].shift(1)
+            pu = up_b.shift(1)
+            plo = lo_b.shift(1)
+            cross_up = (out["close"] > up_b) & (pc <= pu) & is_green
+            cross_dn = (out["close"] < lo_b) & (pc >= plo) & is_red
+            buy_state = cross_up & above_1h & adx_ok
+            sell_state = cross_dn & below_1h & adx_ok
 
         # Deadband: require price to be at least entry_buffer_sigma * σ beyond the
         # entry VWAP so entries hugging the line (flat/choppy) are skipped.
@@ -706,6 +721,7 @@ class StdDevStrategyService:
         adx_threshold: float = 20.0,
         adx_period: int = 14,
         entry_buffer_sigma: float = 0.0,
+        band_cross_sigma: float = 0.0,
     ) -> Dict[str, Any]:
         """Evaluate the latest fully closed candle (row -2) for StdDev Regression."""
         if len(df) < 20:
@@ -728,6 +744,7 @@ class StdDevStrategyService:
             adx_threshold=adx_threshold,
             adx_period=adx_period,
             entry_buffer_sigma=entry_buffer_sigma,
+            band_cross_sigma=band_cross_sigma,
         )
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
@@ -903,6 +920,7 @@ class StdDevStrategyService:
         adx_threshold: float = 20.0,
         adx_period: int = 14,
         entry_buffer_sigma: float = 0.0,
+        band_cross_sigma: float = 0.0,
     ) -> Dict[str, Any]:
         """Run a backtest of the StandardDeviation regression channel strategy.
 
@@ -931,6 +949,7 @@ class StdDevStrategyService:
             adx_threshold=adx_threshold,
             adx_period=adx_period,
             entry_buffer_sigma=entry_buffer_sigma,
+            band_cross_sigma=band_cross_sigma,
         )
 
         open_pos: Optional[Dict[str, Any]] = None

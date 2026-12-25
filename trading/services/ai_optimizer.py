@@ -109,6 +109,7 @@ def _simulate(bot, df, interval: str) -> Dict[str, Any]:
             adx_threshold=float(params.get("adx_threshold", 20.0)),
             adx_period=int(params.get("adx_period", 14)),
             entry_buffer_sigma=float(params.get("entry_buffer_sigma", 0.0)),
+            band_cross_sigma=float(params.get("band_cross_sigma", 0.0)),
             profit_lock_sigma=float(params.get("profit_lock_sigma", 1.25)),
             profit_lock_gap_sigma=float(params.get("profit_lock_gap_sigma", 0.75)),
             profit_arm_sigma=float(params.get("profit_arm_sigma", 1.2)),
