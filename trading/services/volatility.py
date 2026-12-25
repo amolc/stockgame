@@ -198,3 +198,58 @@ def daily_move_pct(symbol: str, days: int = 5, binance=None) -> Optional[float]:
         except Exception:
             pass
     return val
+
+
+_MEM_MOVEPTS: dict[str, tuple[float, float]] = {}
+
+
+def daily_move_points(symbol: str, days: int = 5, binance=None) -> Optional[float]:
+    """Average absolute daily price move in POINTS over the last ``days`` days."""
+    sym = (symbol or "").upper()
+    if not sym:
+        return None
+    key = f"{sym}:pt{days}"
+    now = time.monotonic()
+    mem = _MEM_MOVEPTS.get(key)
+    if mem and (now - mem[1]) < CACHE_TTL_SECONDS:
+        return mem[0]
+    r = _redis()
+    if r is not None:
+        try:
+            cached = r.get(f"stockgame:vol:movepts:{key}")
+            if cached is not None:
+                val = float(cached)
+                _MEM_MOVEPTS[key] = (val, now)
+                return val
+        except Exception:
+            pass
+    if binance is None:
+        try:
+            from trading.services.binance_service import BinanceService
+
+            binance = BinanceService(allow_env_credentials=False, demo=False, testnet=False, market="futures")
+        except Exception:
+            return mem[0] if mem else None
+    try:
+        if getattr(binance, "market", "futures") == "futures":
+            raw = binance.client.futures_klines(symbol=sym, interval="1d", limit=int(days) + 1)
+        else:
+            raw = binance.client.get_klines(symbol=sym, interval="1d", limit=int(days) + 1)
+    except Exception as exc:
+        logger.debug("daily move pts fetch failed for %s: %s", sym, exc)
+        return mem[0] if mem else None
+    closes = [float(row[4]) for row in raw if row]
+    if len(closes) < 2:
+        return mem[0] if mem else None
+    moves = [abs(closes[i] - closes[i - 1]) for i in range(1, len(closes))]
+    moves = moves[-max(1, int(days)):]
+    val = sum(moves) / len(moves) if moves else 0.0
+    if val <= 0:
+        return mem[0] if mem else None
+    _MEM_MOVEPTS[key] = (val, now)
+    if r is not None:
+        try:
+            r.setex(f"stockgame:vol:movepts:{key}", CACHE_TTL_SECONDS, str(val))
+        except Exception:
+            pass
+    return val
