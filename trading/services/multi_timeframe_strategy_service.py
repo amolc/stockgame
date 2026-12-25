@@ -33,7 +33,8 @@ DEFAULTS: Dict[str, Any] = {
     "rsi_long_low": 52.0, "rsi_long_high": 70.0, "rsi_short_low": 30.0, "rsi_short_high": 48.0,
     "rsi7_long": 30.0, "rsi7_short": 70.0,
     "atr_period": 14, "sl_atr_mult": 1.5, "trail_atr_mult": 2.0, "max_hold_bars": 24,
-    "htf_timeframe": "15min", "htf_ema_fast": 21, "htf_ema_slow": 50,
+    "htf_timeframe": "1h", "htf_ema_fast": 21, "htf_ema_slow": 50,
+    "tp_r": 0.0, "use_htf_filter": False,
     "bb_len": 20, "bb_std": 2.0, "kc_mult": 1.5, "donchian_len": 20,
     "squeeze_bars": 3, "squeeze_lookback": 10,
     "vwap_window": 20, "vwap_dev": 2.0,
@@ -222,6 +223,9 @@ class MultiTimeframeStrategyService:
             L = (squeeze_zone & (C_long | F_long)) | (trend_zone & (A_long | E_long)) | (range_zone & (B_long | D_long | G_long))
             S = (squeeze_zone & (C_short | F_short)) | (trend_zone & (A_short | E_short)) | (range_zone & (B_short | D_short | G_short))
 
+        if bool(p.get("use_htf_filter", False)):
+            L = L & above_htf
+            S = S & below_htf
         o["long_entry"] = L.fillna(False)
         o["short_entry"] = S.fillna(False)
         return o
@@ -237,6 +241,13 @@ class MultiTimeframeStrategyService:
         best = state.get("best") or entry
         best = max(best, close_p) if is_long else min(best, close_p)
         state["best"] = best
+        if "risk" not in state:
+            state["risk"] = (float(p["sl_atr_mult"]) * atr) if atr > 0 else None
+        tp_r = float(p.get("tp_r", 0.0) or 0.0)
+        if tp_r > 0 and state.get("risk"):
+            tgt = entry + tp_r * state["risk"] if is_long else entry - tp_r * state["risk"]
+            if (is_long and close_p >= tgt) or ((not is_long) and close_p <= tgt):
+                return (("BUYCLOSE" if is_long else "SELLCLOSE"), f"R-target {tp_r:.1f}R hit @ ${tgt:,.2f}", tgt)
         stop = state.get("stop")
         if stop is None and atr > 0:
             stop = entry - float(p["sl_atr_mult"]) * atr if is_long else entry + float(p["sl_atr_mult"]) * atr
