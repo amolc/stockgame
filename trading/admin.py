@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib import admin, messages
 from django.utils import timezone
-from trading.models import TradingAccount, BotConfig, Trade, SignalLog, WatchlistItem
+from trading.models import TradingAccount, BotConfig, Trade, SignalLog, WatchlistItem, PortfolioSnapshot
 from trading.services.binance_service import BinanceService
 
 
@@ -176,3 +176,11 @@ class WatchlistItemAdmin(admin.ModelAdmin):
     search_fields = ('symbol', 'account__name')
     readonly_fields = ('created_at',)
     list_select_related = ('account',)
+
+
+@admin.register(PortfolioSnapshot)
+class PortfolioSnapshotAdmin(admin.ModelAdmin):
+    list_display = ('as_of', 'account', 'trades', 'win_rate', 'net_pnl', 'sharpe', 'sortino', 'calmar', 'max_drawdown')
+    list_filter = ('account',)
+    ordering = ('-as_of',)
+    readonly_fields = ('created_at',)

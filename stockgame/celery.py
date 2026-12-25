@@ -19,6 +19,10 @@ app.conf.beat_schedule = {
         "task": "trading.tasks.sync_account_positions_task",
         "schedule": crontab(minute="2,7,12,17,22,27,32,37,42,47,52,57"),
     },
+    "log-portfolio-snapshots-daily": {
+        "task": "trading.tasks.log_portfolio_snapshots_task",
+        "schedule": crontab(minute=5, hour=0),
+    },
     "ai-optimize-active-bots-every-3h": {
         "task": "trading.tasks.auto_optimize_bots_task",
         "schedule": crontab(minute=0, hour="*/3"),

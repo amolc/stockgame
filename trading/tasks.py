@@ -485,3 +485,68 @@ def auto_optimize_bots_task() -> dict:
         return {"optimized": len(results), "improved": improved, "results": results}
     finally:
         release_lock("auto")
+
+
+@shared_task
+def log_portfolio_snapshots_task() -> dict:
+    """Daily Beat task: store a performance snapshot per account (Sharpe etc.)."""
+    import math
+    from collections import defaultdict
+    from trading.models import PortfolioSnapshot
+
+    results = {}
+    for account in TradingAccount.objects.all():
+        rows = list(
+            Trade.objects.filter(bot_config__account=account, status='CLOSED', pnl__isnull=False)
+            .values('pnl', 'exit_time')
+        )
+        if not rows:
+            continue
+        capital = 0.0
+        for b in account.bots.all():
+            capital += float(b.initial_capital or 0)
+        if capital <= 0:
+            capital = 10000.0 * max(1, account.bots.count())
+
+        by_day = defaultdict(float)
+        pnls = []
+        for r in rows:
+            p = float(r['pnl'] or 0)
+            pnls.append(p)
+            d = r['exit_time'].date() if r['exit_time'] else None
+            if d is not None:
+                by_day[d] += p
+        days_sorted = sorted(by_day)
+        rets = [by_day[d] / capital for d in days_sorted]
+        n_days = len(rets)
+        mean = sum(rets) / n_days if n_days else 0.0
+        sd = math.sqrt(sum((x - mean) ** 2 for x in rets) / (n_days - 1)) if n_days > 1 else 0.0
+        dsd = math.sqrt(sum(min(0.0, x) ** 2 for x in rets) / n_days) if n_days else 0.0
+        sharpe = (mean / sd * math.sqrt(365.0)) if sd > 0 else 0.0
+        sortino = (mean / dsd * math.sqrt(365.0)) if dsd > 0 else 0.0
+        equity = 0.0; peak = 0.0; mdd = 0.0
+        for p in pnls:
+            equity += p; peak = max(peak, equity); mdd = max(mdd, peak - equity)
+        wins = sum(1 for p in pnls if p > 0)
+        losses = len(pnls) - wins
+        gp = sum(p for p in pnls if p > 0)
+        gl = -sum(p for p in pnls if p < 0)
+        net = sum(pnls)
+        pf = (gp / gl) if gl > 0 else (0.0)
+        calmar = (net / mdd) if mdd > 0 else 0.0
+        snap = PortfolioSnapshot.objects.create(
+            account=account,
+            trades=len(pnls), wins=wins, losses=losses,
+            win_rate=round((wins / len(pnls) * 100.0) if pnls else 0.0, 2),
+            net_pnl=round(net, 4), profit_factor=round(pf, 4),
+            max_drawdown=round(mdd, 4), sharpe=round(sharpe, 4),
+            sortino=round(sortino, 4), calmar=round(calmar, 4),
+            avg_daily_pnl=round((net / n_days) if n_days else 0.0, 4),
+            days=n_days, meta={'capital': capital},
+        )
+        results[account.id] = {
+            'trades': snap.trades, 'net': float(snap.net_pnl),
+            'sharpe': float(snap.sharpe), 'sortino': float(snap.sortino),
+            'calmar': float(snap.calmar),
+        }
+    return {'accounts': results}

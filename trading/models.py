@@ -463,3 +463,35 @@ class WatchlistItem(models.Model):
 
     def __str__(self):
         return f"{self.account.name} · {self.symbol}"
+
+
+class PortfolioSnapshot(models.Model):
+    """A point-in-time performance snapshot of one account's portfolio."""
+
+    account = models.ForeignKey(
+        TradingAccount, on_delete=models.CASCADE, related_name='portfolio_snapshots'
+    )
+    as_of = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    trades = models.IntegerField(default=0)
+    wins = models.IntegerField(default=0)
+    losses = models.IntegerField(default=0)
+    win_rate = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    net_pnl = models.DecimalField(max_digits=18, decimal_places=4, default=0)
+    profit_factor = models.DecimalField(max_digits=12, decimal_places=4, default=0)
+    max_drawdown = models.DecimalField(max_digits=18, decimal_places=4, default=0)
+    sharpe = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    sortino = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    calmar = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    avg_daily_pnl = models.DecimalField(max_digits=18, decimal_places=4, default=0)
+    days = models.IntegerField(default=0)
+    meta = models.JSONField(default=dict, blank=True)
+
+    def __str__(self):
+        return f"{self.account.name} @ {self.as_of:%Y-%m-%d} · Sharpe {self.sharpe} · Net {self.net_pnl}"
+
+    class Meta:
+        ordering = ['-as_of', '-id']
+        verbose_name = "Portfolio Snapshot"
+        verbose_name_plural = "Portfolio Snapshots"
