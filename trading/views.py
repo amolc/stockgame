@@ -2445,6 +2445,22 @@ def api_bot_simulate_view(request, bot_id: int):
                 if _k in overrides:
                     mtf[_k] = overrides[_k]
             result = MTF.run_backtest(df, symbol=bot.symbol, qty=qty, fee_pct=fee_pct, **mtf)
+            try:
+                _calc = MTF._prepare(df, mtf)
+                _rr = _calc.iloc[-2] if len(_calc) >= 2 else _calc.iloc[-1]
+                result['mtf_indicators'] = {
+                    'mode': mtf.get('mtf_mode', 'auto'),
+                    'adx': round(float(_rr['adx']), 2),
+                    'rsi': round(float(_rr['rsi']), 2),
+                    'ema_fast': round(float(_rr['ema_fast']), 4),
+                    'ema_medium': round(float(_rr['ema_medium']), 4),
+                    'ema_slow': round(float(_rr['ema_slow']), 4),
+                    'htf_trend': 'up' if float(_rr['htf_fast']) > float(_rr['htf_slow']) else 'down',
+                    'long_ok': bool(_rr['long_entry']),
+                    'short_ok': bool(_rr['short_entry']),
+                }
+            except Exception:
+                pass
             _ema_f = df['close'].ewm(span=int(mtf.get('ema_fast', 9)), adjust=False).mean()
             _ema_m = df['close'].ewm(span=int(mtf.get('ema_medium', 21)), adjust=False).mean()
             _ema_s = df['close'].ewm(span=int(mtf.get('ema_slow', 50)), adjust=False).mean()

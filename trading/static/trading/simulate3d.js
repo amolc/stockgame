@@ -1238,6 +1238,26 @@ function buildScene(data) {
     });
     lwcVwap1hSeries.setData(vwap1hData);
 
+    if (String(chart.strategy) === 'multi_timeframe') {
+      const emaDefs = [
+        { arr: chart.fast_ema, color: '#38bdf8' },
+        { arr: chart.slow_ema, color: '#f59e0b' },
+        { arr: chart.vslow_ema, color: '#a78bfa' },
+      ];
+      for (const def of emaDefs) {
+        if (!def.arr) continue;
+        const d = [];
+        for (let i = 0; i < n; i++) {
+          const v = Number(def.arr[i]);
+          if (Number.isFinite(v) && lwcBrickTimes[i] != null) d.push({ time: lwcBrickTimes[i], value: v });
+        }
+        if (!d.length) continue;
+        const es = lwcChart.addLineSeries({ color: def.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: showChan });
+        es.setData(d);
+        lwcBandSeries.push(es);
+      }
+    }
+
     // Standard-deviation bands (±1σ / ±2σ) so the StdDev entries/exits are visible.
     lwcBandSeries = [];
     const bandSet = [
@@ -1339,7 +1359,9 @@ function buildScene(data) {
   const renkoTf = String(simConfig?.params?.renko_timeframe || '3min');
   const vwapTf = String(simConfig?.params?.htf_vwap_timeframe || '15min');
   const modeLabel = candleMode === 'renko' ? `Renko (${renkoTf}) · ${vwapTf} VWAP` : (candleMode === 'candle' ? 'Candlestick (Raw)' : 'Heikin-Ashi');
-  setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · ${modeLabel} · ${n} ${isRenko ? 'bricks' : 'candles'} · windowed replay · press Play to pause`);
+  const _mtf = data.mtf_indicators;
+  const _mtfTxt = _mtf ? ` · ${String(_mtf.mode || '').toUpperCase()} ADX ${_mtf.adx} RSI ${_mtf.rsi} HTF ${_mtf.htf_trend}` : '';
+  setText('sim-subtitle', `${String(chart.strategy || simConfig.strategy).toUpperCase()} · ${modeLabel} · ${n} ${isRenko ? 'bricks' : 'candles'} · windowed replay · press Play to pause${_mtfTxt}`);
   document.querySelectorAll('.sim-candle-btn').forEach((btn) => {
     const active = btn.dataset.candle === candleMode;
     btn.classList.toggle('bg-cyan-600/30', active);
