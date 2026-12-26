@@ -433,6 +433,11 @@ class ExecutionService:
             return "VWAP"
         if strat == "vwap_both":
             return "VWAP L+S"
+        if strat == "renko":
+            return "Renko"
+        if strat == "multi_timeframe":
+            mode = (bot_config.strategy_params or {}).get("mtf_mode", "auto")
+            return f"MTF {mode}"
         return f"EMA {bot_config.fast_ema_period}>{bot_config.slow_ema_period}"
 
     @staticmethod
