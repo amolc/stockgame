@@ -1082,6 +1082,8 @@ function buildScene(data) {
         renkoStop,
         renkoTarget,
         renkoGuard,
+        stopPrice: (marker.stop_price != null && Number.isFinite(Number(marker.stop_price))) ? Number(marker.stop_price) : null,
+        targetPrice: (marker.target_price != null && Number.isFinite(Number(marker.target_price))) ? Number(marker.target_price) : null,
       };
       state.tradeAt[k] = span;
       spanAtEnd = span;
@@ -2100,8 +2102,8 @@ function projectionFor(index) {
   }
   const entryDev = Number(ot.entryDev) || 0;
   const sigma = stopSigma();
-  let stop = null;
-  if (sigma > 0 && entryDev > 0) {
+  let stop = (ot.stopPrice != null && Number.isFinite(Number(ot.stopPrice))) ? Number(ot.stopPrice) : null;
+  if (stop == null && sigma > 0 && entryDev > 0) {
     stop = ot.isShort ? ot.entryPrice + sigma * entryDev : ot.entryPrice - sigma * entryDev;
   }
   const bandStopArr = ot.isShort ? state.stopUpper1 : state.stopLower1;
@@ -2109,7 +2111,7 @@ function projectionFor(index) {
   const bandStop = Number.isFinite(bandStopVal) ? bandStopVal : null;
   const targetArr = ot.isShort ? state.targetLower : state.targetUpper;
   const targetVal = targetArr ? Number(targetArr[i]) : NaN;
-  const target = Number.isFinite(targetVal) ? targetVal : null;
+  let target = (ot.targetPrice != null && Number.isFinite(Number(ot.targetPrice))) ? Number(ot.targetPrice) : (Number.isFinite(targetVal) ? targetVal : null);
   const guard = ot.guard != null && Number.isFinite(Number(ot.guard)) ? Number(ot.guard) : null;
   return { idx: i, ot, stop, bandStop, target, guard, horizonIdx: i + state.projCandles };
 }

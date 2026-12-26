@@ -1025,6 +1025,8 @@ class StdDevStrategyService:
                         "quantity": qty,
                         "cost": qty * close_p,
                         "entry_fee": qty * close_p * fee_pct,
+                        "stop_price": round(close_p - max(float(stop_loss_sigma or 0) * entry_dev, float(min_distance or 0)), 6),
+                        "target_price": None,
                         "notes": reason,
                     }
                     signals.append({
@@ -1057,6 +1059,8 @@ class StdDevStrategyService:
                         "quantity": qty,
                         "cost": qty * close_p,
                         "entry_fee": qty * close_p * fee_pct,
+                        "stop_price": round(close_p + max(float(stop_loss_sigma or 0) * entry_dev, float(min_distance or 0)), 6),
+                        "target_price": None,
                         "notes": reason,
                     }
                     signals.append({
@@ -1272,6 +1276,8 @@ class StdDevStrategyService:
                         "entry_price": tr["entry_price"],
                         "exit_time": tr["exit_time"],
                         "exit_price": tr["exit_price"],
+                        "stop_price": tr.get("stop_price"),
+                        "target_price": tr.get("target_price"),
                     }
                     for tr in trades
                 ],

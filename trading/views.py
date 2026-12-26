@@ -2404,6 +2404,12 @@ def api_bot_simulate_view(request, bot_id: int):
             )
         elif strat == 'stddev':
             from trading.services.std_dev_strategy_service import StdDevStrategyService
+            from trading.services import volatility as _vol
+            try:
+                _mv = _vol.daily_move_points(bot.symbol, 15) or 0.0
+            except Exception:
+                _mv = 0.0
+            _min_dist = 0.20 * _mv
             result = StdDevStrategyService.run_backtest(
                 df,
                 symbol=bot.symbol,
@@ -2425,6 +2431,7 @@ def api_bot_simulate_view(request, bot_id: int):
                 adx_period=int(params.get('adx_period', 14)),
                 entry_buffer_sigma=float(params.get('entry_buffer_sigma', 0.0)),
                 band_cross_sigma=float(params.get('band_cross_sigma', 0.0)),
+                min_distance=_min_dist,
                 profit_lock_sigma=pick_float('profit_lock_sigma', float(params.get('profit_lock_sigma', 1.25))),
                 profit_lock_gap_sigma=pick_float('profit_lock_gap_sigma', float(params.get('profit_lock_gap_sigma', 0.75))),
                 profit_arm_sigma=pick_float('profit_arm_sigma', float(params.get('profit_arm_sigma', 1.2))),
