@@ -283,8 +283,73 @@ def dashboard_view(request):
     signals = list(signal_qs[:20])
     kpis = _compute_kpis(account_id=account_id, bot_id=selected_bot.id if selected_bot else None)
 
+    # Per-account dashboard cards (strategy label + value/PnL/Sharpe/Sortino + calendar)
+    from collections import Counter as _Counter
+    from django.db.models import Count as _Count, Q as _Q, Sum as _Sum
+    from django.db.models.functions import TruncDate as _TruncDate
+    from trading.models import PortfolioSnapshot as _Snap
+
+    _today = timezone.localtime().date()
+    _cal_start = _today - timedelta(days=(26 * 7) - 1)
+    _cal_start -= timedelta(days=(_cal_start.weekday() + 1) % 7)
+    _acct_ids = [a.id for a in accounts]
+    _stats = {}
+    if _acct_ids:
+        for r in (
+            Trade.objects.filter(bot_config__account_id__in=_acct_ids, entry_time__date__gte=_cal_start)
+            .annotate(day=_TruncDate('entry_time', tzinfo=timezone.get_current_timezone()))
+            .values('bot_config__account_id', 'day')
+            .annotate(cnt=_Count('id'), wins=_Count('id', filter=_Q(status='CLOSED', pnl__gt=0)),
+                      losses=_Count('id', filter=_Q(status='CLOSED', pnl__lte=0)), net=_Sum('pnl'))
+        ):
+            _stats[(r['bot_config__account_id'], r['day'])] = r
+
+    def _cell(cnt, net):
+        if not cnt:
+            return '#161c26'
+        base = (244, 63, 94) if (net is not None and net < 0) else (16, 185, 129)
+        a = 0.35 if cnt <= 1 else 0.55 if cnt <= 3 else 0.78 if cnt <= 6 else 1.0
+        return f'rgba({base[0]},{base[1]},{base[2]},{a})'
+
+    _label_map = {'stddev': 'Standard Deviation', 'renko': 'Renko', 'multi_timeframe': 'Multi-Timeframe', 'ema': 'EMA Pullback', 'vwap': 'VWAP Spread', 'vwap_both': 'VWAP Spread'}
+    dash_cards = []
+    for acct in accounts:
+        _bots = list(acct.bots.all())
+        _types = _Counter((b.strategy_type or 'ema') for b in _bots)
+        _st = _types.most_common(1)[0][0] if _types else 'ema'
+        _realized = Trade.objects.filter(bot_config__account=acct, status='CLOSED', pnl__isnull=False).aggregate(v=_Sum('pnl'))['v'] or Decimal('0')
+        _open = Trade.objects.filter(bot_config__account=acct, status='OPEN')
+        _open_cost = sum((t.cost or Decimal('0')) for t in _open)
+        _cash = sum((b.current_cash or Decimal('0')) for b in _bots)
+        _snap = _Snap.objects.filter(account=acct).order_by('-as_of', '-id').first()
+        _weeks, _week = [], []
+        _d = _cal_start
+        while _d <= _today:
+            r = _stats.get((acct.id, _d))
+            cnt = int(r['cnt']) if r else 0
+            net = (r['net'] or Decimal('0')) if r else Decimal('0')
+            _week.append({'color': _cell(cnt, net), 'title': f"{_d.strftime('%d %b')} · {cnt} trades · PnL {net:+.2f}" if cnt else f"{_d.strftime('%d %b')} · 0"})
+            if len(_week) == 7:
+                _weeks.append(_week); _week = []
+            _d += timedelta(days=1)
+        if _week:
+            _weeks.append(_week)
+        dash_cards.append({
+            'account': acct,
+            'label': _label_map.get(_st, _st.replace('_', ' ').title()),
+            'strategy_type': _st,
+            'account_value': _cash + _open_cost,
+            'realized': _realized,
+            'cash': _cash,
+            'sharpe': float(_snap.sharpe) if _snap else None,
+            'sortino': float(_snap.sortino) if _snap else None,
+            'calendar_weeks': _weeks,
+            'bots_count': len(_bots),
+        })
+
     context = {
         'accounts': accounts,
+        'dash_cards': dash_cards,
         'selected_account_id': account_id,
         'selected_bot': selected_bot,
         'selected_bot_id': selected_bot.id if selected_bot else None,
