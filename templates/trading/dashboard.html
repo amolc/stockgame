@@ -66,7 +66,7 @@
                     <div class="flex items-center justify-between mb-4">
                         <div>
                             <h2 class="text-2xl font-light text-white tracking-tight">{{ c.label }}</h2>
-                            <div class="mt-1 text-[11px] font-mono text-slate-500">{{ c.account.name }} · {{ c.account.environment }} • {{ c.account.market|upper }} • {{ c.bots_count }} bots</div>
+                            <div class="mt-1 text-sm font-semibold text-orange-400">{{ c.account.name }} <span class="text-[11px] font-mono text-slate-500">· {{ c.account.environment }} • {{ c.account.market|upper }} • {{ c.bots_count }} bots</span></div>
                         </div>
                         <span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-orange-500/15 text-orange-400 border border-orange-500/30">{{ c.account.environment }}</span>
                     </div>
@@ -74,24 +74,28 @@
                     <!-- Account metrics -->
                     <div class="grid grid-cols-3 gap-2 text-right mb-4">
                         <div>
-                            <div class="text-[9px] uppercase tracking-wider text-gray-500">Account Value</div>
-                            <div class="text-sm font-bold font-mono text-white">${{ c.account_value|floatformat:2 }}</div>
+                            <div class="text-[10px] uppercase tracking-wide text-orange-400/90">Account Value</div>
+                            <div class="text-base font-bold font-mono text-white">${{ c.account_value|floatformat:2 }}</div>
                         </div>
                         <div>
-                            <div class="text-[9px] uppercase tracking-wider text-gray-500">Realised P/L</div>
-                            <div class="text-sm font-bold font-mono {% if c.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ c.realized|floatformat:2 }}</div>
+                            <div class="text-[10px] uppercase tracking-wide text-orange-400/90">Realised P/L</div>
+                            <div class="text-base font-bold font-mono {% if c.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ c.realized|floatformat:2 }}</div>
                         </div>
                         <div>
-                            <div class="text-[9px] uppercase tracking-wider text-gray-500">Cash</div>
-                            <div class="text-sm font-bold font-mono text-cyan-300">${{ c.cash|floatformat:2 }}</div>
+                            <div class="text-[10px] uppercase tracking-wide text-orange-400/90">Cash</div>
+                            <div class="text-base font-bold font-mono text-cyan-300">${{ c.cash|floatformat:2 }}</div>
                         </div>
                         <div>
-                            <div class="text-[9px] uppercase tracking-wider text-gray-500">Sharpe</div>
-                            <div class="text-sm font-bold font-mono {% if c.sharpe is not None and c.sharpe >= 0 %}text-emerald-400{% elif c.sharpe is not None %}text-rose-400{% else %}text-gray-500{% endif %}">{% if c.sharpe is not None %}{{ c.sharpe|floatformat:2 }}{% else %}--{% endif %}</div>
+                            <div class="text-[10px] uppercase tracking-wide text-orange-400/90">Sharpe</div>
+                            <div class="text-base font-bold font-mono {% if c.sharpe is not None and c.sharpe >= 0 %}text-emerald-400{% elif c.sharpe is not None %}text-rose-400{% else %}text-gray-500{% endif %}">{% if c.sharpe is not None %}{{ c.sharpe|floatformat:2 }}{% else %}--{% endif %}</div>
                         </div>
                         <div>
-                            <div class="text-[9px] uppercase tracking-wider text-gray-500">Sortino</div>
-                            <div class="text-sm font-bold font-mono {% if c.sortino is not None and c.sortino >= 0 %}text-emerald-400{% elif c.sortino is not None %}text-rose-400{% else %}text-gray-500{% endif %}">{% if c.sortino is not None %}{{ c.sortino|floatformat:2 }}{% else %}--{% endif %}</div>
+                            <div class="text-[10px] uppercase tracking-wide text-orange-400/90">Sortino</div>
+                            <div class="text-base font-bold font-mono {% if c.sortino is not None and c.sortino >= 0 %}text-emerald-400{% elif c.sortino is not None %}text-rose-400{% else %}text-gray-500{% endif %}">{% if c.sortino is not None %}{{ c.sortino|floatformat:2 }}{% else %}--{% endif %}</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] uppercase tracking-wide text-orange-400/90">ROI</div>
+                            <div class="text-base font-bold font-mono {% if c.roi >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ c.roi|floatformat:2 }}%</div>
                         </div>
                     </div>
 

@@ -290,7 +290,9 @@ def dashboard_view(request):
     from trading.models import PortfolioSnapshot as _Snap
 
     _today = timezone.localtime().date()
-    _cal_start = _today - timedelta(days=(26 * 7) - 1)
+    _cal_start = _today.replace(month=12, day=1)
+    if _cal_start > _today:
+        _cal_start = _today - timedelta(days=30)
     _cal_start -= timedelta(days=(_cal_start.weekday() + 1) % 7)
     _acct_ids = [a.id for a in accounts]
     _stats = {}
@@ -321,6 +323,8 @@ def dashboard_view(request):
         _open = Trade.objects.filter(bot_config__account=acct, status='OPEN')
         _open_cost = sum((t.cost or Decimal('0')) for t in _open)
         _cash = sum((b.current_cash or Decimal('0')) for b in _bots)
+        _capital = sum((b.initial_capital or Decimal('0')) for b in _bots)
+        _roi = (float(_realized) / float(_capital) * 100.0) if _capital and float(_capital) != 0 else 0.0
         _snap = _Snap.objects.filter(account=acct).order_by('-as_of', '-id').first()
         _weeks, _week = [], []
         _d = _cal_start
@@ -341,6 +345,7 @@ def dashboard_view(request):
             'account_value': _cash + _open_cost,
             'realized': _realized,
             'cash': _cash,
+            'roi': _roi,
             'sharpe': float(_snap.sharpe) if _snap else None,
             'sortino': float(_snap.sortino) if _snap else None,
             'calendar_weeks': _weeks,
