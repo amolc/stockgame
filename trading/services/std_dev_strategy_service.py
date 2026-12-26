@@ -1161,6 +1161,8 @@ class StdDevStrategyService:
                             "quantity": qty,
                             "cost": entry_cost,
                             "entry_fee": entry_cost * fee_pct,
+                            "stop_price": round(close_p - max(float(stop_loss_sigma or 0) * float(row["deviation"]), float(min_distance or 0)), 6) if new_side == "LONG" else round(close_p + max(float(stop_loss_sigma or 0) * float(row["deviation"]), float(min_distance or 0)), 6),
+                            "target_price": None,
                             "notes": flip_note,
                         }
                         signals.append({
