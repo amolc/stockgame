@@ -156,16 +156,17 @@ def _run_bot_cycle_locked(
     elif strat == 'stddev':
         from trading.services.std_dev_strategy_service import StdDevStrategyService
         from trading.services import volatility
-        vol_stop = volatility.vol_stop_distance(bot.symbol, binance=binance) or 0.0
-        # Volatility floor: SL/TP must be >= 35% of the 15-day average daily move
-        # so trades never close for cents on noise.
+        # Volatility stop = 20% of the 15-day average daily move (tighter than
+        # the old 35% floor, but still far above cent-sized stops).
         try:
             move15 = volatility.daily_move_points(bot.symbol, days=15, binance=binance) or 0.0
         except Exception:
             move15 = 0.0
-        min_dist = 0.35 * move15
-        if min_dist > 0 and vol_stop < min_dist:
-            vol_stop = min_dist
+        if move15 > 0:
+            vol_stop = 0.20 * move15
+        else:
+            vol_stop = volatility.vol_stop_distance(bot.symbol, binance=binance) or 0.0
+        min_dist = vol_stop
         signal_data = StdDevStrategyService.evaluate_latest_signal(
             df,
             deviation_factor=float(params.get('deviation_factor', 1.4)),
@@ -201,6 +202,8 @@ def _run_bot_cycle_locked(
             open_notes=open_trade.notes if open_trade else "",
             open_entry_time=open_trade.entry_time if open_trade else None,
             open_entry_price=float(open_trade.entry_price) if open_trade else None,
+            open_stop_price=float(open_trade.stop_price) if (open_trade and open_trade.stop_price is not None) else None,
+            open_target_price=float(open_trade.target_price) if (open_trade and open_trade.target_price is not None) else None,
         )
         if vol_stop:
             signal_data["vol_stop_distance"] = vol_stop

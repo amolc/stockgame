@@ -538,6 +538,23 @@ class StdDevStrategyService:
         entry_dev = float(state.get("entry_dev") or dev or 0.0)
         entry_deg_raw = state.get("entry_degree")
         entry_deg = float(entry_deg_raw) if entry_deg_raw is not None else None
+        _hs = state.get("hard_stop")
+        _ht = state.get("hard_target")
+        if side == "LONG":
+            if _hs is not None and close_p <= float(_hs):
+                state["exit_price"] = float(_hs)
+                return ("BUYCLOSE", f"StdDev Long Hard SL @ ${float(_hs):,.2f} (close ${close_p:,.2f})")
+            if _ht is not None and close_p >= float(_ht):
+                state["exit_price"] = float(_ht)
+                return ("BUYCLOSE", f"StdDev Long Target @ ${float(_ht):,.2f} (close ${close_p:,.2f})")
+        else:
+            if _hs is not None and close_p >= float(_hs):
+                state["exit_price"] = float(_hs)
+                return ("SELLCLOSE", f"StdDev Short Hard SL @ ${float(_hs):,.2f} (close ${close_p:,.2f})")
+            if _ht is not None and close_p <= float(_ht):
+                state["exit_price"] = float(_ht)
+                return ("SELLCLOSE", f"StdDev Short Target @ ${float(_ht):,.2f} (close ${close_p:,.2f})")
+
         stop_size = float(stop_loss_sigma or 0.0)
         decay = float(slope_decay_deg or 0.0)
         arm = float(profit_arm_sigma or 0.0)
@@ -715,6 +732,8 @@ class StdDevStrategyService:
         open_notes: str = "",
         open_entry_time: Optional[Any] = None,
         open_entry_price: Optional[float] = None,
+        open_stop_price: Optional[float] = None,
+        open_target_price: Optional[float] = None,
         htf_vwap_timeframe: str = "1h",
         vwap_state_entry: bool = False,
         use_adx: bool = False,
@@ -782,6 +801,10 @@ class StdDevStrategyService:
             prev_row = None
             if open_entry_price is not None:
                 trail_state["entry_price"] = float(open_entry_price)
+            if open_stop_price is not None:
+                trail_state["hard_stop"] = float(open_stop_price)
+            if open_target_price is not None:
+                trail_state["hard_target"] = float(open_target_price)
             if open_entry_time is not None:
                 try:
                     entry_pos = df_calc.index.get_loc(open_entry_time)
