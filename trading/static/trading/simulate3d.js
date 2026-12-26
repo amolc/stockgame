@@ -1461,24 +1461,41 @@ function renderTradesTable(trades) {
     const statusCls = status === 'OPEN' ? 'text-blue-300' : (hasPnl && Number(pnl) > 0 ? 'text-emerald-300' : 'text-rose-300');
     const sideCls = String(t.side || '').toUpperCase() === 'SHORT' ? 'text-rose-300' : 'text-emerald-300';
     const notes = String(t.notes || '');
+    const grade = t.grade ? String(t.grade) : '';
+    const gradeCls = grade === 'A' ? 'text-emerald-300' : grade === 'B' ? 'text-lime-300' : grade === 'C' ? 'text-amber-300' : grade === 'D' ? 'text-rose-300' : 'text-gray-500';
     return `<tr class="hover:bg-gray-800/40">
-      <td class="py-1 px-2 text-gray-500 whitespace-nowrap">#${escapeHtml(t.id ?? '')}</td>
+      <td class="py-1 px-2 whitespace-nowrap"><button type="button" onclick="simJumpToTs('${escapeHtml(t.entry_time || '')}')" class="text-cyan-300 hover:underline" title="Jump to entry">#${escapeHtml(t.id ?? '')}</button></td>
       <td class="py-1 px-2 ${sideCls} whitespace-nowrap">${escapeHtml(t.side || '')}</td>
       <td class="py-1 px-2 ${statusCls} whitespace-nowrap">${escapeHtml(status)}</td>
-      <td class="py-1 px-2 text-gray-300 whitespace-nowrap">${escapeHtml(fmtTime(t.entry_time))}</td>
+      <td class="py-1 px-2 text-gray-300 whitespace-nowrap"><button type="button" onclick="simJumpToTs('${escapeHtml(t.entry_time || '')}')" class="hover:text-cyan-300" title="Jump to entry">${escapeHtml(fmtTime(t.entry_time))}</button></td>
       <td class="py-1 px-2 text-right text-white whitespace-nowrap">${escapeHtml(fmtPrice(t.entry_price))}</td>
       <td class="py-1 px-2 text-right text-gray-400 whitespace-nowrap">${escapeHtml(Number(t.quantity || 0).toFixed(5))}</td>
-      <td class="py-1 px-2 text-gray-400 whitespace-nowrap">${escapeHtml(t.exit_time ? fmtTime(t.exit_time) : '--')}</td>
+      <td class="py-1 px-2 text-gray-400 whitespace-nowrap">${t.exit_time ? `<button type="button" onclick="simJumpToTs('${escapeHtml(t.exit_time)}')" class="hover:text-cyan-300" title="Jump to exit">${escapeHtml(fmtTime(t.exit_time))}</button>` : '--'}</td>
       <td class="py-1 px-2 text-right text-gray-300 whitespace-nowrap">${escapeHtml(t.exit_price !== null && t.exit_price !== undefined ? fmtPrice(t.exit_price) : '--')}</td>
       <td class="py-1 px-2 text-right ${pnlCls} whitespace-nowrap">${hasPnl ? `${Number(pnl) >= 0 ? '+' : '-'}$${Math.abs(Number(pnl)).toFixed(2)}` : '--'}</td>
+      <td class="py-1 px-2 text-center font-bold ${gradeCls}">${escapeHtml(grade || '--')}</td>
       <td class="py-1 px-2 text-center">
         <button type="button" data-trade-note="${escapeHtml(t.id ?? '')}" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-gray-700 ${notes ? '' : 'opacity-40'}" title="${escapeHtml(notes || 'No notes recorded')}">
           <i class="fa-solid fa-note-sticky"></i>
         </button>
       </td>
     </tr>`;
-  }).join('') : '<tr><td colspan="10" class="py-4 text-center text-gray-500">No trades recorded.</td></tr>';
+  }).join('') : '<tr><td colspan="11" class="py-4 text-center text-gray-500">No trades recorded.</td></tr>';
 }
+
+window.simJumpToTs = function (iso) {
+  try {
+    if (!iso) return;
+    const i = idxOf(iso);
+    if (i == null) return;
+    const s = document.getElementById('sim-scrub');
+    if (s) { s.max = String(Math.max(0, dataLen - 1)); s.value = String(i); s.dispatchEvent(new Event('input')); }
+    state.index = i;
+    setPlaying(false);
+    updatePlayhead(i);
+    updateHud(i);
+  } catch (e) {}
+};
 
 function renderStats(data) {
   const grid = $('sim-stats-grid');

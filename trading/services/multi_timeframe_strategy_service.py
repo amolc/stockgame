@@ -321,25 +321,30 @@ class MultiTimeframeStrategyService:
                     net = gross - (entry + close_p) * qty * fee_pct
                     cum += net; peak = max(peak, cum); mdd = max(mdd, peak - cum)
                     cost = qty * entry
+                    _pct = round(net / cost * 100.0, 2) if cost else 0.0
+                    _grade = 'A' if _pct >= 2 else 'B' if _pct >= 1 else 'C' if _pct > 0 else 'D'
+                    _notes = (open_pos.get("notes", "") + f" | Close: {rsn} | PnL {net:+.2f} ({_pct:+.2f}%) Grade {_grade}").strip(" |")
                     open_pos.update({"status": "CLOSED", "exit_time": ts_iso, "exit_price": round(close_p, 6),
                                      "pnl": round(net, 2), "is_win": net > 0, "exit_reason": rsn,
-                                     "quantity": qty, "cost": cost,
-                                     "pnl_pct": round(net / cost * 100.0, 2) if cost else 0.0})
+                                     "quantity": qty, "cost": cost, "pnl_pct": _pct,
+                                     "grade": _grade, "notes": _notes})
                     trades.append(open_pos)
                     signals.append({"time": ts_iso, "signal": sig, "price": close_p, "reason": rsn, "pnl": round(net, 2)})
                     open_pos = None
             if open_pos is None:
                 if bool(row["long_entry"]):
                     seq += 1
+                    _en = f"Entry: LONG via {p['mtf_mode']} | ADX {float(row['adx']):.1f} RSI {float(row['rsi']):.1f} HTF {'up' if float(row['htf_fast'])>float(row['htf_slow']) else 'down'}"
                     open_pos = {"id": seq, "side": "LONG", "status": "OPEN", "entry_time": ts_iso,
                                 "entry_price": round(close_p, 6), "qty": qty, "quantity": qty, "cost": qty * close_p,
-                                "state": {"entry": close_p, "bars": 0}}
+                                "notes": _en, "state": {"entry": close_p, "bars": 0}}
                     signals.append({"time": ts_iso, "signal": "BUY", "price": close_p, "reason": "MTF long"})
                 elif bool(row["short_entry"]):
                     seq += 1
+                    _en = f"Entry: SHORT via {p['mtf_mode']} | ADX {float(row['adx']):.1f} RSI {float(row['rsi']):.1f} HTF {'up' if float(row['htf_fast'])>float(row['htf_slow']) else 'down'}"
                     open_pos = {"id": seq, "side": "SHORT", "status": "OPEN", "entry_time": ts_iso,
                                 "entry_price": round(close_p, 6), "qty": qty, "quantity": qty, "cost": qty * close_p,
-                                "state": {"entry": close_p, "bars": 0}}
+                                "notes": _en, "state": {"entry": close_p, "bars": 0}}
                     signals.append({"time": ts_iso, "signal": "SELL", "price": close_p, "reason": "MTF short"})
         if open_pos is not None:
             trades.append(open_pos)
