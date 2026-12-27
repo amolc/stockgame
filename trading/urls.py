@@ -1,13 +1,35 @@
 from django.urls import path
-from trading import views
+from trading import content_views, views
 
 app_name = 'trading'
 
 urlpatterns = [
+    path('articles/', content_views.articles_view, name='articles'),
+    path('articles/<slug:slug>/', content_views.article_detail_view, name='article'),
+    path('learn/', content_views.learn_view, name='learn'),
+    path('learn/<slug:slug>/', content_views.learn_detail_view, name='learn_detail'),
+    path('alternatives/', content_views.alternatives_view, name='alternatives'),
+    path('alternatives/<slug:competitor>/', content_views.alternative_detail_view, name='alternative'),
+    path('pricing/', content_views.pricing_view, name='pricing'),
+    path('methodology/', content_views.methodology_view, name='methodology'),
+    path('about/', content_views.about_view, name='about'),
+    path('contact/', content_views.contact_view, name='contact'),
+    path('automate-your-strategy/', content_views.automate_strategy_view, name='automate_strategy'),
+    path('llms.txt', content_views.llms_txt_view, name='llms_txt'),
+    path('api/contact/automation/', content_views.api_automation_inquiry_view, name='api_automation_inquiry'),
+    path('legal/<slug:slug>/', content_views.legal_detail_view, name='legal_detail'),
+    path('signup/', content_views.signup_view, name='signup'),
+    path('sitemap.xml', content_views.sitemap_xml_view, name='sitemap'),
+    path('robots.txt', content_views.robots_txt_view, name='robots'),
+    path('rss.xml', content_views.rss_xml_view, name='rss'),
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
     path('', views.dashboard_view, name='dashboard'),
-    path('strategy/<str:strategy_slug>/', views.strategy_detail_view, name='strategy_detail'),
+    path('strategies/', views.strategies_view, name='strategies'),
+    path('strategies/dashboard/', views.strategy_dashboard_view, name='strategy_dashboard_alias'),
+    path('strategies/<str:strategy_slug>/', views.strategy_detail_view, name='strategy_detail'),
+    path('strategy-dashboard/', views.strategy_dashboard_view, name='strategy_dashboard'),
+    path('strategy/<str:strategy_slug>/', views.strategy_legacy_redirect_view, name='strategy_detail_legacy'),
     path('accounts/', views.accounts_view, name='accounts'),
     path('accounts/compare/', views.accounts_compare_view, name='accounts_compare'),
     path('accounts/<int:account_id>/', views.account_detail_view, name='account_detail'),
@@ -22,6 +44,7 @@ urlpatterns = [
     path('binance-setup/', views.binance_setup_view, name='binance_setup'),
     path('api/status/', views.api_status_view, name='api_status'),
     path('api/backtest/', views.api_backtest_view, name='api_backtest'),
+    path('api/strategies/<str:strategy_slug>/copy/', views.api_copy_strategy_view, name='api_copy_strategy'),
     path('api/trigger-cycle/', views.trigger_cycle_view, name='trigger_cycle'),
     path('api/accounts/create/', views.create_account_view, name='create_account'),
     path('api/accounts/<int:account_id>/update/', views.update_account_view, name='update_account'),

@@ -1,0 +1,76 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<section class="bloomberg-gradient border-t border-slate-800/50 py-14">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+        <div class="text-xs font-bold uppercase tracking-[0.3em] text-orange-400 mb-3">Pricing</div>
+        <h1 class="text-4xl md:text-5xl font-black text-white tracking-tight">Start with proof. Upgrade when ready.</h1>
+        <p class="text-slate-400 mt-3 max-w-2xl mx-auto">Every plan starts with transparent strategies, backtests and paper portfolios. Live execution and multi-account tools are for when you are ready to trade.</p>
+    </div>
+</section>
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
+        <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-6">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Free</div>
+            <div class="text-3xl font-black text-white mt-2">$0</div>
+            <p class="text-xs text-slate-400 mt-2">For exploring strategies and paper tracking.</p>
+            <ul class="mt-5 space-y-2 text-xs text-slate-300">
+                <li>✓ All public strategy pages &amp; analysis lab</li>
+                <li>✓ Copy strategies to a paper portfolio</li>
+                <li>✓ Live proof, metrics and trade calendars</li>
+                <li>✓ Insights &amp; Learn content</li>
+                <li>✓ One paper portfolio</li>
+            </ul>
+            {% if user.is_authenticated %}<a href="/accounts/" class="block text-center mt-6 px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Open accounts</a>{% else %}<a href="/signup/" class="block text-center mt-6 px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Start free</a>{% endif %}
+        </div>
+        <div class="bg-[#1a202c] border border-orange-500/60 rounded-lg p-6 relative">
+            <span class="absolute -top-2.5 right-4 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-orange-600 text-white">Most popular</span>
+            <div class="text-[10px] font-mono uppercase tracking-wider text-orange-400">Pro</div>
+            <div class="text-3xl font-black text-white mt-2">$49<span class="text-sm font-normal text-slate-500">/mo</span></div>
+            <p class="text-xs text-slate-400 mt-2">For traders running demo and live execution.</p>
+            <ul class="mt-5 space-y-2 text-xs text-slate-300">
+                <li>✓ Everything in Free</li>
+                <li>✓ Live &amp; demo exchange connections</li>
+                <li>✓ Multiple strategy portfolios</li>
+                <li>✓ AI coach &amp; parameter suggestions</li>
+                <li>✓ Priority new strategies</li>
+            </ul>
+            <a href="{% url 'trading:contact' %}" class="block text-center mt-6 px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider rounded">Request early access</a>
+        </div>
+        <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-6">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Quant Desk</div>
+            <div class="text-3xl font-black text-white mt-2">$199<span class="text-sm font-normal text-slate-500">/mo</span></div>
+            <p class="text-xs text-slate-400 mt-2">For operators managing several accounts or clients.</p>
+            <ul class="mt-5 space-y-2 text-xs text-slate-300">
+                <li>✓ Everything in Pro</li>
+                <li>✓ Multi-account management</li>
+                <li>✓ Portfolio comparison tools</li>
+                <li>✓ Research reports &amp; API access (roadmap)</li>
+                <li>✓ Priority support</li>
+            </ul>
+            <a href="{% url 'trading:contact' %}" class="block text-center mt-6 px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Talk to us</a>
+        </div>
+    </div>
+    <p class="text-[11px] text-slate-500 text-center mt-6">Prices are shown for planning and may change during early access. Trading involves risk of loss. Not financial advice.</p>
+    <div class="mt-10 rounded-xl border border-orange-500/30 bg-gradient-to-r from-[#171d27] to-[#0d1117] p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+            <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-orange-400">For investment firms &amp; fund houses</div>
+            <div class="text-xl font-bold text-white mt-1">Want your own strategy automated privately?</div>
+            <p class="text-xs text-slate-400 mt-1">We can implement, validate and automate a rules-based strategy for your firm on Binance demo or live.</p>
+        </div>
+        <a href="{% url 'trading:automate_strategy' %}" class="shrink-0 px-5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-widest rounded flex items-center gap-2">
+            <i class="fa-solid fa-robot"></i> Automate your strategy
+        </a>
+    </div>
+    <div class="mt-12 max-w-3xl mx-auto">
+        <h2 class="text-xl font-bold text-white mb-4">Pricing questions</h2>
+        <div class="space-y-3">
+            {% for f in faqs %}
+            <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-4">
+                <div class="text-sm font-bold text-white">{{ f.question }}</div>
+                <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">{{ f.answer }}</p>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -33,6 +33,12 @@
             <a href="{% url 'trading:accounts' %}" class="px-3.5 py-2 bg-emerald-600/20 text-emerald-300 font-semibold text-xs rounded-lg border border-emerald-500/40 flex items-center gap-1.5">
                 <i class="fa-solid fa-users-gear"></i> Accounts ({{ accounts|length }})
             </a>
+            <a href="{% url 'trading:strategies' %}" class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-orange-300 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
+                <i class="fa-solid fa-list"></i> Strategies
+            </a>
+            <a href="{% url 'trading:strategy_dashboard' %}" class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-orange-300 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
+                <i class="fa-solid fa-layer-group"></i> Strategy Dashboard
+            </a>
             <a href="{% url 'trading:accounts_compare' %}" class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-cyan-300 font-medium text-xs rounded-lg border border-gray-700 transition-colors flex items-center gap-1.5">
                 <i class="fa-solid fa-scale-balanced"></i> Compare Accounts
             </a>
@@ -69,6 +75,10 @@
                     <div class="text-[11px] font-mono text-gray-400 mt-1">
                         {{ row.bots|length }} bots · <span class="text-emerald-400">{{ row.wins }}W</span> / <span class="text-rose-400">{{ row.losses }}L</span> · {{ row.positions|length }} open
                     </div>
+                    <a href="{% url 'trading:account_detail' row.account.id %}" class="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-semibold rounded-lg transition-colors">
+                        <i class="fa-solid fa-layer-group"></i> Portfolio Detail
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
                 </div>
                 <div class="flex flex-wrap items-start gap-5 text-right">
                     <div>
@@ -97,7 +107,7 @@
             <div class="pt-3">
                 <div>
                     <div class="text-[11px] font-semibold text-gray-300 mb-2 flex items-center gap-2">
-                        <i class="fa-regular fa-calendar text-emerald-400"></i> Trade calendar <span class="text-gray-500 font-normal">· last 6 months (IST)</span>
+                        <i class="fa-regular fa-calendar text-emerald-400"></i> Trade calendar <span class="text-gray-500 font-normal">· {{ row.calendar_label }} (IST)</span>
                     </div>
                     <div class="overflow-x-auto">
                         <div class="inline-flex gap-[3px]">
@@ -158,7 +168,13 @@
                                     <td class="py-1.5 pr-2 text-center">
                                         <a href="{% url 'trading:bot_simulate' br.bot.id %}" target="_blank" rel="noopener" class="text-emerald-300 hover:text-emerald-200" title="Open backtest chart for {{ br.bot.symbol }}"><i class="fa-solid fa-chart-column"></i></a>
                                     </td>
-                                    <td class="py-1.5 pr-2 text-gray-400 whitespace-nowrap">{{ br.bot.get_strategy_type_display }}</td>
+                                    <td class="py-1.5 pr-2 text-gray-400 whitespace-nowrap">
+                                        {% if br.strategy_slug %}
+                                        <a href="{% url 'trading:strategy_detail' br.strategy_slug %}" class="hover:text-orange-300 transition-colors" title="Open {{ br.strategy_name }} strategy">{{ br.bot.get_strategy_type_display }}</a>
+                                        {% else %}
+                                        {{ br.bot.get_strategy_type_display }}
+                                        {% endif %}
+                                    </td>
                                     <td class="py-1.5 pr-2 text-right text-amber-300 whitespace-nowrap">{% if br.move_5d %}{{ br.move_5d|floatformat:2 }}{% else %}--{% endif %}</td>
                                     <td class="py-1.5 pr-2 text-center text-emerald-400">{{ br.wins }}</td>
                                     <td class="py-1.5 pr-2 text-center text-rose-400">{{ br.losses }}</td>

@@ -1,4 +1,5 @@
 from decimal import Decimal
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -13,6 +14,56 @@ DEFAULT_BOT_SYMBOLS = (
     "NVDAUSDT",
     "TSLAUSDT",
 )
+
+
+class Strategy(models.Model):
+    """A public/algorithmic strategy that owns bots and feeds account portfolios.
+
+    A strategy is the algorithm (StdDev, Renko, Multi-Timeframe, ...), not an
+    exchange account. Accounts attach to strategies through AccountStrategy and
+    receive replicated AccountTrade rows as bots execute trades.
+    """
+
+    slug = models.SlugField(max_length=100, unique=True)
+    name = models.CharField(max_length=150)
+    short_name = models.CharField(max_length=80, blank=True, default="")
+    tagline = models.CharField(max_length=255, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    timeframe = models.CharField(max_length=80, blank=True, default="")
+    icon = models.CharField(max_length=80, blank=True, default="")
+    accent = models.CharField(max_length=16, blank=True, default="#f97316")
+    strategy_types = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="BotConfig.strategy_type values grouped by this strategy.",
+    )
+    indicators = models.JSONField(default=list, blank=True)
+    entry_long = models.JSONField(default=list, blank=True)
+    entry_short = models.JSONField(default=list, blank=True)
+    exits = models.JSONField(default=list, blank=True)
+    risk = models.JSONField(default=list, blank=True)
+    params = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def for_type(cls, strategy_type):
+        """Resolve the Strategy row for a legacy BotConfig.strategy_type value."""
+        from trading.strategy_catalog import strategy_slug_for_type
+
+        slug = strategy_slug_for_type(strategy_type)
+        if not slug:
+            return None
+        return cls.objects.filter(slug=slug).first()
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        ordering = ['id']
+        verbose_name = "Strategy"
+        verbose_name_plural = "Strategies"
 
 
 class TradingAccount(models.Model):
@@ -34,6 +85,13 @@ class TradingAccount(models.Model):
 
     name = models.CharField(max_length=100, unique=True)
     slug = models.SlugField(max_length=100, unique=True, blank=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='trading_accounts',
+    )
     api_key = models.CharField(max_length=255, blank=True, default="")
     api_secret_encrypted = models.TextField(blank=True, default="")
     demo_api_key = models.CharField(max_length=255, blank=True, default="")
@@ -43,6 +101,10 @@ class TradingAccount(models.Model):
 
     environment = models.CharField(max_length=16, choices=ENVIRONMENT_CHOICES, default='DEMO')
     market = models.CharField(max_length=16, choices=MARKET_CHOICES, default='futures')
+    is_strategy_source = models.BooleanField(
+        default=True,
+        help_text="True for public strategy source portfolios; copied user portfolios are False.",
+    )
     leverage = models.PositiveIntegerField(default=5)
     portfolio_margin = models.BooleanField(
         default=False,
@@ -226,6 +288,13 @@ class BotConfig(models.Model):
         null=True,
         blank=True,
     )
+    strategy = models.ForeignKey(
+        Strategy,
+        on_delete=models.PROTECT,
+        related_name='bots',
+        null=True,
+        blank=True,
+    )
     name = models.CharField(max_length=100, default="BTCUSDT EMA Crossover Bot")
     symbol = models.CharField(max_length=20, default="BTCUSDT")
     interval = models.CharField(max_length=5, choices=INTERVAL_CHOICES, default="3m")
@@ -270,6 +339,17 @@ class BotConfig(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def save(self, *args, **kwargs):
+        assigned_strategy = False
+        if self.strategy_id is None and self.strategy_type:
+            strategy = Strategy.for_type(self.strategy_type)
+            if strategy is not None:
+                self.strategy = strategy
+                assigned_strategy = True
+        if assigned_strategy and kwargs.get('update_fields') is not None:
+            kwargs['update_fields'] = list(set(kwargs['update_fields']) | {'strategy'})
+        super().save(*args, **kwargs)
+
     def __str__(self):
         status = "Active" if self.is_active else "Paused"
         acct = f"{self.account.name} | " if self.account_id else ""
@@ -287,6 +367,43 @@ class BotConfig(models.Model):
         ]
 
 
+class AccountStrategy(models.Model):
+    """Explicit attachment of a trading account to a strategy.
+
+    An account may follow several strategies; each active attachment receives
+    replicated AccountTrade rows whenever the strategy's bots trade.
+    """
+
+    account = models.ForeignKey(
+        TradingAccount,
+        on_delete=models.CASCADE,
+        related_name='account_strategies',
+    )
+    strategy = models.ForeignKey(
+        Strategy,
+        on_delete=models.CASCADE,
+        related_name='account_strategies',
+    )
+    is_active = models.BooleanField(default=True)
+    allocated_capital = models.DecimalField(max_digits=16, decimal_places=2, default=Decimal("10000.00"))
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.account.name} -> {self.strategy.slug}"
+
+    class Meta:
+        ordering = ['id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['account', 'strategy'],
+                name='uniq_account_strategy',
+            )
+        ]
+        verbose_name = "Account Strategy"
+        verbose_name_plural = "Account Strategies"
+
+
 class Trade(models.Model):
     """
     Represents an open or closed position executed by the bot.
@@ -302,6 +419,13 @@ class Trade(models.Model):
     )
 
     bot_config = models.ForeignKey(BotConfig, on_delete=models.CASCADE, related_name='trades')
+    strategy = models.ForeignKey(
+        Strategy,
+        on_delete=models.SET_NULL,
+        related_name='trades',
+        null=True,
+        blank=True,
+    )
     symbol = models.CharField(max_length=20)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='OPEN')
     side = models.CharField(max_length=5, choices=SIDE_CHOICES, default='LONG')
@@ -342,6 +466,18 @@ class Trade(models.Model):
     notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    def save(self, *args, **kwargs):
+        assigned_strategy = False
+        if self.strategy_id is None and self.bot_config_id:
+            bot = self.bot_config
+            strategy = bot.strategy or Strategy.for_type(bot.strategy_type)
+            if strategy is not None:
+                self.strategy = strategy
+                assigned_strategy = True
+        if assigned_strategy and kwargs.get('update_fields') is not None:
+            kwargs['update_fields'] = list(set(kwargs['update_fields']) | {'strategy'})
+        super().save(*args, **kwargs)
+
     def __str__(self):
         pnl_str = f" | PnL: ${self.pnl:.2f}" if self.pnl is not None else ""
         return f"{self.symbol} {self.side} {self.status} (Entry: ${self.entry_price:.2f}{pnl_str})"
@@ -373,6 +509,97 @@ class Trade(models.Model):
         verbose_name_plural = "Trades"
 
 
+class AccountTrade(models.Model):
+    """A per-account replication of a strategy Trade.
+
+    Created/updated automatically for every active AccountStrategy attached to
+    the trade's strategy. Multiple accounts can hold copies of the same source
+    trade; (account, source_trade) is unique.
+    """
+
+    STATUS_CHOICES = Trade.STATUS_CHOICES
+    SIDE_CHOICES = Trade.SIDE_CHOICES
+
+    account = models.ForeignKey(
+        TradingAccount,
+        on_delete=models.CASCADE,
+        related_name='account_trades',
+    )
+    strategy = models.ForeignKey(
+        Strategy,
+        on_delete=models.CASCADE,
+        related_name='account_trades',
+    )
+    source_trade = models.ForeignKey(
+        Trade,
+        on_delete=models.CASCADE,
+        related_name='account_copies',
+    )
+    symbol = models.CharField(max_length=20)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='OPEN')
+    side = models.CharField(max_length=5, choices=SIDE_CHOICES, default='LONG')
+    entry_time = models.DateTimeField(default=timezone.now)
+    entry_price = models.DecimalField(max_digits=16, decimal_places=4)
+    quantity = models.DecimalField(max_digits=16, decimal_places=8)
+    cost = models.DecimalField(max_digits=16, decimal_places=4)
+    stop_price = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    target_price = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    best_price = models.DecimalField(max_digits=16, decimal_places=8, null=True, blank=True)
+    exit_time = models.DateTimeField(null=True, blank=True)
+    exit_price = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    net_revenue = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    pnl = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    pnl_pct = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    is_win = models.BooleanField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def bot_config_id(self):
+        """Source bot id for UI links that expect Trade.bot_config_id."""
+        source = self.source_trade
+        return source.bot_config_id if source is not None else None
+
+    @property
+    def duration_display(self) -> str:
+        if not self.entry_time:
+            return "—"
+        end = self.exit_time or timezone.now()
+        total = int((end - self.entry_time).total_seconds())
+        if total < 0:
+            total = 0
+        days, rem = divmod(total, 86400)
+        hours, rem = divmod(rem, 3600)
+        mins, _ = divmod(rem, 60)
+        parts = []
+        if days:
+            parts.append(f"{days}d")
+        if hours:
+            parts.append(f"{hours}h")
+        if mins and not days:
+            parts.append(f"{mins}m")
+        return " ".join(parts) or "<1m"
+
+    def __str__(self):
+        return f"{self.account.name} | {self.symbol} {self.side} {self.status} (src #{self.source_trade_id})"
+
+    class Meta:
+        ordering = ['-entry_time']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['account', 'source_trade'],
+                name='uniq_account_source_trade',
+            )
+        ]
+        indexes = [
+            models.Index(fields=['account', 'status']),
+            models.Index(fields=['strategy', 'status']),
+        ]
+        verbose_name = "Account Trade"
+        verbose_name_plural = "Account Trades"
+
+
 class SignalLog(models.Model):
     """
     Logs every technical indicator signal evaluated by the background task.
@@ -387,6 +614,13 @@ class SignalLog(models.Model):
     )
 
     bot_config = models.ForeignKey(BotConfig, on_delete=models.CASCADE, related_name='signals')
+    strategy = models.ForeignKey(
+        Strategy,
+        on_delete=models.SET_NULL,
+        related_name='signals',
+        null=True,
+        blank=True,
+    )
     timestamp = models.DateTimeField()
     symbol = models.CharField(max_length=20)
     signal_type = models.CharField(max_length=10, choices=SIGNAL_CHOICES)
@@ -397,6 +631,18 @@ class SignalLog(models.Model):
     executed = models.BooleanField(default=False)
     message = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        assigned_strategy = False
+        if self.strategy_id is None and self.bot_config_id:
+            bot = self.bot_config
+            strategy = bot.strategy or Strategy.for_type(bot.strategy_type)
+            if strategy is not None:
+                self.strategy = strategy
+                assigned_strategy = True
+        if assigned_strategy and kwargs.get('update_fields') is not None:
+            kwargs['update_fields'] = list(set(kwargs['update_fields']) | {'strategy'})
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"[{self.timestamp.strftime('%Y-%m-%d %H:%M')}] {self.symbol} {self.signal_type} @ ${self.price:.2f}"
@@ -412,6 +658,13 @@ class AIAnalysisLog(models.Model):
 
     bot_config = models.ForeignKey(
         BotConfig, on_delete=models.CASCADE, related_name='ai_analyses'
+    )
+    strategy = models.ForeignKey(
+        Strategy,
+        on_delete=models.SET_NULL,
+        related_name='ai_analyses',
+        null=True,
+        blank=True,
     )
     created_at = models.DateTimeField(auto_now_add=True)
     symbol = models.CharField(max_length=30, blank=True, default="")
@@ -430,6 +683,18 @@ class AIAnalysisLog(models.Model):
     after_summary = models.JSONField(default=dict, blank=True)
     improved = models.BooleanField(default=False)
     validated_tested = models.IntegerField(default=0)
+
+    def save(self, *args, **kwargs):
+        assigned_strategy = False
+        if self.strategy_id is None and self.bot_config_id:
+            bot = self.bot_config
+            strategy = bot.strategy or Strategy.for_type(bot.strategy_type)
+            if strategy is not None:
+                self.strategy = strategy
+                assigned_strategy = True
+        if assigned_strategy and kwargs.get('update_fields') is not None:
+            kwargs['update_fields'] = list(set(kwargs['update_fields']) | {'strategy'})
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.bot_config.symbol} AI analysis @ {self.created_at:%Y-%m-%d %H:%M}"
@@ -471,6 +736,13 @@ class PortfolioSnapshot(models.Model):
     account = models.ForeignKey(
         TradingAccount, on_delete=models.CASCADE, related_name='portfolio_snapshots'
     )
+    strategy = models.ForeignKey(
+        Strategy,
+        on_delete=models.SET_NULL,
+        related_name='portfolio_snapshots',
+        null=True,
+        blank=True,
+    )
     as_of = models.DateTimeField(default=timezone.now)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -495,3 +767,30 @@ class PortfolioSnapshot(models.Model):
         ordering = ['-as_of', '-id']
         verbose_name = "Portfolio Snapshot"
         verbose_name_plural = "Portfolio Snapshots"
+
+class ContactInquiry(models.Model):
+    """A public contact or institutional strategy-automation enquiry."""
+
+    KIND_CHOICES = (
+        ("contact", "General contact"),
+        ("automation", "Strategy automation"),
+    )
+
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default="contact")
+    name = models.CharField(max_length=150)
+    email = models.EmailField(max_length=200)
+    company = models.CharField(max_length=200, blank=True, default="")
+    role = models.CharField(max_length=120, blank=True, default="")
+    aum_range = models.CharField(max_length=80, blank=True, default="")
+    message = models.TextField()
+    source = models.CharField(max_length=120, blank=True, default="")
+    is_handled = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"[{self.get_kind_display()}] {self.name} <{self.email}>"
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Contact Inquiry"
+        verbose_name_plural = "Contact Inquiries"

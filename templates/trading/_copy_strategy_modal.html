@@ -1,0 +1,29 @@
+<div id="copy-strategy-modal" class="hidden fixed inset-0 z-[130] items-center justify-center bg-black/70 backdrop-blur-sm p-4" onclick="if (event.target === this) closeCopyStrategyModal()">
+    <div class="glass-card w-full max-w-md p-5 shadow-2xl">
+        <div class="flex items-center justify-between pb-3 border-b border-gray-800">
+            <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-copy text-orange-400"></i> Copy {{ strategy.name }}
+            </h3>
+            <button type="button" onclick="closeCopyStrategyModal()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <p class="text-xs text-gray-400 mt-3 leading-relaxed">
+            Create a paper portfolio under your account. The strategy's bot instruments and quantities are copied automatically.
+        </p>
+        <form id="copy-strategy-form" onsubmit="submitCopyStrategy(event)" class="space-y-4 mt-4">
+            <div>
+                <label for="copy-strategy-capital" class="block text-xs font-semibold text-gray-300 mb-1.5">Paper Account Capital (USDT)</label>
+                <input id="copy-strategy-capital" type="number" min="0.01" step="0.01" required
+                       value="{% if strategy_stats.capital %}{{ strategy_stats.capital|floatformat:2 }}{% else %}10000.00{% endif %}"
+                       class="form-input font-mono !text-sm" placeholder="10000.00">
+                <p class="text-[10px] text-gray-500 mt-1.5">Capital is split evenly across the copied bot instruments.</p>
+            </div>
+            <div id="copy-strategy-error" class="hidden rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300"></div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-gray-800">
+                <button type="button" onclick="closeCopyStrategyModal()" class="px-4 py-2 text-xs rounded-lg bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
+                <button type="submit" id="copy-strategy-submit" class="px-4 py-2 text-xs rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-semibold">
+                    <i class="fa-solid fa-copy mr-1"></i> Create Paper Portfolio
+                </button>
+            </div>
+        </form>
+    </div>
+</div>

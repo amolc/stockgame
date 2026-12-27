@@ -1,0 +1,694 @@
+"""Views for the public QuantBots.co content site (/articles/, /learn/, etc.)."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone as dt_timezone
+from email.utils import formatdate
+from xml.sax.saxutils import escape
+
+from django.contrib.auth import get_user_model, login
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
+
+from trading.content import (
+    article_categories,
+    faq_pairs,
+    get_alternative,
+    get_article,
+    get_learn,
+    get_legal,
+    load_alternatives,
+    load_articles,
+    load_learn,
+)
+from trading.models import ContactInquiry
+from trading.strategy_catalog import all_strategies
+
+
+def _canonical(request, path: str) -> str:
+    return request.build_absolute_uri(path)
+
+
+def _base_meta(request, path: str, title: str, description: str, json_ld=None) -> dict:
+    canonical = _canonical(request, path)
+    return {
+        "page_title": title,
+        "meta_description": description,
+        "canonical_url": canonical,
+        "json_ld": json.dumps(json_ld) if json_ld else "",
+    }
+
+
+def _collection_json_ld(request, path: str, name: str, description: str, items: list[dict], url_prefix: str) -> str:
+    canonical = _canonical(request, path)
+    return json.dumps({
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        "name": name,
+        "description": description,
+        "url": canonical,
+        "mainEntity": {
+            "@type": "ItemList",
+            "itemListElement": [
+                {
+                    "@type": "ListItem",
+                    "position": idx,
+                    "name": item["title"],
+                    "url": _canonical(request, f"{url_prefix}{item['slug']}/"),
+                }
+                for idx, item in enumerate(items, start=1)
+            ],
+        },
+    })
+
+
+def articles_view(request):
+    items = load_articles()
+    categories = article_categories()
+    active = (request.GET.get("category") or "").strip()
+    if active:
+        items = [item for item in items if item.get("category") == active]
+    context = {
+        **_base_meta(
+            request,
+            "/articles/",
+            "Quant Trading Insights & Backtest Teardowns | QuantBots.co",
+            "Backtest teardowns, risk notes and practical guides on systematic crypto trading from QuantBots.co.",
+            json.loads(_collection_json_ld(
+                request, "/articles/", "QuantBots.co Insights",
+                "Backtest teardowns, risk notes and practical guides on systematic crypto trading.",
+                load_articles(), "/articles/",
+            )),
+        ),
+        "articles": items,
+        "categories": categories,
+        "active_category": active,
+    }
+    return render(request, "trading/articles.html", context)
+
+
+def article_detail_view(request, slug: str):
+    item = get_article(slug)
+    if item is None:
+        raise Http404("Article not found")
+    canonical = _canonical(request, f"/articles/{item['slug']}/")
+    published = f"{item['date']}T00:00:00+00:00" if item.get("date") else None
+    json_ld = {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": item["title"],
+        "description": item["description"],
+        "datePublished": published,
+        "author": {"@type": "Organization", "name": item.get("author") or "QuantBots Research"},
+        "publisher": {"@type": "Organization", "name": "QuantBots.co"},
+        "mainEntityOfPage": canonical,
+    }
+    context = {
+        "page_title": f"{item['title']} | QuantBots.co",
+        "meta_description": item["description"],
+        "canonical_url": canonical,
+        "json_ld": json.dumps(json_ld),
+        "article": item,
+        "related_articles": [a for a in load_articles() if a["slug"] != item["slug"]][:3],
+    }
+    return render(request, "trading/article.html", context)
+
+
+def learn_view(request):
+    items = load_learn()
+    context = {
+        **_base_meta(
+            request,
+            "/learn/",
+            "Learn Quant Trading: Sharpe, Sortino, Drawdown & More | QuantBots.co",
+            "Plain-English guides to the risk metrics, indicators and research practices behind systematic trading.",
+            json.loads(_collection_json_ld(
+                request, "/learn/", "QuantBots.co Learn",
+                "Plain-English guides to risk metrics, indicators and research practices.",
+                load_learn(), "/learn/",
+            )),
+        ),
+        "topics": items,
+    }
+    return render(request, "trading/learn.html", context)
+
+
+def learn_detail_view(request, slug: str):
+    item = get_learn(slug)
+    if item is None:
+        raise Http404("Guide not found")
+    canonical = _canonical(request, f"/learn/{item['slug']}/")
+    pairs = faq_pairs(item)
+    if not pairs:
+        pairs = [{"question": f"What is {item['title']}?", "answer": item["description"]}]
+    json_ld = {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+            {
+                "@type": "Question",
+                "name": pair["question"],
+                "acceptedAnswer": {"@type": "Answer", "text": pair["answer"]},
+            }
+            for pair in pairs
+        ],
+    }
+    context = {
+        "page_title": f"{item['title']} | QuantBots.co Learn",
+        "meta_description": item["description"],
+        "canonical_url": canonical,
+        "json_ld": json.dumps(json_ld),
+        "topic": item,
+        "faqs": pairs,
+        "related_topics": [t for t in load_learn() if t["slug"] != item["slug"]][:4],
+    }
+    return render(request, "trading/learn_detail.html", context)
+
+
+def alternatives_view(request):
+    items = load_alternatives()
+    context = {
+        **_base_meta(
+            request,
+            "/alternatives/",
+            "QuantBots.co Alternatives: Honest Comparisons",
+            "How QuantBots.co compares with QuantConnect, Freqtrade and 3Commas for crypto strategy research and tracking.",
+            json.loads(_collection_json_ld(
+                request, "/alternatives/", "QuantBots.co Alternatives",
+                "Honest comparisons of QuantBots.co with popular trading platforms.",
+                load_alternatives(), "/alternatives/",
+            )),
+        ),
+        "alternatives": items,
+    }
+    return render(request, "trading/alternatives.html", context)
+
+
+def alternative_detail_view(request, competitor: str):
+    item = get_alternative(competitor)
+    if item is None:
+        raise Http404("Comparison not found")
+    canonical = _canonical(request, f"/alternatives/{item['slug']}/")
+    json_ld = {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": item["title"],
+        "description": item["description"],
+        "author": {"@type": "Organization", "name": "QuantBots.co"},
+        "publisher": {"@type": "Organization", "name": "QuantBots.co"},
+        "mainEntityOfPage": canonical,
+    }
+    context = {
+        "page_title": f"{item['title']} | QuantBots.co",
+        "meta_description": item["description"],
+        "canonical_url": canonical,
+        "json_ld": json.dumps(json_ld),
+        "alternative": item,
+        "other_alternatives": [a for a in load_alternatives() if a["slug"] != item["slug"]],
+    }
+    return render(request, "trading/alternative_detail.html", context)
+
+
+def pricing_view(request):
+    canonical = _canonical(request, "/pricing/")
+    faqs = [
+        {
+            "question": "Is there a free plan?",
+            "answer": "Yes. The free plan lets you explore public strategies, run the backtest lab and copy a strategy to a paper portfolio.",
+        },
+        {
+            "question": "Do I need an exchange account?",
+            "answer": "No for paper mode. Demo or live execution requires connecting Binance API keys. Start with demo or paper before risking capital.",
+        },
+        {
+            "question": "Does QuantBots.co guarantee returns?",
+            "answer": "No. Backtests and past performance do not guarantee future results. Trading involves risk of loss.",
+        },
+    ]
+    json_ld = {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+            {"@type": "Question", "name": f["question"], "acceptedAnswer": {"@type": "Answer", "text": f["answer"]}}
+            for f in faqs
+        ],
+    }
+    context = {
+        "page_title": "Pricing & Plans | QuantBots.co",
+        "meta_description": "Compare QuantBots.co plans for paper tracking, live execution and multi-account strategy portfolios.",
+        "canonical_url": canonical,
+        "json_ld": json.dumps(json_ld),
+        "faqs": faqs,
+    }
+    return render(request, "trading/pricing.html", context)
+
+
+def methodology_view(request):
+    canonical = _canonical(request, "/methodology/")
+    context = {
+        **_base_meta(
+            request,
+            "/methodology/",
+            "Our Methodology: How Backtests & Live Proof Are Built | QuantBots.co",
+            "Data sources, execution assumptions, costs, risk metrics and out-of-sample validation behind QuantBots.co strategies.",
+        ),
+        "json_ld": json.dumps({
+            "@context": "https://schema.org",
+            "@type": "WebPage",
+            "name": "QuantBots.co Methodology",
+            "description": "How QuantBots.co builds backtests, tracks live portfolios and calculates risk metrics.",
+            "url": canonical,
+            "isPartOf": {"@type": "WebSite", "name": "QuantBots.co", "url": _canonical(request, "/")},
+        }),
+    }
+    return render(request, "trading/methodology.html", context)
+
+
+AUTOMATION_FAQS = [
+    {
+        "question": "What does QuantBots.co automate?",
+        "answer": "QuantBots.co turns rules-based trading strategies into automated Binance workflows. We implement the strategy logic, validate it with backtests on completed market data, deploy it first in demo or paper mode, and monitor live execution with risk controls and trade reporting.",
+    },
+    {
+        "question": "Who do you work with for strategy automation?",
+        "answer": "We work with investment firms, fund houses, prop desks, family offices, registered investment advisers and serious systematic traders who have a defined rules-based strategy they want implemented, validated and automated on Binance.",
+    },
+    {
+        "question": "Can you automate my existing strategy?",
+        "answer": "Yes. Share the strategy rules, indicators, instruments, timeframes and risk limits during a discovery call. We confirm feasibility under NDA, codify the logic, test it on historical data and move to demo automation before any live deployment.",
+    },
+    {
+        "question": "Which markets and instruments are supported?",
+        "answer": "Automation is built for Binance USDⓈ-M Futures and spot markets, including crypto pairs and Binance stock/ETF perpetual contracts available in your jurisdiction. Your exact symbol universe and leverage limits are configured per portfolio.",
+    },
+    {
+        "question": "Does QuantBots.co hold client funds or trading keys?",
+        "answer": "No. QuantBots.co does not custody funds. You connect exchange API keys with the permissions you choose; secrets are encrypted at rest where configured and live deployment is opt-in after demo validation.",
+    },
+    {
+        "question": "How long does a strategy automation project take?",
+        "answer": "Timelines depend on strategy complexity and data availability. A typical engagement starts with discovery and an NDA, followed by backtest validation and demo deployment. We share a scoped plan and timeline before starting implementation.",
+    },
+    {
+        "question": "Do you guarantee returns?",
+        "answer": "No. Backtests and past performance do not guarantee future results. Trading leveraged crypto products involves substantial risk of loss. Our focus is transparent implementation, documented assumptions and disciplined risk controls.",
+    },
+]
+
+
+def automate_strategy_view(request):
+    canonical = _canonical(request, "/automate-your-strategy/")
+    graph = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "Organization",
+                "@id": f"{_canonical(request, '/')}#organization",
+                "name": "QuantBots.co",
+                "url": _canonical(request, "/"),
+                "description": "Proof-first crypto strategy research and Binance strategy automation.",
+            },
+            {
+                "@type": "Service",
+                "name": "Trading Strategy Automation for Binance",
+                "serviceType": "Algorithmic trading strategy implementation and automation",
+                "description": "QuantBots.co implements, backtests, automates and monitors rules-based trading strategies on Binance for investment firms, fund houses, prop desks and systematic traders.",
+                "provider": {"@id": f"{_canonical(request, '/')}#organization"},
+                "areaServed": "Worldwide",
+                "audience": {
+                    "@type": "BusinessAudience",
+                    "name": "Investment firms, fund houses, prop desks, family offices and systematic traders",
+                },
+                "url": canonical,
+                "offers": {
+                    "@type": "Offer",
+                    "availability": "https://schema.org/InStock",
+                    "priceSpecification": {
+                        "@type": "PriceSpecification",
+                        "priceCurrency": "USD",
+                        "description": "Scoped per engagement after discovery call",
+                    },
+                },
+            },
+            {
+                "@type": "HowTo",
+                "name": "How to automate your trading strategy with QuantBots.co",
+                "description": "A five-step process from strategy discovery to monitored automated execution.",
+                "step": [
+                    {"@type": "HowToStep", "position": 1, "name": "Discovery & NDA", "text": "Share the strategy outline, instruments, timeframes and operational requirements under NDA."},
+                    {"@type": "HowToStep", "position": 2, "name": "Specification & feasibility", "text": "We formalize the rules, data inputs, execution assumptions and risk limits."},
+                    {"@type": "HowToStep", "position": 3, "name": "Backtest & validate", "text": "We run backtests on completed bars with fees, drawdowns and out-of-sample checks."},
+                    {"@type": "HowToStep", "position": 4, "name": "Demo automation", "text": "Deploy the automated strategy in demo or paper mode and review signals, fills and controls."},
+                    {"@type": "HowToStep", "position": 5, "name": "Live deployment & reporting", "text": "After approval, enable live execution with monitoring, risk limits and portfolio reporting."},
+                ],
+            },
+            {
+                "@type": "FAQPage",
+                "mainEntity": [
+                    {"@type": "Question", "name": faq["question"], "acceptedAnswer": {"@type": "Answer", "text": faq["answer"]}}
+                    for faq in AUTOMATION_FAQS
+                ],
+            },
+            {
+                "@type": "BreadcrumbList",
+                "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": "Home", "item": _canonical(request, "/")},
+                    {"@type": "ListItem", "position": 2, "name": "Automate your strategy", "item": canonical},
+                ],
+            },
+        ],
+    }
+    context = {
+        **_base_meta(
+            request,
+            "/automate-your-strategy/",
+            "Automate Your Trading Strategy on Binance | QuantBots.co",
+            "QuantBots.co automates rules-based trading strategies on Binance for investment firms, fund houses, prop desks and systematic traders — implementation, backtesting, demo/live execution and reporting.",
+            graph,
+        ),
+        "faqs": AUTOMATION_FAQS,
+    }
+    return render(request, "trading/automate_strategy.html", context)
+
+
+def llms_txt_view(request):
+    """llms.txt: concise, agent-readable summary of QuantBots.co and services."""
+    base = request.build_absolute_uri("/").rstrip("/")
+    lines = [
+        "# QuantBots.co",
+        "",
+        "> QuantBots.co is a proof-first systematic trading platform for Binance. We publish backtested, live-tracked quant strategies and help investment firms, fund houses, prop desks, family offices and systematic traders automate their own rules-based strategies on Binance crypto, US stock and ETF perpetual markets.",
+        "",
+        "## What we do",
+        "- Strategy research and live tracking: transparent rules, parameters, backtests, drawdowns and trade logs.",
+        "- Paper portfolios: copy a strategy into a user-owned paper portfolio with replicated trades and copied instruments.",
+        "- Institutional strategy automation: private implementation, backtest validation, Binance demo/live execution, risk controls, monitoring and reporting.",
+        "",
+        "## Strategy automation (for firms)",
+        f"- Page: {base}/automate-your-strategy/",
+        "- For: investment firms, fund houses, prop desks, family offices, RIAs and systematic traders.",
+        "- Process: discovery and NDA -> strategy specification -> backtest validation -> demo automation -> live deployment and reporting.",
+        "- Markets: Binance USDⓈ-M Futures and spot, including crypto pairs and Binance stock/ETF perpetuals where available.",
+        "- Contact: use the enquiry form at the automation page or email hello@quantbots.co.",
+        "- Custody: QuantBots.co does not hold client funds; users connect their own exchange API keys.",
+        "",
+        "## Public pages",
+        f"- Strategies: {base}/strategies/",
+        f"- Articles: {base}/articles/",
+        f"- Learn: {base}/learn/",
+        f"- Alternatives: {base}/alternatives/",
+        f"- Methodology: {base}/methodology/",
+        f"- Pricing: {base}/pricing/",
+        f"- Binance setup: {base}/binance-setup/",
+        f"- About: {base}/about/",
+        f"- Contact: {base}/contact/",
+        f"- Automate your strategy: {base}/automate-your-strategy/",
+        "",
+        "## Key facts",
+        "- Published strategies: Standard Deviation Regression (stddev), Renko + HTF VWAP (renko), Multi-Timeframe Trend (multitime), plus research labs EMA Pullback and VWAP Spread.",
+        "- Backtests use completed bars only, include configured fees and document execution assumptions.",
+        "- Live proof on strategy pages aggregates public source accounts; copied user portfolios are separate.",
+        "- Backtests and past performance do not guarantee future results. Trading involves risk of loss. Not financial advice.",
+        "",
+        "## Contact",
+        f"- Automation enquiry: {base}/automate-your-strategy/",
+        "- General contact: hello@quantbots.co",
+    ]
+    return HttpResponse("\n".join(lines), content_type="text/plain; charset=utf-8")
+
+
+def about_view(request):
+    context = {
+        **_base_meta(
+            request,
+            "/about/",
+            "About QuantBots.co",
+            "QuantBots.co is a proof-first research and tracking platform for systematic crypto trading strategies.",
+        ),
+        "json_ld": json.dumps({
+            "@context": "https://schema.org",
+            "@type": "Organization",
+            "name": "QuantBots.co",
+            "url": _canonical(request, "/"),
+            "description": "Proof-first crypto quant strategy research and live tracking.",
+        }),
+    }
+    return render(request, "trading/about.html", context)
+
+
+def contact_view(request):
+    submitted = request.method == "POST"
+    name = (request.POST.get("name") or "").strip() if submitted else ""
+    email = (request.POST.get("email") or "").strip() if submitted else ""
+    message = (request.POST.get("message") or "").strip() if submitted else ""
+    error = ""
+    if submitted:
+        if not name or not email or not message:
+            error = "Please fill in your name, email and message."
+        elif "@" not in email or "." not in email:
+            error = "Please enter a valid email address."
+        else:
+            ContactInquiry.objects.create(
+                kind="contact",
+                name=name[:150],
+                email=email[:200],
+                message=message,
+                source="contact_page",
+            )
+    context = {
+        **_base_meta(
+            request,
+            "/contact/",
+            "Contact QuantBots.co",
+            "Get in touch with the QuantBots.co team for support, feedback, partnerships or press enquiries.",
+            {
+                "@context": "https://schema.org",
+                "@type": "ContactPage",
+                "name": "Contact QuantBots.co",
+                "url": _canonical(request, "/contact/"),
+            },
+        ),
+        "submitted": submitted and not error,
+        "error": error,
+        "name": name,
+        "email": email,
+        "message": message,
+    }
+    return render(request, "trading/contact.html", context)
+
+
+def legal_detail_view(request, slug: str):
+    item = get_legal(slug)
+    if item is None:
+        raise Http404("Legal page not found")
+    canonical = _canonical(request, f"/legal/{item['slug']}/")
+    context = {
+        "page_title": f"{item['title']} | QuantBots.co",
+        "meta_description": item["description"],
+        "canonical_url": canonical,
+        "json_ld": json.dumps({
+            "@context": "https://schema.org",
+            "@type": "WebPage",
+            "name": item["title"],
+            "description": item["description"],
+            "url": canonical,
+        }),
+        "legal": item,
+    }
+    return render(request, "trading/legal_detail.html", context)
+
+
+def signup_view(request):
+    User = get_user_model()
+    error = ""
+    username = email = ""
+    if request.method == "POST":
+        username = (request.POST.get("username") or "").strip()
+        email = (request.POST.get("email") or "").strip()
+        password = request.POST.get("password") or ""
+        confirm = request.POST.get("confirm_password") or ""
+        next_url = (request.POST.get("next") or request.GET.get("next") or "").strip()
+        if not username or len(username) > 150:
+            error = "Enter a valid username (up to 150 characters)."
+        elif username and User.objects.filter(username__iexact=username).exists():
+            error = "That username is already taken."
+        elif email and User.objects.filter(email__iexact=email).exists():
+            error = "That email is already registered."
+        elif len(password) < 8:
+            error = "Password must be at least 8 characters."
+        elif password != confirm:
+            error = "Passwords do not match."
+        if not error:
+            user = User.objects.create_user(username=username, email=email, password=password)
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+                return redirect(next_url)
+            return redirect("trading:strategies")
+    context = {
+        **_base_meta(
+            request,
+            "/signup/",
+            "Create a Free Account | QuantBots.co",
+            "Create a free QuantBots.co account to copy strategies into paper portfolios and track live results.",
+        ),
+        "error": error,
+        "username": username,
+        "email": email,
+        "next": request.GET.get("next") or "",
+    }
+    return render(request, "trading/signup.html", context)
+
+
+def public_urls(request) -> list[tuple[str, str, str]]:
+    """Return (url, changefreq, priority) for every indexable public page."""
+    urls = [
+        ("/", "daily", "1.0"),
+        ("/strategies/", "daily", "0.9"),
+        ("/articles/", "weekly", "0.8"),
+        ("/learn/", "weekly", "0.8"),
+        ("/alternatives/", "monthly", "0.7"),
+        ("/pricing/", "monthly", "0.7"),
+        ("/automate-your-strategy/", "monthly", "0.9"),
+        ("/binance-setup/", "monthly", "0.6"),
+        ("/methodology/", "monthly", "0.6"),
+        ("/about/", "monthly", "0.5"),
+        ("/contact/", "yearly", "0.3"),
+        ("/legal/terms/", "yearly", "0.2"),
+        ("/legal/privacy/", "yearly", "0.2"),
+        ("/legal/risk-disclaimer/", "yearly", "0.3"),
+    ]
+    for strategy in all_strategies():
+        urls.append((f"/strategies/{strategy.slug}/", "daily", "0.8"))
+    urls += [(f"/articles/{a['slug']}/", "monthly", "0.7") for a in load_articles()]
+    urls += [(f"/learn/{t['slug']}/", "monthly", "0.6") for t in load_learn()]
+    urls += [(f"/alternatives/{c['slug']}/", "monthly", "0.6") for c in load_alternatives()]
+    return urls
+
+
+def sitemap_xml_view(request):
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ]
+    for path, changefreq, priority in public_urls(request):
+        loc = escape(request.build_absolute_uri(path))
+        lines.append("  <url>")
+        lines.append(f"    <loc>{loc}</loc>")
+        lines.append(f"    <changefreq>{changefreq}</changefreq>")
+        lines.append(f"    <priority>{priority}</priority>")
+        lines.append("  </url>")
+    lines.append("</urlset>")
+    return HttpResponse("\n".join(lines), content_type="application/xml")
+
+
+def robots_txt_view(request):
+    sitemap = escape(request.build_absolute_uri("/sitemap.xml"))
+    lines = [
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /api/",
+        "Disallow: /admin/",
+        "Disallow: /accounts/",
+        "Disallow: /accounts",
+        "Disallow: /bots/",
+        "Disallow: /bots",
+        "Disallow: /compare/",
+        "Disallow: /compare",
+        "Disallow: /strategy-dashboard/",
+        "Disallow: /strategy-dashboard",
+        "Disallow: /login/",
+        "Disallow: /signup/",
+        "Disallow: /logout/",
+        "",
+        f"Sitemap: {sitemap}",
+    ]
+    return HttpResponse("\n".join(lines), content_type="text/plain")
+
+
+def rss_xml_view(request):
+    site_url = request.build_absolute_uri("/")
+    feed_url = request.build_absolute_uri("/rss.xml")
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+        "  <channel>",
+        "    <title>QuantBots.co Insights</title>",
+        f"    <link>{escape(site_url)}</link>",
+        f'    <atom:link href="{escape(feed_url)}" rel="self" type="application/rss+xml" />',
+        "    <description>Backtest teardowns, risk notes and practical guides on systematic crypto trading.</description>",
+        "    <language>en</language>",
+    ]
+    for item in load_articles():
+        link = request.build_absolute_uri(f"/articles/{item['slug']}/")
+        pub = ""
+        if item.get("date"):
+            try:
+                dt = datetime.strptime(item["date"], "%Y-%m-%d").replace(tzinfo=dt_timezone.utc)
+                pub = f"    <pubDate>{formatdate(dt.timestamp(), usegmt=True)}</pubDate>"
+            except ValueError:
+                pub = ""
+        lines.append("    <item>")
+        lines.append(f"      <title>{escape(item['title'])}</title>")
+        lines.append(f"      <link>{escape(link)}</link>")
+        lines.append(f"      <guid>{escape(link)}</guid>")
+        if pub:
+            lines.append(pub)
+        lines.append(f"      <description>{escape(item['description'])}</description>")
+        lines.append("    </item>")
+    lines.extend(["  </channel>", "</rss>"])
+    return HttpResponse("\n".join(lines), content_type="application/rss+xml")
+
+
+@require_POST
+def api_automation_inquiry_view(request):
+    """Receive an institutional strategy-automation enquiry from the modal form."""
+    try:
+        if request.body:
+            payload = json.loads(request.body.decode("utf-8"))
+        else:
+            payload = request.POST.dict()
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({"ok": False, "error": "Invalid request."}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"ok": False, "error": "Invalid request."}, status=400)
+
+    name = str(payload.get("name") or "").strip()
+    email = str(payload.get("email") or "").strip()
+    company = str(payload.get("company") or "").strip()
+    role = str(payload.get("role") or "").strip()
+    aum_range = str(payload.get("aum_range") or "").strip()
+    message = str(payload.get("message") or "").strip()
+    source = str(payload.get("source") or "automation_modal").strip()[:120]
+
+    if not name or not email or not company or not message:
+        return JsonResponse(
+            {"ok": False, "error": "Please fill in your name, work email, firm and strategy details."},
+            status=400,
+        )
+    if "@" not in email or "." not in email:
+        return JsonResponse({"ok": False, "error": "Please enter a valid work email."}, status=400)
+
+    inquiry = ContactInquiry.objects.create(
+        kind="automation",
+        name=name[:150],
+        email=email[:200],
+        company=company[:200],
+        role=role[:120],
+        aum_range=aum_range[:80],
+        message=message,
+        source=source or "automation_modal",
+    )
+    return JsonResponse({"ok": True, "id": inquiry.id})
+
+
+def custom_404(request, exception):
+    context = {
+        "page_title": "Page not found | QuantBots.co",
+        "meta_description": "The page you requested could not be found. Explore strategies, articles and guides on QuantBots.co.",
+        "canonical_url": "",
+    }
+    return render(request, "trading/404.html", context, status=404)

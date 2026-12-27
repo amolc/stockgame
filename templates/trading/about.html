@@ -1,0 +1,33 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<section class="bloomberg-gradient border-t border-slate-800/50 py-14">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-xs font-bold uppercase tracking-[0.3em] text-orange-400 mb-3">About</div>
+        <h1 class="text-4xl md:text-5xl font-black text-white tracking-tight">Automated strategies for Binance.</h1>
+        <p class="text-slate-400 mt-3 max-w-3xl">QuantBots.co is an independent research and tracking platform for systematic crypto trading. We publish the strategy, the parameters, the drawdown and the trade log — then let you inspect the proof.</p>
+    </div>
+</section>
+<section class="max-w-4xl mx-auto px-4 sm:px-6 py-12">
+    <div class="prose-quant">
+        <h2>Why we built it</h2>
+        <p>Most trading content sells confidence. We wanted the opposite: a place where a trader can see how a strategy actually behaves, what risks it takes and how it is tested. Our visual direction is intentionally terminal-like, with data first and no guaranteed-return language.</p>
+        <h2>What we do</h2>
+        <p>We research intraday technical strategies, run backtests with documented assumptions, and track live simulation and demo portfolios. Our strategies include Standard Deviation Regression, Renko + HTF VWAP and Multi-Timeframe Trend, with more research in progress. Every performance figure links to methodology and carries a risk disclaimer.</p>
+        <h2>What we are not</h2>
+        <p>We are not a broker, exchange or portfolio manager, and nothing on this site is personalised financial advice. Trading leveraged crypto products can lose more than you expect. Use paper and demo modes first, keep position sizes small and read the <a href="/legal/risk-disclaimer/">risk disclaimer</a>.</p>
+        <h2>The team</h2>
+        <p>QuantBots.co is built by a small group of traders and software engineers who prefer transparent experiments to hype. Content is authored under the <strong>QuantBots Research</strong> byline; the methodology is public so you can challenge it.</p>
+    </div>
+    <div class="mt-10 p-5 rounded-lg border border-orange-500/30 bg-orange-500/5">
+        <div class="text-sm font-bold text-white">For investment firms, fund houses &amp; prop desks</div>
+        <p class="text-xs text-slate-400 mt-1">Have a rules-based strategy? We help automate execution on Binance, validate assumptions and report portfolio performance transparently.</p>
+        <a href="{% url 'trading:automate_strategy' %}" class="mt-3 px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider rounded flex items-center gap-1.5">
+            <i class="fa-solid fa-robot"></i> Automate your strategy
+        </a>
+    </div>
+    <div class="mt-6 flex flex-wrap gap-3">
+        <a href="{% url 'trading:strategies' %}" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider rounded">See strategies</a>
+        <a href="{% url 'trading:contact' %}" class="px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Contact us</a>
+    </div>
+</section>
+{% endblock %}

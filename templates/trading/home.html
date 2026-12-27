@@ -1,0 +1,211 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<section class="relative overflow-hidden pt-16 pb-16 border-t border-slate-800/50 bloomberg-gradient">
+    <div class="w-full px-4 sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div class="lg:col-span-7 text-left">
+                <div class="inline-flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-[0.25em] text-orange-400 mb-4">
+                    <span class="w-8 h-px bg-orange-500/70"></span> QuantBots.co · Automated Binance trading · Crypto, stocks &amp; ETFs
+                </div>
+                <h1 class="text-4xl md:text-5xl xl:text-6xl font-black text-white tracking-tight leading-[1.08]">
+                    <span class="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">Automated strategies for Binance.</span>
+                    <span class="block text-2xl md:text-3xl xl:text-4xl mt-2 text-slate-200">Trade crypto, US stocks and ETFs on Binance.</span>
+                </h1>
+                <p class="mt-5 text-base md:text-lg text-slate-300 leading-relaxed max-w-2xl">
+                    QuantBots.co is a research-first platform for systematic Binance trading. Every strategy comes with its exact rules, parameters, risk controls, backtest lab and live-tracked portfolio results — so you can see how it behaves before you risk capital.
+                </p>
+                <p class="mt-3 text-sm text-slate-400 leading-relaxed max-w-2xl">
+                    Open a strategy, inspect the trade log and drawdown, copy it into a paper portfolio, and connect an exchange only when you are ready.
+                </p>
+                <div class="mt-7 flex flex-wrap items-center gap-3">
+                    {% if user.is_authenticated %}
+                    <a href="/accounts/" class="px-5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">Open my accounts</a>
+                    {% else %}
+                    <a href="/signup/" class="px-5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">Start free</a>
+                    {% endif %}
+                    <a href="{% url 'trading:automate_strategy' %}" class="px-5 py-2.5 bg-[#1a202c] border border-orange-500/60 hover:border-orange-400 text-orange-300 hover:text-white font-bold text-xs uppercase tracking-widest rounded transition-colors flex items-center gap-2">
+                        <i class="fa-solid fa-robot"></i> Automate your strategy
+                    </a>
+                    <a href="{% url 'trading:strategies' %}" class="px-5 py-2.5 border border-orange-500/40 hover:border-orange-500 text-orange-300 hover:text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">See strategies</a>
+                    <a href="{% url 'trading:methodology' %}" class="px-5 py-2.5 border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">Methodology</a>
+                </div>
+                <div class="mt-7 flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
+                    <span class="px-3 py-1.5 rounded bg-[#1a202c] border border-slate-800 text-slate-300"><strong class="text-white">{{ total_strategies }}</strong> live strategies</span>
+                    <span class="px-3 py-1.5 rounded bg-[#1a202c] border border-slate-800 text-slate-300"><strong class="text-white">{{ total_live_accounts }}</strong> source accounts</span>
+                    <span class="px-3 py-1.5 rounded bg-[#1a202c] border border-slate-800 text-slate-300"><strong class="text-white">{{ total_trades }}</strong> closed trades tracked</span>
+                </div>
+            </div>
+
+            <div class="lg:col-span-5">
+                <div class="bg-[#1a202c] border border-slate-800 rounded-xl p-5 shadow-2xl">
+                    <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-orange-400 mb-4">What you can do here</div>
+                    <div class="space-y-4">
+                        <div class="flex gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-orange-500/10 border border-orange-500/25 flex items-center justify-center shrink-0"><i class="fa-solid fa-magnifying-glass-chart text-orange-400 text-sm"></i></div>
+                            <div>
+                                <div class="text-sm font-bold text-white">Inspect the strategy</div>
+                                <p class="text-xs text-slate-400 mt-0.5 leading-relaxed">Read the exact rules, indicators, parameters and risk controls. Run the backtest lab on real market data.</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center shrink-0"><i class="fa-solid fa-chart-line text-emerald-400 text-sm"></i></div>
+                            <div>
+                                <div class="text-sm font-bold text-white">Review live proof</div>
+                                <p class="text-xs text-slate-400 mt-0.5 leading-relaxed">Track aggregate P/L, Sharpe, Sortino, win rate, drawdown and trade calendars from connected portfolios.</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center shrink-0"><i class="fa-solid fa-copy text-cyan-400 text-sm"></i></div>
+                            <div>
+                                <div class="text-sm font-bold text-white">Copy &amp; follow</div>
+                                <p class="text-xs text-slate-400 mt-0.5 leading-relaxed">Create a paper portfolio with the strategy's instruments and replicated trades. Move to demo or live when ready.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between">
+                        <span class="text-[10px] text-slate-500">No guaranteed returns. Data first.</span>
+                        <a href="{% url 'trading:strategies' %}" class="text-[11px] font-bold uppercase tracking-widest text-orange-400 hover:text-white">Explore strategies <i class="fa-solid fa-arrow-right ml-1"></i></a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="w-full px-4 sm:px-6 lg:px-8 py-14">
+    <div class="flex flex-wrap items-end justify-between gap-3 mb-8">
+        <div>
+            <h2 class="text-3xl font-black text-white tracking-tight uppercase">Live strategy snapshot</h2>
+            <p class="text-sm text-slate-400 mt-2">Aggregated from public source accounts. Past performance is not a guarantee of future results.</p>
+        </div>
+        <a href="{% url 'trading:strategies' %}" class="text-[11px] font-bold uppercase tracking-widest text-orange-400 hover:text-white">All strategies <i class="fa-solid fa-arrow-right ml-1"></i></a>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {% for c in strategy_cards %}
+        <a href="{% url 'trading:strategy_detail' c.slug %}" class="card-hover group bg-[#1a202c] rounded-lg overflow-hidden border border-slate-800 transition-all hover:border-orange-500 flex flex-col">
+            <div class="h-1.5 w-full" style="background:{{ c.strategy.accent }}"></div>
+            <div class="p-5 flex-1 flex flex-col">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <div class="w-9 h-9 rounded-lg flex items-center justify-center bg-slate-900 border border-slate-800" style="color:{{ c.strategy.accent }}"><i class="fa-solid {{ c.strategy.icon }}"></i></div>
+                        <div>
+                            <h3 class="text-lg font-bold text-white leading-tight">{{ c.strategy.short_name }}</h3>
+                            <div class="text-[10px] font-mono text-slate-500 mt-1">{{ c.strategy.timeframe }}</div>
+                        </div>
+                    </div>
+                    {% if c.bot_count %}<span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Live</span>{% else %}<span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-slate-700/40 text-slate-300 border border-slate-600">Lab</span>{% endif %}
+                </div>
+                <p class="text-xs text-slate-400 mt-3 leading-relaxed flex-1">{{ c.strategy.tagline }}</p>
+                <div class="grid grid-cols-3 gap-2 text-right mt-4 pt-4 border-t border-slate-800">
+                    <div><div class="text-[9px] uppercase tracking-wide text-orange-400/90">Realised</div><div class="text-sm font-bold font-mono {% if c.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ c.realized|floatformat:2 }}</div></div>
+                    <div><div class="text-[9px] uppercase tracking-wide text-orange-400/90">Sharpe</div><div class="text-sm font-bold font-mono text-white">{% if c.sharpe is not None %}{{ c.sharpe|floatformat:2 }}{% else %}--{% endif %}</div></div>
+                    <div><div class="text-[9px] uppercase tracking-wide text-orange-400/90">Win rate</div><div class="text-sm font-bold font-mono text-white">{{ c.win_rate|floatformat:1 }}%</div></div>
+                </div>
+                <div class="mt-4 pt-3 border-t border-slate-800">
+                    <div class="text-[10px] font-semibold text-gray-300 mb-2 flex items-center gap-2">
+                        <i class="fa-regular fa-calendar text-orange-400"></i> Trade calendar <span class="text-gray-500 font-normal">· {{ c.calendar_label }}</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <div class="inline-flex gap-[3px]">
+                            {% for week in c.calendar_weeks %}
+                            <div class="flex flex-col gap-[3px]">
+                                {% for d in week %}
+                                <div class="h-3 w-3 rounded-[2px]" style="background:{{ d.color }}" title="{{ d.title }}"></div>
+                                {% endfor %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-4 text-[10px] font-bold uppercase tracking-widest text-orange-400 group-hover:text-white flex items-center gap-1.5">Open strategy <i class="fa-solid fa-arrow-right group-hover:translate-x-1 transition-transform"></i></div>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="w-full px-4 sm:px-6 lg:px-8 py-14 border-t border-slate-800/70">
+    <div class="rounded-2xl border border-orange-500/30 bg-gradient-to-r from-[#171d27] via-[#121821] to-[#0a0e14] p-7 md:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div class="lg:col-span-7">
+            <div class="text-[11px] font-bold uppercase tracking-[0.25em] text-orange-400 mb-3">For investment firms &amp; fund houses</div>
+            <h2 class="text-3xl md:text-4xl font-black text-white tracking-tight leading-tight">Have a strategy?<br><span class="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">We'll automate it.</span></h2>
+            <p class="text-sm md:text-base text-slate-300 mt-4 leading-relaxed max-w-2xl">
+                Bring your rules-based strategy to QuantBots.co. We help investment firms, fund houses, prop desks and family offices turn a manual process into a monitored, automated Binance execution workflow — with transparent risk controls and reporting.
+            </p>
+            <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-300 font-mono">
+                <div class="flex gap-2"><span class="text-orange-400">▸</span><span>Private strategy implementation &amp; white-label workflow</span></div>
+                <div class="flex gap-2"><span class="text-orange-400">▸</span><span>Backtest validation &amp; out-of-sample checks</span></div>
+                <div class="flex gap-2"><span class="text-orange-400">▸</span><span>Automated execution on Binance demo or live</span></div>
+                <div class="flex gap-2"><span class="text-orange-400">▸</span><span>Risk limits, monitoring &amp; replicated portfolio ledgers</span></div>
+                <div class="flex gap-2"><span class="text-orange-400">▸</span><span>Multi-account &amp; multi-strategy reporting</span></div>
+                <div class="flex gap-2"><span class="text-orange-400">▸</span><span>API integration &amp; custom operational support</span></div>
+            </div>
+            <div class="mt-7 flex flex-wrap gap-3">
+                <a href="{% url 'trading:automate_strategy' %}" class="px-5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-widest rounded transition-colors flex items-center gap-2">
+                    <i class="fa-solid fa-robot"></i> Automate your strategy
+                </a>
+                <a href="{% url 'trading:contact' %}" class="px-5 py-2.5 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">Talk to our team</a>
+            </div>
+        </div>
+        <div class="lg:col-span-5">
+            <div class="bg-[#0d1117]/70 border border-slate-800 rounded-xl p-5">
+                <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 mb-4">How an engagement works</div>
+                <div class="space-y-4">
+                    <div class="flex gap-3">
+                        <div class="w-7 h-7 rounded-full bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-[11px] font-mono text-orange-300 shrink-0">1</div>
+                        <div><div class="text-sm font-bold text-white">Discovery &amp; NDA</div><p class="text-xs text-slate-400 mt-0.5 leading-relaxed">Share the strategy outline and operational requirements. We sign an NDA before detailed work.</p></div>
+                    </div>
+                    <div class="flex gap-3">
+                        <div class="w-7 h-7 rounded-full bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-[11px] font-mono text-orange-300 shrink-0">2</div>
+                        <div><div class="text-sm font-bold text-white">Backtest &amp; validate</div><p class="text-xs text-slate-400 mt-0.5 leading-relaxed">We codify the rules, run out-of-sample checks and review costs, slippage and drawdown assumptions together.</p></div>
+                    </div>
+                    <div class="flex gap-3">
+                        <div class="w-7 h-7 rounded-full bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-[11px] font-mono text-orange-300 shrink-0">3</div>
+                        <div><div class="text-sm font-bold text-white">Automate &amp; report</div><p class="text-xs text-slate-400 mt-0.5 leading-relaxed">Deploy on demo first, then live when approved. Monitor risk limits, trades and portfolio performance.</p></div>
+                    </div>
+                </div>
+                <p class="text-[10px] text-slate-500 mt-4 leading-relaxed">Past performance and backtests do not guarantee future results. Capital at risk.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="w-full px-4 sm:px-6 lg:px-8 py-10 border-t border-slate-800/70">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div class="lg:col-span-2">
+            <div class="flex items-end justify-between mb-5">
+                <h2 class="text-2xl font-black text-white uppercase tracking-tight">Latest insights</h2>
+                <a href="{% url 'trading:articles' %}" class="text-[11px] font-bold uppercase tracking-widest text-orange-400 hover:text-white">All articles</a>
+            </div>
+            <div class="space-y-4">
+                {% for a in articles %}
+                <a href="{% url 'trading:article' a.slug %}" class="block bg-[#1a202c] border border-slate-800 hover:border-orange-500/60 rounded-lg p-4 transition-colors">
+                    <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-orange-400 mb-1.5">{{ a.category }} <span class="text-slate-600">·</span> <span class="text-slate-500">{{ a.date }}</span></div>
+                    <div class="text-base font-bold text-white">{{ a.title }}</div>
+                    <p class="text-xs text-slate-400 mt-1 leading-relaxed">{{ a.excerpt }}</p>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+        <div>
+            <div class="flex items-end justify-between mb-5">
+                <h2 class="text-2xl font-black text-white uppercase tracking-tight">Learn</h2>
+                <a href="{% url 'trading:learn' %}" class="text-[11px] font-bold uppercase tracking-widest text-orange-400 hover:text-white">All guides</a>
+            </div>
+            <div class="space-y-3">
+                {% for t in learn_topics %}
+                <a href="{% url 'trading:learn_detail' t.slug %}" class="block bg-[#1a202c] border border-slate-800 hover:border-orange-500/60 rounded-lg p-4 transition-colors">
+                    <div class="text-sm font-bold text-white">{{ t.title }}</div>
+                    <div class="text-[11px] text-slate-400 mt-1">{{ t.excerpt }}</div>
+                </a>
+                {% endfor %}
+            </div>
+            <div class="mt-6 bg-[#1a202c] border border-slate-800 rounded-lg p-4">
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Methodology first</div>
+                <p class="text-xs text-slate-400 leading-relaxed">Every number on this site has assumptions behind it — costs, fills, completed bars and out-of-sample checks.</p>
+                <a href="{% url 'trading:methodology' %}" class="inline-flex items-center gap-1.5 mt-3 text-[11px] font-bold uppercase tracking-widest text-orange-400 hover:text-white">Read methodology <i class="fa-solid fa-arrow-right"></i></a>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

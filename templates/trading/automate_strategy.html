@@ -1,0 +1,212 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<section class="bloomberg-gradient border-t border-slate-800/50 pt-14 pb-14">
+    <div class="w-full px-4 sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+            <div class="lg:col-span-7">
+                <div class="inline-flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-[0.25em] text-orange-400 mb-4">
+                    <span class="w-8 h-px bg-orange-500/70"></span> Strategy automation for Binance
+                </div>
+                <h1 class="text-4xl md:text-5xl xl:text-6xl font-black text-white tracking-tight leading-[1.05]">
+                    <span class="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">Automate your trading strategy</span>
+                    <span class="block text-slate-200 mt-2">on Binance.</span>
+                </h1>
+                <div class="mt-5 rounded-lg border border-orange-500/30 bg-orange-500/5 p-4 text-sm md:text-base text-slate-200 leading-relaxed">
+                    <strong class="text-white">In one sentence:</strong> QuantBots.co turns rules-based trading strategies into validated, automated Binance workflows for investment firms, fund houses, prop desks, family offices and systematic traders — from codifying the rules and backtesting to demo/live execution, risk controls and reporting.
+                </div>
+                <p class="mt-4 text-sm md:text-base text-slate-400 leading-relaxed max-w-3xl">
+                    If your team has a strategy written in a spreadsheet, a document, Pine Script or an internal codebase, we help turn it into a monitored automation workflow on Binance USDⓈ-M Futures and spot — including crypto pairs and Binance stock/ETF perpetual contracts where available in your jurisdiction.
+                </p>
+                <div class="mt-7 flex flex-wrap gap-3">
+                    <a href="#automation-form" class="px-5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-widest rounded transition-colors flex items-center gap-2">
+                        <i class="fa-solid fa-paper-plane"></i> Start your automation request
+                    </a>
+                    <a href="mailto:hello@quantbots.co?subject=Strategy%20automation%20enquiry" class="px-5 py-2.5 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">Email our team</a>
+                </div>
+                <div class="mt-7 flex flex-wrap gap-2.5 text-[11px] font-mono">
+                    <span class="px-3 py-1.5 rounded bg-[#1a202c] border border-slate-800 text-slate-300"><strong class="text-white">NDA-first</strong> discovery</span>
+                    <span class="px-3 py-1.5 rounded bg-[#1a202c] border border-slate-800 text-slate-300"><strong class="text-white">Demo first</strong> deployment</span>
+                    <span class="px-3 py-1.5 rounded bg-[#1a202c] border border-slate-800 text-slate-300"><strong class="text-white">No custody</strong> of funds</span>
+                    <span class="px-3 py-1.5 rounded bg-[#1a202c] border border-slate-800 text-slate-300"><strong class="text-white">Transparent</strong> trade logs</span>
+                </div>
+            </div>
+            <div class="lg:col-span-5" id="automation-form">
+                <div class="bg-[#161b22] border border-slate-800 rounded-xl p-5">
+                    <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-orange-400 mb-1">Tell us about your strategy</div>
+                    <div class="text-xl font-bold text-white">Start an automation conversation</div>
+                    <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">Send the details and our team will reply to your work email. Or email <a href="mailto:hello@quantbots.co" class="text-orange-400 hover:text-orange-300 underline">hello@quantbots.co</a>.</p>
+                    <div class="mt-4">
+                <div id="auto-page-success" class="hidden text-center py-6">
+                    <div class="w-12 h-12 mx-auto rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center mb-3"><i class="fa-solid fa-check text-emerald-400 text-lg"></i></div>
+                    <div class="text-base font-bold text-white">Request received</div>
+                    <p class="text-xs text-slate-400 mt-1.5">Thanks — our team will review your strategy and get back to you at the work email you provided.</p>
+                </div>
+                <form id="auto-page-form" onsubmit="submitAutomationPageForm(event)" class="space-y-3">
+                    {% csrf_token %}
+                    <input type="hidden" name="source" value="automate_page">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Full name <span class="text-orange-400">*</span></label>
+                            <input type="text" name="name" required class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-orange-500" placeholder="Jane Smith">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Work email <span class="text-orange-400">*</span></label>
+                            <input type="email" name="email" required class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-orange-500" placeholder="jane@fund.com">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Firm / fund name <span class="text-orange-400">*</span></label>
+                            <input type="text" name="company" required class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-orange-500" placeholder="Example Capital">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Role / title</label>
+                            <input type="text" name="role" class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-orange-500" placeholder="PM, Trader, CTO...">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">AUM / capital range</label>
+                        <select name="aum_range" class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-orange-500">
+                            <option value="">Select a range (optional)</option>
+                            <option value="Under $1M">Under $1M</option>
+                            <option value="$1M - $10M">$1M – $10M</option>
+                            <option value="$10M - $50M">$10M – $50M</option>
+                            <option value="$50M - $250M">$50M – $250M</option>
+                            <option value="$250M+">$250M+</option>
+                            <option value="Prefer not to say">Prefer not to say</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">Strategy / what you want automated <span class="text-orange-400">*</span></label>
+                        <textarea name="message" required rows="5" class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-orange-500" placeholder="Tell us about the strategy rules, instruments, timeframes, current setup and what you need automated."></textarea>
+                    </div>
+                    <div id="auto-page-error" class="hidden rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300"></div>
+                    <button type="submit" id="auto-page-submit" class="w-full py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-widest rounded-lg transition-colors flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-paper-plane"></i> Send automation request
+                    </button>
+                    <p class="text-[10px] text-slate-500 text-center">We use your details only to respond to this enquiry. No spam.</p>
+                </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="w-full px-4 sm:px-6 lg:px-8 py-12 border-t border-slate-800/70">
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+        <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-5">
+            <div class="w-10 h-10 rounded-lg bg-orange-500/10 border border-orange-500/25 flex items-center justify-center mb-3"><i class="fa-solid fa-building-columns text-orange-400"></i></div>
+            <h2 class="text-base font-bold text-white">Investment firms &amp; fund houses</h2>
+            <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">Move a manual or semi-automated strategy into a monitored, repeatable Binance workflow with clear reporting for your team and investors.</p>
+        </div>
+        <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-5">
+            <div class="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mb-3"><i class="fa-solid fa-chart-line text-emerald-400"></i></div>
+            <h2 class="text-base font-bold text-white">Prop desks &amp; trading teams</h2>
+            <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">Standardize execution, enforce risk limits and monitor multiple instruments and accounts from one transparent dashboard.</p>
+        </div>
+        <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-5">
+            <div class="w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center mb-3"><i class="fa-solid fa-user-shield text-cyan-400"></i></div>
+            <h2 class="text-base font-bold text-white">Family offices &amp; RIAs</h2>
+            <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">Bring a defined rules-based strategy into a controlled paper-to-live path, with encrypted keys and no custody of funds.</p>
+        </div>
+        <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-5">
+            <div class="w-10 h-10 rounded-lg bg-violet-500/10 border border-violet-500/25 flex items-center justify-center mb-3"><i class="fa-solid fa-code text-violet-400"></i></div>
+            <h2 class="text-base font-bold text-white">Systematic traders &amp; quants</h2>
+            <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">Turn a research idea, spreadsheet or script into a production-style bot with validation, alerts and trade-level transparency.</p>
+        </div>
+    </div>
+</section>
+
+<section class="w-full px-4 sm:px-6 lg:px-8 py-12 border-t border-slate-800/70">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <div class="lg:col-span-5">
+            <div class="text-[11px] font-bold uppercase tracking-[0.25em] text-orange-400 mb-3">Engagement process</div>
+            <h2 class="text-3xl md:text-4xl font-black text-white tracking-tight">From your rules to monitored execution.</h2>
+            <p class="text-sm text-slate-400 mt-4 leading-relaxed">We do not ask you to hand over funds or change your strategy hypothesis. We work with you to specify the exact rules, validate them honestly and automate execution with guardrails.</p>
+            <div class="mt-6 p-4 rounded-lg border border-amber-500/25 bg-amber-950/10 text-[11px] text-slate-400 leading-relaxed">
+                <strong class="text-amber-300">Risk note:</strong> Backtests and past performance do not guarantee future results. Trading leveraged crypto products involves substantial risk of loss. Not financial advice.
+            </div>
+        </div>
+        <div class="lg:col-span-7 space-y-3">
+            <div class="flex gap-4 bg-[#1a202c] border border-slate-800 rounded-lg p-4">
+                <div class="w-8 h-8 rounded-full bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-xs font-mono text-orange-300 shrink-0">01</div>
+                <div><div class="text-sm font-bold text-white">Discovery &amp; NDA</div><p class="text-xs text-slate-400 mt-1 leading-relaxed">Share the strategy outline, instruments, timeframes, data sources and operational requirements. We sign an NDA before detailed review.</p></div>
+            </div>
+            <div class="flex gap-4 bg-[#1a202c] border border-slate-800 rounded-lg p-4">
+                <div class="w-8 h-8 rounded-full bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-xs font-mono text-orange-300 shrink-0">02</div>
+                <div><div class="text-sm font-bold text-white">Specification &amp; feasibility</div><p class="text-xs text-slate-400 mt-1 leading-relaxed">We formalize entry, exit, sizing and risk rules, identify edge cases and confirm what is achievable on Binance with realistic assumptions.</p></div>
+            </div>
+            <div class="flex gap-4 bg-[#1a202c] border border-slate-800 rounded-lg p-4">
+                <div class="w-8 h-8 rounded-full bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-xs font-mono text-orange-300 shrink-0">03</div>
+                <div><div class="text-sm font-bold text-white">Backtest &amp; validate</div><p class="text-xs text-slate-400 mt-1 leading-relaxed">Completed bars only, fees included, no look-ahead. We review drawdown, trade sample size, parameter sensitivity and out-of-sample behaviour together.</p></div>
+            </div>
+            <div class="flex gap-4 bg-[#1a202c] border border-slate-800 rounded-lg p-4">
+                <div class="w-8 h-8 rounded-full bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-xs font-mono text-orange-300 shrink-0">04</div>
+                <div><div class="text-sm font-bold text-white">Demo automation</div><p class="text-xs text-slate-400 mt-1 leading-relaxed">Deploy to paper/demo first. Review signals, fills, stops, instrument mapping and alerts before any live capital is enabled.</p></div>
+            </div>
+            <div class="flex gap-4 bg-[#1a202c] border border-slate-800 rounded-lg p-4">
+                <div class="w-8 h-8 rounded-full bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-xs font-mono text-orange-300 shrink-0">05</div>
+                <div><div class="text-sm font-bold text-white">Live deployment &amp; reporting</div><p class="text-xs text-slate-400 mt-1 leading-relaxed">After sign-off, enable live execution with risk limits, monitoring, replicated portfolio ledgers and regular performance review.</p></div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="w-full px-4 sm:px-6 lg:px-8 py-12 border-t border-slate-800/70">
+    <div class="text-[11px] font-bold uppercase tracking-[0.25em] text-orange-400 mb-3">Questions</div>
+    <h2 class="text-3xl font-black text-white tracking-tight">Automation FAQ</h2>
+    <div class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+        {% for faq in faqs %}
+        <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-4">
+            <div class="text-sm font-bold text-white">{{ faq.question }}</div>
+            <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">{{ faq.answer }}</p>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="w-full px-4 sm:px-6 lg:px-8 py-12 border-t border-slate-800/70">
+    <div class="bg-[#1a202c] border border-slate-800 rounded-lg p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+            <div class="text-sm font-bold text-white">Still deciding? See how we validate and report strategies first.</div>
+            <p class="text-xs text-slate-400 mt-1">Read our public methodology, inspect live-tracked strategies and compare tools before talking to us.</p>
+        </div>
+        <div class="flex flex-wrap gap-2.5 shrink-0">
+            <a href="{% url 'trading:strategies' %}" class="px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">See strategies</a>
+            <a href="{% url 'trading:methodology' %}" class="px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Methodology</a>
+            <a href="{% url 'trading:contact' %}" class="px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Contact</a>
+        </div>
+    </div>
+</section>
+
+<script>
+    async function submitAutomationPageForm(event) {
+        event.preventDefault();
+        const form = document.getElementById('auto-page-form');
+        const btn = document.getElementById('auto-page-submit');
+        const error = document.getElementById('auto-page-error');
+        const success = document.getElementById('auto-page-success');
+        if (error) { error.classList.add('hidden'); error.textContent = ''; }
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...'; }
+        const data = Object.fromEntries(new FormData(form).entries());
+        const token = form.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+        try {
+            const res = await fetch("{% url 'trading:api_automation_inquiry' %}", {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+                body: JSON.stringify(data),
+            });
+            const payload = await res.json();
+            if (!payload.ok) throw new Error(payload.error || 'Could not send your request.');
+            form.reset();
+            form.classList.add('hidden');
+            if (success) success.classList.remove('hidden');
+        } catch (err) {
+            if (error) { error.textContent = err.message || String(err); error.classList.remove('hidden'); }
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Send automation request'; }
+        }
+    }
+</script>
+{% endblock %}

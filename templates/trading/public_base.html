@@ -1,0 +1,147 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0a0e14">
+    <link rel="preconnect" href="https://cdn.tailwindcss.com">
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <title>{% block title %}{{ page_title|default:"QuantBots.co" }}{% endblock %}</title>
+    <meta name="description" content="{{ meta_description|default:'QuantBots.co — automated strategies for Binance. Trade crypto, US stocks and ETFs with backtested, live-tracked quant strategies.' }}">
+    {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+    <meta property="og:title" content="{{ page_title|default:'QuantBots.co' }}">
+    <meta property="og:description" content="{{ meta_description|default:'Backtested, live-tracked crypto quant strategies.' }}">
+    <meta property="og:type" content="{% block og_type %}website{% endblock %}">
+    <meta property="og:site_name" content="QuantBots.co">
+    <meta property="og:locale" content="en_US">
+    {% if canonical_url %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'trading/og-cover.jpg' %}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'trading/og-cover.jpg' %}">
+    <meta name="twitter:title" content="{{ page_title|default:'QuantBots.co' }}">
+    <meta name="twitter:description" content="{{ meta_description|default:'Backtested, live-tracked crypto quant strategies.' }}">
+    {% if canonical_url %}<meta name="twitter:url" content="{{ canonical_url }}">{% endif %}
+    {% if json_ld %}<script type="application/ld+json">{{ json_ld|safe }}</script>{% endif %}
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="alternate" type="application/rss+xml" title="QuantBots.co Insights" href="/rss.xml">
+    <style>
+        body { font-family: 'Roboto', sans-serif; background-color: #0a0e14; color: #e2e8f0; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        .bloomberg-gradient { background: linear-gradient(135deg, #1a202c 0%, #0a0e14 100%); }
+        .text-brand { color: #ff6a33; }
+        .card-hover:hover { transform: translateY(-3px); }
+        .prose-quant h2 { font-size: 1.35rem; font-weight: 700; color: #fff; margin-top: 2rem; margin-bottom: .75rem; }
+        .prose-quant h3 { font-size: 1.1rem; font-weight: 700; color: #f1f5f9; margin-top: 1.5rem; margin-bottom: .5rem; }
+        .prose-quant p { color: #cbd5e1; line-height: 1.75; margin-bottom: 1rem; }
+        .prose-quant ul, .prose-quant ol { color: #cbd5e1; margin: .75rem 0 1rem 1.25rem; line-height: 1.7; }
+        .prose-quant ul { list-style: disc; }
+        .prose-quant ol { list-style: decimal; }
+        .prose-quant li { margin-bottom: .35rem; }
+        .prose-quant a { color: #fb923c; text-decoration: underline; }
+        .prose-quant strong { color: #fff; }
+        .prose-quant code { background: #161b22; border: 1px solid #30363d; border-radius: 4px; padding: 1px 5px; font-family: 'JetBrains Mono', monospace; font-size: .85em; color: #7dd3fc; }
+        .prose-quant pre { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 1rem; overflow-x: auto; margin: 1rem 0; }
+        .prose-quant pre code { border: 0; background: transparent; padding: 0; }
+        .prose-quant table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: .85rem; }
+        .prose-quant th { text-align: left; padding: .65rem .75rem; color: #94a3b8; border-bottom: 1px solid #30363d; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; }
+        .prose-quant td { padding: .65rem .75rem; border-bottom: 1px solid #1e293b; color: #cbd5e1; vertical-align: top; }
+        .prose-quant blockquote { border-left: 3px solid #f97316; padding-left: 1rem; color: #94a3b8; margin: 1rem 0; }
+    </style>
+    {% block head_extra %}{% endblock %}
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+    <nav class="sticky top-0 z-50 bg-[#0a0e14]/90 backdrop-blur-md border-b border-slate-800">
+        <div class="w-full px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-20 items-center gap-4">
+                <a href="/" class="flex-shrink-0 flex items-center space-x-3 whitespace-nowrap">
+                    <div class="w-10 h-10 bg-orange-600 rounded flex items-center justify-center font-black text-white text-xl shadow-lg shadow-orange-600/30 flex-shrink-0">Q</div>
+                    <span class="text-2xl font-black tracking-tighter text-[#c9d1d9]">Quant<span class="text-brand">bots</span><span class="text-slate-600">.co</span></span>
+                </a>
+                <div class="hidden lg:flex items-center gap-4 xl:gap-6 ml-auto">
+                    <a href="{% url 'trading:strategies' %}" class="text-orange-400 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Strategies</a>
+                    <a href="{% url 'trading:articles' %}" class="text-orange-400 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Articles</a>
+                    <a href="{% url 'trading:learn' %}" class="text-orange-400 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Learn</a>
+                    <a href="{% url 'trading:pricing' %}" class="text-orange-400 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Pricing</a>
+                    <a href="{% url 'trading:automate_strategy' %}" class="text-orange-400 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Automate</a>
+                    <a href="{% url 'trading:about' %}" class="text-orange-400 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">About</a>
+                    <a href="{% url 'trading:contact' %}" class="text-orange-400 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Contact</a>
+                    <div class="flex items-center gap-2.5 ml-1 pl-4 border-l border-slate-800">
+                        {% if user.is_authenticated %}
+                        <a href="/accounts/" class="text-orange-300 hover:text-white font-bold text-xs uppercase tracking-wide whitespace-nowrap px-3 py-1.5 border border-orange-500/40 rounded hover:bg-orange-600 hover:border-orange-600 transition-all">{{ user.username }}</a>
+                        <a href="/logout/" class="text-slate-300 hover:text-white font-semibold text-xs uppercase tracking-wide whitespace-nowrap px-3 py-1.5 border border-slate-700 rounded hover:border-slate-500 transition-all">Sign out</a>
+                        {% else %}
+                        <a href="/login/" class="text-orange-300 hover:text-white font-bold text-xs uppercase tracking-wide whitespace-nowrap px-3 py-1.5 border border-orange-500/40 rounded hover:border-orange-500 transition-all">Sign in</a>
+                        <a href="/signup/" class="bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-wide whitespace-nowrap px-3.5 py-1.5 rounded transition-all">Start free</a>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="flex-1">{% block content %}{% endblock %}</main>
+
+    <footer class="bg-[#05070a] border-t border-slate-800 pt-12 pb-8 mt-16">
+        <div class="w-full px-4 sm:px-6 lg:px-8">
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-8 text-xs">
+                <div class="col-span-2 md:col-span-1">
+                    <a href="/" class="flex items-center space-x-2 mb-3">
+                        <div class="w-8 h-8 bg-orange-600 rounded flex items-center justify-center font-black text-white text-lg">Q</div>
+                        <span class="text-lg font-black tracking-tighter text-white">QUANT<span class="text-orange-500">BOTS</span><span class="text-slate-600 text-xs">.CO</span></span>
+                    </a>
+                    <p class="text-slate-500 leading-relaxed">Automated strategies for Binance. Trade crypto, US stocks and ETFs with backtested, live-tracked proof.</p>
+                </div>
+                <div>
+                    <div class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">Product</div>
+                    <ul class="space-y-2 text-slate-500">
+                        <li><a href="{% url 'trading:strategies' %}" class="hover:text-orange-400">Strategies</a></li>
+                        <li><a href="{% url 'trading:pricing' %}" class="hover:text-orange-400">Pricing</a></li>
+                        <li><a href="{% url 'trading:automate_strategy' %}" class="hover:text-orange-400">Automate your strategy</a></li>
+                        <li><a href="{% url 'trading:binance_setup' %}" class="hover:text-orange-400">Binance setup</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <div class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">Learn</div>
+                    <ul class="space-y-2 text-slate-500">
+                        <li><a href="{% url 'trading:articles' %}" class="hover:text-orange-400">Articles</a></li>
+                        <li><a href="{% url 'trading:learn' %}" class="hover:text-orange-400">Learn</a></li>
+                        <li><a href="{% url 'trading:methodology' %}" class="hover:text-orange-400">Methodology</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <div class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">Company</div>
+                    <ul class="space-y-2 text-slate-500">
+                        <li><a href="{% url 'trading:about' %}" class="hover:text-orange-400">About</a></li>
+                        <li><a href="{% url 'trading:contact' %}" class="hover:text-orange-400">Contact</a></li>
+                        <li><a href="{% url 'trading:alternatives' %}" class="hover:text-orange-400">Alternatives</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <div class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">Legal &amp; feed</div>
+                    <ul class="space-y-2 text-slate-500">
+                        <li><a href="/legal/terms/" class="hover:text-orange-400">Terms</a></li>
+                        <li><a href="/legal/privacy/" class="hover:text-orange-400">Privacy</a></li>
+                        <li><a href="/legal/risk-disclaimer/" class="hover:text-orange-400">Risk disclaimer</a></li>
+                        <li><a href="/rss.xml" class="hover:text-orange-400">RSS feed</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="mt-10 pt-6 border-t border-slate-900 flex flex-col md:flex-row items-center justify-between gap-4">
+                <p class="text-slate-600 text-[10px] uppercase tracking-widest">&copy; 2026 QuantBots.co Intelligence Systems.</p>
+                <p class="text-slate-600 text-[10px] text-center md:text-right max-w-2xl">
+                    Backtests and past performance do not guarantee future results. Trading involves risk of loss.
+                    <a href="/legal/risk-disclaimer/" class="text-slate-400 hover:text-orange-400 underline">Read the risk disclaimer</a>.
+                </p>
+            </div>
+        </div>
+    </footer>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

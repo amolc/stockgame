@@ -1,0 +1,32 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<section class="bloomberg-gradient border-t border-slate-800/50 py-14">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-xs font-bold uppercase tracking-[0.3em] text-orange-400 mb-3">Insights</div>
+        <h1 class="text-4xl md:text-5xl font-black text-white tracking-tight">Quant trading insights</h1>
+        <p class="text-slate-400 mt-3 max-w-2xl">Backtest teardowns, risk notes and practical guides on systematic crypto trading. No hype, no guaranteed-return promises.</p>
+    </div>
+</section>
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <div class="flex flex-wrap gap-2 mb-8">
+        <a href="{% url 'trading:articles' %}" class="px-3 py-1.5 rounded-full text-[11px] font-mono border {% if not active_category %}bg-orange-600/20 border-orange-500/50 text-orange-300{% else %}border-slate-700 text-slate-400 hover:text-white{% endif %}">All</a>
+        {% for cat in categories %}
+        <a href="?category={{ cat|urlencode }}" class="px-3 py-1.5 rounded-full text-[11px] font-mono border {% if active_category == cat %}bg-orange-600/20 border-orange-500/50 text-orange-300{% else %}border-slate-700 text-slate-400 hover:text-white{% endif %}">{{ cat }}</a>
+        {% endfor %}
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {% for a in articles %}
+        <article class="bg-[#1a202c] border border-slate-800 hover:border-orange-500/60 rounded-lg p-6 transition-colors flex flex-col">
+            <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-orange-400">
+                <span>{{ a.category }}</span><span class="text-slate-600">·</span><span class="text-slate-500">{{ a.date }}</span><span class="text-slate-600">·</span><span class="text-slate-500">{{ a.read_time }}</span>
+            </div>
+            <h2 class="text-xl font-bold text-white mt-2"><a href="{% url 'trading:article' a.slug %}" class="hover:text-orange-300">{{ a.title }}</a></h2>
+            <p class="text-sm text-slate-400 mt-2 leading-relaxed flex-1">{{ a.excerpt }}</p>
+            <a href="{% url 'trading:article' a.slug %}" class="mt-4 text-[11px] font-bold uppercase tracking-widest text-orange-400 hover:text-white">Read article <i class="fa-solid fa-arrow-right ml-1"></i></a>
+        </article>
+        {% empty %}
+        <p class="text-sm text-slate-400">No articles in this category yet.</p>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

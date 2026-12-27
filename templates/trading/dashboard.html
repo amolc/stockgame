@@ -25,6 +25,8 @@
                 </a>
                 <div class="hidden md:flex items-center space-x-8">
                     <a href="/" class="text-white font-medium text-sm uppercase tracking-widest transition-colors">Home</a>
+                    <a href="{% url 'trading:strategies' %}" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Strategies</a>
+                    <a href="{% url 'trading:strategy_dashboard' %}" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Strategy Dashboard</a>
                     {% if accounts %}
                     <a href="/accounts/{{ accounts.0.id }}/" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Account</a>
                     <a href="/accounts/{{ accounts.0.id }}/#bots" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Bots</a>
@@ -50,6 +52,17 @@
             <p class="text-lg text-slate-400 max-w-3xl mx-auto font-light leading-relaxed">
                 Backtest and deploy our algorithmic strategies live — WebSocket charts, parameters, signals and analytics in one place.
             </p>
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <a href="{% url 'trading:strategies' %}" class="px-5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">
+                    Explore all strategies <i class="fa-solid fa-arrow-right ml-1"></i>
+                </a>
+                <a href="{% url 'trading:strategy_dashboard' %}" class="px-5 py-2.5 border border-orange-500/40 hover:border-orange-500 text-orange-400 hover:text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">
+                    Strategy Dashboard
+                </a>
+                <a href="/accounts/" class="px-5 py-2.5 border border-orange-500/40 hover:border-orange-500 text-orange-400 hover:text-white font-bold text-xs uppercase tracking-widest rounded transition-colors">
+                    Manage accounts
+                </a>
+            </div>
         </div>
     </section>
 
@@ -58,6 +71,18 @@
         <div class="text-center mb-12">
             <h2 class="text-3xl sm:text-4xl font-black text-white tracking-tight uppercase">Our Live Strategies</h2>
             <div class="h-1 w-20 bg-orange-600 mx-auto mt-4 rounded-full"></div>
+            <a href="{% url 'trading:strategies' %}" class="inline-flex items-center gap-1.5 mt-4 text-[11px] font-bold uppercase tracking-widest text-orange-400 hover:text-white transition-colors">
+                View the strategy hub <i class="fa-solid fa-arrow-right"></i>
+            </a>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-2 mb-10 -mt-4">
+            <span class="text-[10px] uppercase tracking-widest text-slate-500 mr-1">Browse by strategy:</span>
+            {% for s in public_strategies %}
+            <a href="{% url 'trading:strategy_detail' s.slug %}" class="px-3 py-1.5 rounded-full border border-slate-700 bg-[#1a202c] text-[11px] font-mono text-slate-300 hover:border-orange-500 hover:text-orange-300 transition-colors">
+                <span style="color:{{ s.accent }}">●</span> {{ s.short_name }}
+            </a>
+            {% endfor %}
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
@@ -74,7 +99,7 @@
                     <div class="flex items-center justify-between mb-4">
                         <div>
                             <h2 class="text-2xl font-light text-white tracking-tight">{{ c.label }}</h2>
-                            <div class="mt-1 text-sm font-semibold text-orange-400">{{ c.account.name }} <span class="text-[11px] font-mono text-slate-500">· {{ c.account.environment }} • {{ c.account.market|upper }} • {{ c.bots_count }} bots</span></div>
+                            <div class="mt-1 text-sm font-semibold text-orange-400"><a href="/accounts/{{ c.account.id }}/" class="hover:text-white transition-colors">{{ c.account.name }}</a> <span class="text-[11px] font-mono text-slate-500">· {{ c.account.environment }} • {{ c.account.market|upper }} • {{ c.bots_count }} bots</span></div>
                         </div>
                         <span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-orange-500/15 text-orange-400 border border-orange-500/30">{{ c.account.environment }}</span>
                     </div>
@@ -126,8 +151,8 @@
                     </div>
 
                     <div class="mt-5 flex items-center justify-between py-2.5 px-4 border border-orange-500/40 rounded font-bold text-orange-400 uppercase tracking-widest text-[10px] group-hover:bg-orange-600 group-hover:text-white group-hover:border-orange-600 transition-all">
-                        <a href="/accounts/{{ c.account.id }}/" class="flex items-center justify-between w-full">
-                            <span>Open {{ c.account.name }} · {{ c.label }}</span>
+                        <a href="{% if c.strategy_slug %}{% url 'trading:strategy_detail' c.strategy_slug %}{% else %}/accounts/{{ c.account.id }}/{% endif %}" class="flex items-center justify-between w-full">
+                            <span>Open {{ c.label }} strategy</span>
                             <i class="fa-solid fa-arrow-right group-hover:translate-x-1 transition-transform"></i>
                         </a>
                     </div>
@@ -146,6 +171,8 @@
                     <span class="text-xl font-black tracking-tighter text-white">QUANT<span class="text-orange-500">BOTS</span><span class="text-slate-600 text-sm">.CO</span></span>
                 </a>
                 <div class="flex space-x-6 text-[10px] uppercase tracking-widest text-slate-500">
+                    <a href="{% url 'trading:strategies' %}" class="hover:text-orange-500 transition-colors">Strategies</a>
+                    <a href="{% url 'trading:strategy_dashboard' %}" class="hover:text-orange-500 transition-colors">Strategy Dashboard</a>
                     <a href="/accounts/" class="hover:text-orange-500 transition-colors">Accounts</a>
                     <a href="/accounts/compare/" class="hover:text-orange-500 transition-colors">Compare</a>
                     <a href="/binance-setup/" class="hover:text-orange-500 transition-colors">Binance Setup</a>

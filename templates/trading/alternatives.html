@@ -1,0 +1,22 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<section class="bloomberg-gradient border-t border-slate-800/50 py-14">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-xs font-bold uppercase tracking-[0.3em] text-orange-400 mb-3">Alternatives</div>
+        <h1 class="text-4xl md:text-5xl font-black text-white tracking-tight">Honest comparisons</h1>
+        <p class="text-slate-400 mt-3 max-w-2xl">Different tools solve different problems. Here is how QuantBots.co compares with popular crypto and quant platforms.</p>
+    </div>
+</section>
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {% for a in alternatives %}
+        <a href="{% url 'trading:alternative' a.slug %}" class="card-hover bg-[#1a202c] border border-slate-800 hover:border-orange-500/60 rounded-lg p-6 block transition-all">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-orange-400 mb-2">{{ a.category }} · {{ a.read_time }}</div>
+            <h2 class="text-xl font-bold text-white">{{ a.title }}</h2>
+            <p class="text-sm text-slate-400 mt-2 leading-relaxed">{{ a.excerpt }}</p>
+            <div class="mt-4 text-[11px] font-bold uppercase tracking-widest text-orange-400">Read comparison <i class="fa-solid fa-arrow-right ml-1"></i></div>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

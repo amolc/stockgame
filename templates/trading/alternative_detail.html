@@ -1,0 +1,28 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<article class="max-w-3xl mx-auto px-4 sm:px-6 py-12">
+    <a href="{% url 'trading:alternatives' %}" class="text-[11px] font-bold uppercase tracking-widest text-orange-400 hover:text-white"><i class="fa-solid fa-arrow-left mr-1"></i> Alternatives</a>
+    <div class="mt-5 text-[10px] font-mono uppercase tracking-wider text-orange-400">{{ alternative.category }} · {{ alternative.read_time }}</div>
+    <h1 class="text-3xl md:text-4xl font-black text-white tracking-tight mt-2">{{ alternative.title }}</h1>
+    <p class="text-slate-400 mt-3 leading-relaxed">{{ alternative.description }}</p>
+    <div class="prose-quant mt-8">{{ alternative.html }}</div>
+    <div class="mt-10 p-5 rounded-lg border border-orange-500/30 bg-orange-500/5">
+        <div class="text-sm font-bold text-white">Try QuantBots.co</div>
+        <p class="text-xs text-slate-400 mt-1">Explore live-tracked strategies and copy one to a paper portfolio in a few clicks.</p>
+        <div class="mt-3 flex flex-wrap gap-3">
+            <a href="{% url 'trading:strategies' %}" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider rounded">See strategies</a>
+            <a href="/signup/" class="px-4 py-2 border border-orange-500/40 text-orange-300 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Start free</a>
+        </div>
+    </div>
+    {% if other_alternatives %}
+    <div class="mt-10 border-t border-slate-800 pt-6">
+        <div class="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-3">Other comparisons</div>
+        <div class="space-y-2">
+            {% for a in other_alternatives %}
+            <a href="{% url 'trading:alternative' a.slug %}" class="block text-sm text-slate-300 hover:text-orange-300">→ {{ a.title }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</article>
+{% endblock %}

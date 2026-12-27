@@ -1,0 +1,173 @@
+<!-- Strategy brief: overview, live proof and rule summary -->
+<div class="px-4 md:px-6 pt-4">
+    <section class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div class="glass-card p-5 xl:col-span-2 flex flex-col">
+            <div class="flex flex-wrap items-center gap-3">
+                <a href="{% url 'trading:strategies' %}" class="px-2.5 py-1 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700">
+                    <i class="fa-solid fa-arrow-left mr-1"></i> Strategies
+                </a>
+                <h1 class="text-2xl font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid {{ strategy.icon }}" style="color:{{ strategy.accent }}"></i> {{ strategy.name }}
+                </h1>
+                {% if strategy_stats.bot_count %}
+                <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Live</span>
+                {% else %}
+                <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest rounded bg-gray-800 text-gray-300 border border-gray-700">Research Lab</span>
+                {% endif %}
+            </div>
+            <p class="text-base md:text-lg text-gray-200 mt-3 font-medium max-w-3xl">{{ strategy.tagline }}</p>
+            <p class="text-[11px] font-mono text-gray-500 mt-1">
+                {{ strategy.timeframe }}{% if strategy_stats.bot_count %} • {{ strategy_stats.bot_count }} bot{{ strategy_stats.bot_count|pluralize }} across {{ strategy_stats.accounts|length }} account{{ strategy_stats.accounts|length|pluralize }}{% endif %}
+            </p>
+
+            <div class="mt-4 pt-4 border-t border-gray-800">
+                <p class="text-sm text-gray-300 leading-relaxed">{{ strategy.description }}</p>
+            </div>
+
+            <div class="mt-4 pt-4 border-t border-gray-800">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-2">Indicators &amp; inputs</div>
+                <ul class="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-1.5 text-xs text-gray-300 font-mono">
+                    {% for item in strategy.indicators %}
+                    <li class="flex gap-2"><span style="color:{{ strategy.accent }}">▸</span><span>{{ item }}</span></li>
+                    {% endfor %}
+                </ul>
+            </div>
+
+            <div class="mt-auto pt-5 border-t border-gray-800 flex flex-wrap items-center gap-3">
+                {% if user.is_authenticated %}
+                <button type="button" id="copy-strategy-btn" onclick="openCopyStrategyModal()" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs rounded-lg transition-colors flex items-center gap-1.5">
+                    <i class="fa-solid fa-copy"></i> Copy to My Portfolio
+                </button>
+                {% else %}
+                <a href="/login/?next={{ request.path|urlencode }}" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs rounded-lg transition-colors flex items-center gap-1.5">
+                    <i class="fa-solid fa-copy"></i> Copy Portfolio
+                </a>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="glass-card p-5">
+            <h2 class="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2 mb-3">
+                <i class="fa-solid fa-chart-simple text-emerald-400"></i> Live proof
+            </h2>
+            <div class="grid grid-cols-3 gap-3 text-right">
+                <div>
+                    <div class="text-[10px] uppercase tracking-wide text-gray-500">Account Value</div>
+                    <div class="text-base font-bold font-mono text-white">${{ strategy_stats.account_value|floatformat:2 }}</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wide text-gray-500">Realised P/L</div>
+                    <div class="text-base font-bold font-mono {% if strategy_stats.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ strategy_stats.realized|floatformat:2 }}</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wide text-gray-500">ROI</div>
+                    <div class="text-base font-bold font-mono {% if strategy_stats.roi >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ strategy_stats.roi|floatformat:2 }}%</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wide text-gray-500">Sharpe</div>
+                    <div class="text-base font-bold font-mono {% if strategy_stats.sharpe is not None and strategy_stats.sharpe >= 0 %}text-emerald-400{% elif strategy_stats.sharpe is not None %}text-rose-400{% else %}text-gray-500{% endif %}">{% if strategy_stats.sharpe is not None %}{{ strategy_stats.sharpe|floatformat:2 }}{% else %}--{% endif %}</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wide text-gray-500">Sortino</div>
+                    <div class="text-base font-bold font-mono {% if strategy_stats.sortino is not None and strategy_stats.sortino >= 0 %}text-emerald-400{% elif strategy_stats.sortino is not None %}text-rose-400{% else %}text-gray-500{% endif %}">{% if strategy_stats.sortino is not None %}{{ strategy_stats.sortino|floatformat:2 }}{% else %}--{% endif %}</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wide text-gray-500">Win Rate</div>
+                    <div class="text-base font-bold font-mono text-white">{{ strategy_stats.win_rate|floatformat:1 }}%</div>
+                </div>
+            </div>
+            <div class="mt-4 pt-3 border-t border-gray-800 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-gray-400">
+                <span><strong class="text-white">{{ strategy_stats.trades }}</strong> closed trades</span>
+                <span><strong class="text-emerald-400">{{ strategy_stats.wins }}W</strong>/<strong class="text-rose-400">{{ strategy_stats.losses }}L</strong></span>
+                <span><strong class="text-white">{{ strategy_stats.bot_count }}</strong> bot{{ strategy_stats.bot_count|pluralize }}</span>
+                <span><strong class="text-cyan-300">{{ strategy_stats.open_positions }}</strong> open</span>
+                {% if strategy_stats.profit_factor is not None %}<span>PF <strong class="text-white">{{ strategy_stats.profit_factor|floatformat:2 }}</strong></span>{% endif %}
+            </div>
+            {% if strategy_stats.bot_count %}
+            <div class="mt-4 pt-3 border-t border-gray-800">
+                <div class="text-[10px] font-semibold text-gray-300 mb-2 flex items-center gap-2">
+                    <i class="fa-regular fa-calendar text-emerald-400"></i> Trade calendar <span class="text-gray-500 font-normal">· {{ strategy_stats.calendar_label }} (IST)</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <div class="inline-flex gap-[3px]">
+                        {% for week in strategy_stats.calendar_weeks %}
+                        <div class="flex flex-col gap-[3px]">
+                            {% for d in week %}
+                            <div class="h-3 w-3 rounded-[2px]" style="background:{{ d.color }}" title="{{ d.title }}"></div>
+                            {% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mt-4">
+        <div class="glass-card p-4 border-emerald-500/30 bg-emerald-950/10">
+            <div class="text-xs font-bold text-emerald-400 mb-2 uppercase tracking-wider">Long entry</div>
+            <ul class="text-[11px] text-gray-300 space-y-1.5 font-mono">
+                {% for item in strategy.entry_long %}<li class="flex gap-2"><span>•</span><span>{{ item }}</span></li>{% endfor %}
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-rose-500/30 bg-rose-950/10">
+            <div class="text-xs font-bold text-rose-400 mb-2 uppercase tracking-wider">Short entry</div>
+            <ul class="text-[11px] text-gray-300 space-y-1.5 font-mono">
+                {% for item in strategy.entry_short %}<li class="flex gap-2"><span>•</span><span>{{ item }}</span></li>{% endfor %}
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-amber-500/30 bg-amber-950/10">
+            <div class="text-xs font-bold text-amber-300 mb-2 uppercase tracking-wider">Exits</div>
+            <ul class="text-[11px] text-gray-300 space-y-1.5 font-mono">
+                {% for item in strategy.exits %}<li class="flex gap-2"><span>•</span><span>{{ item }}</span></li>{% endfor %}
+            </ul>
+        </div>
+        <div class="glass-card p-4 border-cyan-500/30 bg-cyan-950/10">
+            <div class="text-xs font-bold text-cyan-300 mb-2 uppercase tracking-wider">Risk controls</div>
+            <ul class="text-[11px] text-gray-300 space-y-1.5 font-mono">
+                {% for item in strategy.risk %}<li class="flex gap-2"><span>•</span><span>{{ item }}</span></li>{% endfor %}
+            </ul>
+        </div>
+    </section>
+
+</div>
+{% include 'trading/_copy_strategy_modal.html' %}
+<script>
+    function openCopyStrategyModal() {
+        const modal = document.getElementById('copy-strategy-modal');
+        const error = document.getElementById('copy-strategy-error');
+        if (error) { error.classList.add('hidden'); error.textContent = ''; }
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        setTimeout(() => document.getElementById('copy-strategy-capital')?.focus(), 50);
+    }
+    function closeCopyStrategyModal() {
+        const modal = document.getElementById('copy-strategy-modal');
+        if (!modal) return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+    async function submitCopyStrategy(event) {
+        if (event) event.preventDefault();
+        const btn = document.getElementById('copy-strategy-submit');
+        const error = document.getElementById('copy-strategy-error');
+        const capital = document.getElementById('copy-strategy-capital')?.value;
+        if (error) { error.classList.add('hidden'); error.textContent = ''; }
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Creating...'; }
+        try {
+            const token = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+            const res = await fetch("{% url 'trading:api_copy_strategy' strategy.slug %}", {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+                body: JSON.stringify({ allocated_capital: capital }),
+            });
+            const data = await res.json();
+            if (!data.ok) throw new Error(data.error || 'Could not copy strategy.');
+            window.location.href = data.account.url;
+        } catch (err) {
+            if (error) { error.textContent = err.message || String(err); error.classList.remove('hidden'); }
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-copy mr-1"></i> Create Paper Portfolio'; }
+        }
+    }
+</script>

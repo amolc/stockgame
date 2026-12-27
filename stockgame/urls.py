@@ -5,3 +5,5 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('trading.urls')),
 ]
+
+handler404 = 'trading.content_views.custom_404'

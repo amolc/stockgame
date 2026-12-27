@@ -1,9 +1,29 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>StockGame - Binance Demo &amp; Futures Setup Guide</title>
+    <meta name="theme-color" content="#0a0e14">
+    <link rel="preconnect" href="https://cdn.tailwindcss.com">
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <title>{{ page_title|default:"Binance Demo & Futures Setup Guide | QuantBots.co" }}</title>
+    <meta name="description" content="{{ meta_description|default:'Step-by-step guide to create a Binance Demo account, enable Futures and connect API keys.' }}">
+    {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+    <meta property="og:title" content="{{ page_title|default:'Binance Demo & Futures Setup Guide | QuantBots.co' }}">
+    <meta property="og:description" content="{{ meta_description|default:'Step-by-step guide to create a Binance Demo account, enable Futures and connect API keys.' }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="QuantBots.co">
+    {% if canonical_url %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'trading/og-cover.jpg' %}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'trading/og-cover.jpg' %}">
+    <meta name="twitter:title" content="{{ page_title|default:'Binance Demo & Futures Setup Guide | QuantBots.co' }}">
+    <meta name="twitter:description" content="{{ meta_description|default:'Step-by-step guide to create a Binance Demo account, enable Futures and connect API keys.' }}">
+    {% if canonical_url %}<meta name="twitter:url" content="{{ canonical_url }}">{% endif %}
+    {% if json_ld %}<script type="application/ld+json">{{ json_ld|safe }}</script>{% endif %}
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <style>

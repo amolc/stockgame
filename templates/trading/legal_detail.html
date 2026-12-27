@@ -1,0 +1,14 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<article class="max-w-3xl mx-auto px-4 sm:px-6 py-12">
+    <div class="text-[10px] font-mono uppercase tracking-wider text-orange-400">Legal · Last updated {{ legal.date }}</div>
+    <h1 class="text-3xl md:text-4xl font-black text-white tracking-tight mt-2">{{ legal.title }}</h1>
+    <p class="text-slate-400 mt-3 leading-relaxed">{{ legal.description }}</p>
+    <div class="prose-quant mt-8">{{ legal.html }}</div>
+    <div class="mt-10 pt-6 border-t border-slate-800 flex flex-wrap gap-4 text-[11px] font-mono">
+        <a href="/legal/terms/" class="text-slate-400 hover:text-orange-400">Terms</a>
+        <a href="/legal/privacy/" class="text-slate-400 hover:text-orange-400">Privacy</a>
+        <a href="/legal/risk-disclaimer/" class="text-slate-400 hover:text-orange-400">Risk disclaimer</a>
+    </div>
+</article>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "trading/public_base.html" %}
+{% block head_extra %}<meta name="robots" content="noindex, follow">{% endblock %}
+{% block content %}
+<section class="max-w-2xl mx-auto px-4 sm:px-6 py-24 text-center">
+    <div class="text-7xl font-black text-orange-500/80 font-mono">404</div>
+    <h1 class="text-3xl font-black text-white tracking-tight mt-4">Page not found</h1>
+    <p class="text-slate-400 mt-3">The page you requested does not exist or has moved. Here are some useful places to continue.</p>
+    <div class="mt-7 flex flex-wrap justify-center gap-3">
+        <a href="{% url 'trading:strategies' %}" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider rounded">Strategies</a>
+        <a href="{% url 'trading:articles' %}" class="px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Articles</a>
+        <a href="{% url 'trading:learn' %}" class="px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Learn</a>
+        <a href="/" class="px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">Home</a>
+    </div>
+</section>
+{% endblock %}

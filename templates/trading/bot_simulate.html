@@ -62,6 +62,11 @@
                     <button type="button" data-candle="candle" class="sim-candle-btn px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px] font-mono" title="Raw Candlesticks"><i class="fa-solid fa-chart-column"></i></button>
                 </div>
                 {% endif %}
+                {% if strategy %}
+                <a href="{% url 'trading:strategy_detail' strategy.slug %}" target="_top" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-orange-300 text-xs font-medium rounded-lg border border-gray-700 flex items-center gap-1.5" title="{{ strategy.name }}">
+                    <i class="fa-solid fa-layer-group"></i> Strategy
+                </a>
+                {% endif %}
                 {% if bot.account_id %}
                 <a href="{% url 'trading:account_detail' bot.account_id %}" target="_top" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium rounded-lg border border-gray-700 flex items-center gap-1.5">
                     <i class="fa-solid fa-briefcase"></i> Portfolio

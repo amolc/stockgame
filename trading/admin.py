@@ -1,7 +1,10 @@
 from django import forms
 from django.contrib import admin, messages
 from django.utils import timezone
-from trading.models import TradingAccount, BotConfig, Trade, SignalLog, WatchlistItem, PortfolioSnapshot
+from trading.models import (
+    AccountStrategy, AccountTrade, BotConfig, ContactInquiry, PortfolioSnapshot, SignalLog, Strategy, Trade,
+    TradingAccount, WatchlistItem,
+)
 from trading.services.binance_service import BinanceService
 
 
@@ -30,6 +33,7 @@ class TradingAccountAdminForm(forms.ModelForm):
         fields = (
             'name',
             'slug',
+            'user',
             'environment',
             'market',
             'leverage',
@@ -72,12 +76,12 @@ class TradingAccountAdmin(admin.ModelAdmin):
     form = TradingAccountAdminForm
     inlines = [BotConfigInline]
     list_display = (
-        'name', 'environment', 'market', 'leverage',
+        'name', 'user', 'environment', 'market', 'leverage',
         'masked_api_key_col', 'bots_count_col', 'is_active',
         'last_health_status', 'last_checked_at',
     )
     list_filter = ('environment', 'market', 'is_active', 'last_health_status')
-    search_fields = ('name', 'slug', 'api_key')
+    search_fields = ('name', 'slug', 'api_key', 'user__username')
     readonly_fields = ('last_health_status', 'last_health_message', 'last_checked_at', 'created_at', 'updated_at')
     actions = ('action_test_connection', 'action_seed_default_symbols', 'action_activate', 'action_pause')
 
@@ -128,25 +132,25 @@ class TradingAccountAdmin(admin.ModelAdmin):
 @admin.register(BotConfig)
 class BotConfigAdmin(admin.ModelAdmin):
     list_display = (
-        'name', 'account', 'symbol', 'interval', 'fast_ema_period', 'slow_ema_period',
+        'name', 'account', 'strategy', 'symbol', 'interval', 'fast_ema_period', 'slow_ema_period',
         'order_amount_usdt', 'current_cash', 'mode', 'mirror_to_demo', 'execute_live', 'is_active', 'last_run_at'
     )
-    list_filter = ('account', 'is_active', 'mode', 'mirror_to_demo', 'execute_live', 'interval', 'symbol')
-    search_fields = ('name', 'symbol', 'account__name')
+    list_filter = ('account', 'strategy', 'is_active', 'mode', 'mirror_to_demo', 'execute_live', 'interval', 'symbol')
+    search_fields = ('name', 'symbol', 'account__name', 'strategy__slug')
     readonly_fields = ('created_at', 'updated_at', 'last_run_at')
-    list_select_related = ('account',)
+    list_select_related = ('account', 'strategy')
 
 
 @admin.register(Trade)
 class TradeAdmin(admin.ModelAdmin):
     list_display = (
-        'id', 'account_col', 'symbol', 'side', 'status', 'entry_time', 'entry_price',
+        'id', 'account_col', 'strategy', 'symbol', 'side', 'status', 'entry_time', 'entry_price',
         'exit_time', 'exit_price', 'quantity', 'pnl', 'pnl_pct', 'is_win'
     )
-    list_filter = ('bot_config__account', 'status', 'side', 'symbol', 'is_win')
+    list_filter = ('strategy', 'bot_config__account', 'status', 'side', 'symbol', 'is_win')
     search_fields = ('symbol', 'notes', 'bot_config__account__name')
     readonly_fields = ('created_at',)
-    list_select_related = ('bot_config', 'bot_config__account')
+    list_select_related = ('bot_config', 'bot_config__account', 'strategy')
 
     @admin.display(description="Account")
     def account_col(self, obj):
@@ -184,3 +188,47 @@ class PortfolioSnapshotAdmin(admin.ModelAdmin):
     list_filter = ('account',)
     ordering = ('-as_of',)
     readonly_fields = ('created_at',)
+
+@admin.register(Strategy)
+class StrategyAdmin(admin.ModelAdmin):
+    list_display = ('name', 'slug', 'short_name', 'timeframe', 'is_active', 'bots_count_col', 'accounts_count_col')
+    list_filter = ('is_active',)
+    search_fields = ('name', 'slug', 'short_name')
+    readonly_fields = ('created_at', 'updated_at')
+
+    @admin.display(description="Bots")
+    def bots_count_col(self, obj):
+        return obj.bots.count()
+
+    @admin.display(description="Accounts")
+    def accounts_count_col(self, obj):
+        return obj.account_strategies.count()
+
+
+@admin.register(AccountStrategy)
+class AccountStrategyAdmin(admin.ModelAdmin):
+    list_display = ('account', 'strategy', 'is_active', 'allocated_capital', 'created_at')
+    list_filter = ('is_active', 'strategy', 'account__environment')
+    search_fields = ('account__name', 'strategy__name', 'strategy__slug')
+    list_select_related = ('account', 'strategy')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(AccountTrade)
+class AccountTradeAdmin(admin.ModelAdmin):
+    list_display = (
+        'id', 'account', 'strategy', 'symbol', 'side', 'status',
+        'entry_time', 'entry_price', 'exit_price', 'quantity', 'pnl', 'is_win',
+    )
+    list_filter = ('account', 'strategy', 'status', 'side', 'symbol', 'is_win')
+    search_fields = ('symbol', 'account__name', 'strategy__slug', 'source_trade_id')
+    list_select_related = ('account', 'strategy', 'source_trade')
+    readonly_fields = ('created_at', 'updated_at')
+
+@admin.register(ContactInquiry)
+class ContactInquiryAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "kind", "name", "email", "company", "role", "aum_range", "is_handled")
+    list_filter = ("kind", "is_handled", "created_at")
+    search_fields = ("name", "email", "company", "message")
+    readonly_fields = ("created_at",)
+    list_editable = ("is_handled",)

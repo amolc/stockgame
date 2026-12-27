@@ -1,0 +1,41 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<section class="bloomberg-gradient border-t border-slate-800/50 py-14">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-xs font-bold uppercase tracking-[0.3em] text-orange-400 mb-3">Methodology</div>
+        <h1 class="text-4xl md:text-5xl font-black text-white tracking-tight">How we test and report strategies</h1>
+        <p class="text-slate-400 mt-3 max-w-3xl">Trust requires showing the method, not just the result. This page documents how QuantBots.co builds backtests, tracks live portfolios and calculates metrics.</p>
+    </div>
+</section>
+<section class="max-w-4xl mx-auto px-4 sm:px-6 py-12">
+    <div class="prose-quant">
+        <h2>1. Market data and bars</h2>
+        <p>Backtests use Binance USDⓈ-M Futures and spot klines, depending on the instrument's market. Strategies evaluate completed bars only. Signals are generated at bar close and executed no earlier than the next executable price unless a stored stop or target is touched. We do not use current-bar highs/lows or future bars to decide an entry.</p>
+        <h2>2. Execution assumptions</h2>
+        <p>Backtests include the configured fee percentage per trade. Where a stored stop or target is touched intraday, the fill uses that stored level with a documented buffer assumption. Slippage is not modelled tick-by-tick. Paper and demo accounts may fill at prices that are better than live execution. Treat backtest and paper results as upper bounds until live fills confirm the edge.</p>
+        <h2>3. Costs, funding and leverage</h2>
+        <p>Perpetual futures charge funding payments that depend on market crowding. We keep holding periods defined and report fees explicitly. Live risk is controlled by small risk per trade, low leverage relative to historical drawdown, and hard stop levels. Leverage does not change the stop distance; it changes margin and liquidation proximity.</p>
+        <h2>4. Research protocol</h2>
+        <ul>
+            <li>Start with a clear hypothesis and a small, pre-declared parameter space.</li>
+            <li>Validate on out-of-sample periods before promoting a strategy to live tracking.</li>
+            <li>Prefer robust parameter plateaus over single best-fit values.</li>
+            <li>Include realistic costs and assess trade sample size and statistical power.</li>
+            <li>Review regime changes, correlation between strategies and drawdowns — not just headline return.</li>
+        </ul>
+        <h2>5. Metrics</h2>
+        <p><strong>Sharpe ratio</strong> is calculated from daily marked-to-market returns, including realised P/L and costs, and annualised using the 365-day crypto calendar. <strong>Sortino</strong> replaces total volatility with downside deviation. <strong>Maximum drawdown</strong> measures the largest peak-to-trough decline in cumulative P/L. <strong>Profit factor</strong> is gross profit divided by gross loss. Unavailable metrics display <code>--</code> rather than an estimate.</p>
+        <h2>6. Live proof</h2>
+        <p>Strategy pages aggregate closed trades across public source accounts that run the strategy. Account pages show the portfolio's own ledger, positions and trade history. Copying a strategy creates an independent paper portfolio owned by the user; copied bots are paused so they do not duplicate live execution.</p>
+        <h2>7. Limitations</h2>
+        <p>Backtests are hypothetical and past performance does not guarantee future results. Models can be wrong, liquidity can vanish, exchanges can fail, and slippage can exceed assumptions. Always read the <a href="/legal/risk-disclaimer/">risk disclaimer</a> and size positions so a losing streak is survivable.</p>
+    </div>
+    <div class="mt-10 flex flex-wrap gap-3">
+        <a href="{% url 'trading:strategies' %}" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider rounded">See strategies</a>
+        <a href="{% url 'trading:automate_strategy' %}" class="px-4 py-2 border border-orange-500/50 hover:border-orange-400 text-orange-300 hover:text-white text-xs font-bold uppercase tracking-wider rounded flex items-center gap-1.5">
+            <i class="fa-solid fa-robot"></i> Automate your strategy
+        </a>
+        <a href="{% url 'trading:about' %}" class="px-4 py-2 border border-slate-600 hover:border-orange-500 text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded">About us</a>
+    </div>
+</section>
+{% endblock %}

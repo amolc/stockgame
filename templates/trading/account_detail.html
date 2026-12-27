@@ -1,9 +1,32 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>StockGame - {{ account.name }} Bots</title>
+    <title>{% if strategy %}{{ strategy.name }} | QuantBots.co{% else %}StockGame - {{ account.name }} Bots{% endif %}</title>
+    <meta name="theme-color" content="#0a0e14">
+    <link rel="preconnect" href="https://cdn.tailwindcss.com">
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    {% if strategy_view %}
+    <meta name="description" content="{{ meta_description }}">
+    <link rel="canonical" href="{{ canonical_url }}">
+    <meta property="og:title" content="{{ strategy.name }} | QuantBots.co">
+    <meta property="og:description" content="{{ meta_description }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="QuantBots.co">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:url" content="{{ canonical_url }}">
+    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'trading/og-cover.jpg' %}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'trading/og-cover.jpg' %}">
+    <meta name="twitter:title" content="{{ strategy.name }} | QuantBots.co">
+    <meta name="twitter:description" content="{{ meta_description }}">
+    <meta name="twitter:url" content="{{ canonical_url }}">
+    {% if strategy_json_ld %}<script type="application/ld+json">{{ strategy_json_ld|safe }}</script>{% endif %}
+    {% endif %}
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
@@ -20,30 +43,55 @@
 
     <!-- Navigation -->
     <nav class="sticky top-0 z-50 bg-[#0a0e14]/90 backdrop-blur-md border-b border-slate-800">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-20 items-center">
-                <a href="/" class="flex-shrink-0 flex items-center space-x-3">
-                    <div class="w-10 h-10 bg-orange-600 rounded flex items-center justify-center font-black text-white text-xl shadow-lg shadow-orange-600/30">Q</div>
+        <div class="w-full px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-20 items-center gap-4">
+                <a href="/" class="flex-shrink-0 flex items-center space-x-3 whitespace-nowrap">
+                    <div class="w-10 h-10 bg-orange-600 rounded flex items-center justify-center font-black text-white text-xl shadow-lg shadow-orange-600/30 flex-shrink-0">Q</div>
                     <span class="text-2xl font-black tracking-tighter text-[#c9d1d9]">Quant<span class="text-brand">bots</span><span class="text-slate-600">.co</span></span>
                 </a>
-                <div class="hidden md:flex items-center space-x-8">
-                    <a href="/" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Home</a>
-                    <a href="/accounts/{{ account.id }}/" class="text-white font-medium text-sm uppercase tracking-widest transition-colors">Account</a>
-                    <a href="#bots" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Bots</a>
-                    <a href="/accounts/compare/" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Compare</a>
-                    {% if bots %}
-                    <button type="button" onclick="showBotSimulate({{ bots.0.id }}, '{{ bots.0.symbol|escapejs }}')" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Backtest</button>
-                    {% endif %}
-                    <a href="/binance-setup/" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Binance Setup</a>
+                {% if strategy_view %}
+                <div class="hidden lg:flex items-center gap-4 xl:gap-6 ml-auto">
+                    <a href="{% url 'trading:strategies' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Strategies</a>
+                    <a href="{% url 'trading:articles' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Articles</a>
+                    <a href="{% url 'trading:learn' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Learn</a>
+                    <a href="{% url 'trading:pricing' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Pricing</a>
+                    <a href="{% url 'trading:automate_strategy' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Automate</a>
+                    <a href="{% url 'trading:about' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">About</a>
+                    <a href="{% url 'trading:contact' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Contact</a>
                     {% if user.is_authenticated %}
-                    <a href="/logout/" class="text-orange-500 hover:text-white font-bold text-sm uppercase tracking-widest border border-orange-500/50 px-4 py-2 rounded hover:bg-orange-600 hover:border-orange-600 transition-all">Sign Out</a>
+                    <a href="/accounts/" class="text-orange-400 hover:text-white font-bold text-xs uppercase tracking-wide whitespace-nowrap border border-orange-500/40 px-3 py-1.5 rounded hover:border-orange-500 transition-all">{{ user.username }}</a>
+                    <a href="/logout/" class="text-slate-300 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap px-3 py-1.5 border border-slate-700 rounded hover:border-slate-500 transition-all">Sign out</a>
                     {% else %}
-                    <button type="button" onclick="openLoginModal()" class="text-orange-500 hover:text-white font-bold text-sm uppercase tracking-widest border border-orange-500/50 px-4 py-2 rounded hover:bg-orange-600 hover:border-orange-600 transition-all">Sign In</button>
+                    <a href="/login/" class="text-orange-400 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap px-3 py-1.5 border border-orange-500/40 rounded hover:border-orange-500 transition-all">Sign in</a>
+                    <a href="/signup/" class="bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-wide whitespace-nowrap px-3.5 py-1.5 rounded transition-all">Start free</a>
                     {% endif %}
                 </div>
+                {% else %}
+                <div class="hidden lg:flex items-center gap-3 xl:gap-4 ml-auto">
+                    <a href="/" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Home</a>
+                    <a href="{% url 'trading:strategies' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Strategies</a>
+                    <a href="{% url 'trading:strategy_dashboard' %}" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Strategy Dashboard</a>
+                    <a href="/accounts/{{ account.id }}/" class="text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Account</a>
+                    <a href="#bots" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Bots</a>
+                    <a href="/accounts/compare/" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Compare</a>
+                    {% if bots %}
+                    <button type="button" onclick="showBotSimulate({{ bots.0.id }}, '{{ bots.0.symbol|escapejs }}')" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Backtest</button>
+                    {% endif %}
+                    <a href="/binance-setup/" class="text-orange-500 hover:text-white font-semibold text-sm uppercase tracking-wide whitespace-nowrap transition-colors">Binance Setup</a>
+                    {% if user.is_authenticated %}
+                    <a href="/logout/" class="text-orange-500 hover:text-white font-bold text-xs uppercase tracking-wide whitespace-nowrap border border-orange-500/50 px-3 py-1.5 rounded hover:bg-orange-600 hover:border-orange-600 transition-all">Sign Out</a>
+                    {% else %}
+                    <button type="button" onclick="openLoginModal()" class="text-orange-500 hover:text-white font-bold text-xs uppercase tracking-wide whitespace-nowrap border border-orange-500/50 px-3 py-1.5 rounded hover:bg-orange-600 hover:border-orange-600 transition-all">Sign In</button>
+                    {% endif %}
+                </div>
+                {% endif %}
             </div>
         </div>
     </nav>
+
+    {% if strategy_view %}
+    {% include 'trading/_strategy_brief.html' %}
+    {% endif %}
 
     <div class="p-4 md:p-6">
     <!-- 3-Column Top Layout: Left 2 Columns = Executed Trades Replay + Positions, Right 1 Column = Top Bar + Bots -->
@@ -111,12 +159,16 @@
 
         <!-- Right 1 Column: Account Header, Actions, PM2 & Bots -->
         <div class="xl:col-span-1 flex flex-col gap-5">
+            {% if not strategy_view %}
             <header class="glass-card p-4 space-y-3">
                 <div>
                     <div class="flex flex-wrap items-center gap-2">
                         <h1 class="text-lg font-bold text-white flex items-center gap-2">
                             <i class="fa-solid fa-sliders text-cyan-400"></i> {{ account.name }}
                         </h1>
+                        {% if strategy %}
+                        <a href="{% url 'trading:strategy_detail' strategy.slug %}" class="px-2 py-0.5 text-[10px] font-mono rounded bg-orange-500/15 text-orange-300 border border-orange-500/30 hover:bg-orange-500/25">{{ strategy.name }}</a>
+                        {% endif %}
                         <span class="px-2 py-0.5 text-[10px] font-mono rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                             {{ account.environment }} • {{ account.market|upper }} • {{ account.leverage }}x
                         </span>
@@ -173,6 +225,7 @@
                     </div>
                 </div>
             </header>
+            {% endif %}
 
             <!-- Status Modal -->
             <div id="status-modal" class="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" style="display:none" onclick="if (event.target === this) hideStatusModal()">
@@ -234,6 +287,7 @@
                 </div>
             </div>
 
+            {% if not strategy_view %}
             <!-- Signal Stream -->
             <div class="glass-card p-4">
                 <h2 class="text-sm font-bold text-white mb-3 flex items-center justify-between">
@@ -293,6 +347,7 @@
                 </div>
             </div>
             {{ signals_info|json_script:"signals-info" }}
+            {% endif %}
 
             <!-- Bots Table -->
             <div id="bots" class="glass-card overflow-hidden scroll-mt-24">

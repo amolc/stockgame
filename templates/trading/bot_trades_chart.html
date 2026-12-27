@@ -24,7 +24,11 @@
                     <i class="fa-solid fa-chart-line text-cyan-400"></i> {{ bot.symbol }}
                 </h1>
                 <span class="px-2 py-0.5 text-[11px] font-mono rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">{{ bot.interval }}</span>
+                {% if strategy %}
+                <a href="{% url 'trading:strategy_detail' strategy.slug %}" class="px-2 py-0.5 text-[11px] font-mono rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 hover:bg-purple-500/25 transition-colors" title="Open {{ strategy.name }} strategy">{{ bot.strategy_type|upper }}</a>
+                {% else %}
                 <span class="px-2 py-0.5 text-[11px] font-mono rounded bg-purple-500/15 text-purple-300 border border-purple-500/30">{{ bot.strategy_type|upper }}</span>
+                {% endif %}
                 <span class="px-2 py-0.5 text-[11px] font-mono rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Actual Trades</span>
                 <span class="px-2 py-0.5 text-[11px] font-mono rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">Heikin-Ashi</span>
             </div>

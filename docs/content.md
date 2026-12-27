@@ -211,10 +211,10 @@ Existing app templates (`accounts.html`, `account_detail.html`,
 
 - [ ] Finalize tagline and brand voice guide
 - [ ] Decide which strategies get public pages first (stddev, renko, multitime)
-- [ ] Choose Markdown storage for articles (DB model vs files)
+- [x] Choose Markdown storage for articles (files under `content/` rendered by `trading/content.py`)
 - [ ] Define pricing tiers and feature gates
 - [ ] Draft risk disclaimer wording (finance YMYL)
-- [ ] Build `home.html` and `strategies.html` first
+- [x] Build `home.html` and `strategies.html` first
 
 ---
 
@@ -223,3 +223,5 @@ Existing app templates (`accounts.html`, `account_detail.html`,
 | Date | Change |
 |---|---|
 | 2026-12-27 | Initial public site content plan and sitemap documented |
+| 2026-12-28 | Implemented all public pages/templates through section 6: home, strategies, articles, learn, alternatives, pricing, methodology, about, contact, legal, signup, 404, sitemap.xml, robots.txt, rss.xml, app noindex headers |
+| 2026-12-28 | Technical SEO pass: unique titles/meta, canonicals, OG/Twitter cards + social image, JSON-LD per page type, sitemap/robots/RSS, app noindex headers, preconnect/font optimisations |

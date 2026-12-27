@@ -7,18 +7,23 @@ from decimal import Decimal, InvalidOperation
 from functools import wraps
 from zoneinfo import ZoneInfo
 from django.contrib.auth import authenticate, login, logout
-from django.http import JsonResponse
+from django.http import Http404, HttpResponsePermanentRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
-from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount, WatchlistItem
+from trading.models import (
+    DEFAULT_BOT_SYMBOLS, AIAnalysisLog, AccountStrategy, AccountTrade, BotConfig, PortfolioSnapshot,
+    SignalLog, Strategy, Trade, TradingAccount, WatchlistItem,
+)
 from trading.presentation import renko_signal_detail_html, stddev_band_ladder_html
 from trading.services.binance_service import BinanceService
 from trading.services.heikin_ashi import to_heikin_ashi
 from trading.services.strategy_service import StrategyService
+from trading.strategy_catalog import all_strategies, get_strategy, strategy_for_type, strategy_slug_for_type
+from trading.services.strategy_sync import create_portfolio_from_strategy
 from trading.tasks import run_all_active_bots
 
 logger = logging.getLogger(__name__)
@@ -226,6 +231,16 @@ def _compute_kpis(account_id=None, bot_id=None) -> dict:
     }
 
 
+def _calendar_window(today_local):
+    """Return (aligned_start, end, label) for a trade calendar starting Dec 1."""
+    base = today_local.replace(month=12, day=1)
+    if base > today_local:
+        base = today_local - timedelta(days=30)
+    aligned = base - timedelta(days=(base.weekday() + 1) % 7)
+    label = "since Dec 1" if (base.month == 12 and base.day == 1) else "last 30 days"
+    return aligned, today_local, label
+
+
 def _build_account_cards(accounts):
     """Build per-account metrics and GitHub-style trade calendars for dashboard cards."""
     from collections import Counter as _Counter
@@ -233,22 +248,41 @@ def _build_account_cards(accounts):
     from django.db.models.functions import TruncDate as _TruncDate
     from trading.models import PortfolioSnapshot as _Snap
 
-    _today = timezone.localtime().date()
-    _cal_start = _today.replace(month=12, day=1)
-    if _cal_start > _today:
-        _cal_start = _today - timedelta(days=30)
-    _cal_start -= timedelta(days=(_cal_start.weekday() + 1) % 7)
+    _cal_start, _today, _cal_label = _calendar_window(timezone.localtime().date())
     _acct_ids = [a.id for a in accounts]
-    _stats = {}
-    if _acct_ids:
+    attached_ids = set(
+        AccountStrategy.objects.filter(account_id__in=_acct_ids).values_list('account_id', flat=True)
+    ) if _acct_ids else set()
+    ledger_ids = set(
+        AccountTrade.objects.filter(account_id__in=_acct_ids)
+        .values_list('account_id', flat=True)
+        .distinct()
+    ) if _acct_ids else set()
+    use_ledger = {
+        acct_id: (acct_id in attached_ids or acct_id in ledger_ids)
+        for acct_id in _acct_ids
+    }
+
+    def _calendar_stats(queryset, key_field):
+        out = {}
         for r in (
-            Trade.objects.filter(bot_config__account_id__in=_acct_ids, entry_time__date__gte=_cal_start)
+            queryset.filter(entry_time__date__gte=_cal_start)
             .annotate(day=_TruncDate('entry_time', tzinfo=timezone.get_current_timezone()))
-            .values('bot_config__account_id', 'day')
+            .values(key_field, 'day')
             .annotate(cnt=_Count('id'), wins=_Count('id', filter=_Q(status='CLOSED', pnl__gt=0)),
                       losses=_Count('id', filter=_Q(status='CLOSED', pnl__lte=0)), net=_Sum('pnl'))
         ):
-            _stats[(r['bot_config__account_id'], r['day'])] = r
+            out[(r[key_field], r['day'])] = r
+        return out
+
+    _source_stats = _calendar_stats(
+        Trade.objects.filter(bot_config__account_id__in=_acct_ids),
+        'bot_config__account_id',
+    ) if _acct_ids else {}
+    _ledger_stats = _calendar_stats(
+        AccountTrade.objects.filter(account_id__in=_acct_ids),
+        'account_id',
+    ) if _acct_ids else {}
 
     def _cell(cnt, net):
         if not cnt:
@@ -263,13 +297,32 @@ def _build_account_cards(accounts):
         _bots = list(acct.bots.all())
         _types = _Counter((b.strategy_type or 'ema') for b in _bots)
         _st = _types.most_common(1)[0][0] if _types else 'ema'
-        _realized = Trade.objects.filter(bot_config__account=acct, status='CLOSED', pnl__isnull=False).aggregate(v=_Sum('pnl'))['v'] or Decimal('0')
-        _open = Trade.objects.filter(bot_config__account=acct, status='OPEN')
+        _strategy = strategy_for_type(_st)
+        _links = list(acct.account_strategies.select_related('strategy').order_by('id'))
+        _active_link = next((lnk for lnk in _links if lnk.is_active), None)
+        if not _bots and _active_link is not None:
+            _strategy = get_strategy(_active_link.strategy.slug) or _strategy
+            _st = (_active_link.strategy.strategy_types or [_active_link.strategy.slug])[0]
+
+        use_acct_ledger = use_ledger.get(acct.id, False)
+        if use_acct_ledger:
+            _realized = AccountTrade.objects.filter(
+                account=acct, status='CLOSED', pnl__isnull=False
+            ).aggregate(v=_Sum('pnl'))['v'] or Decimal('0')
+            _open = AccountTrade.objects.filter(account=acct, status='OPEN')
+        else:
+            _realized = Trade.objects.filter(
+                bot_config__account=acct, status='CLOSED', pnl__isnull=False
+            ).aggregate(v=_Sum('pnl'))['v'] or Decimal('0')
+            _open = Trade.objects.filter(bot_config__account=acct, status='OPEN')
         _open_cost = sum((t.cost or Decimal('0')) for t in _open)
-        _cash = sum((b.current_cash or Decimal('0')) for b in _bots)
-        _capital = sum((b.initial_capital or Decimal('0')) for b in _bots)
+        _cash = sum((b.current_cash or Decimal('0') for b in _bots), Decimal('0'))
+        _capital = sum((b.initial_capital or Decimal('0') for b in _bots), Decimal('0'))
+        if not _capital:
+            _capital = sum((lnk.allocated_capital or Decimal('0') for lnk in _links if lnk.is_active), Decimal('0'))
         _roi = (float(_realized) / float(_capital) * 100.0) if _capital and float(_capital) != 0 else 0.0
         _snap = _Snap.objects.filter(account=acct).order_by('-as_of', '-id').first()
+        _stats = _ledger_stats if use_acct_ledger else _source_stats
         _weeks, _week = [], []
         _d = _cal_start
         while _d <= _today:
@@ -284,8 +337,9 @@ def _build_account_cards(accounts):
             _weeks.append(_week)
         cards.append({
             'account': acct,
-            'label': _label_map.get(_st, _st.replace('_', ' ').title()),
+            'label': _strategy.short_name if _strategy else _label_map.get(_st, _st.replace('_', ' ').title()),
             'strategy_type': _st,
+            'strategy_slug': _strategy.slug if _strategy else None,
             'account_value': _cash + _open_cost,
             'realized': _realized,
             'cash': _cash,
@@ -296,6 +350,317 @@ def _build_account_cards(accounts):
             'bots_count': len(_bots),
         })
     return cards
+
+
+def _strategy_calendar_cell_color(cnt, net):
+    if not cnt:
+        return '#161c26'
+    base = (244, 63, 94) if (net is not None and net < 0) else (16, 185, 129)
+    if cnt <= 1:
+        alpha = 0.35
+    elif cnt <= 3:
+        alpha = 0.55
+    elif cnt <= 6:
+        alpha = 0.78
+    else:
+        alpha = 1.0
+    return f'rgba({base[0]},{base[1]},{base[2]},{alpha})'
+
+
+def _strategy_calendar_weeks(cal_start, cal_end, day_stats):
+    weeks, week = [], []
+    day = cal_start
+    while day <= cal_end:
+        st = day_stats.get(day) or {}
+        cnt = int(st.get('cnt') or 0)
+        wins = int(st.get('wins') or 0)
+        losses = int(st.get('losses') or 0)
+        net = st.get('net') or Decimal('0')
+        title = f"{day.strftime('%a %d %b %Y')} · {cnt} trade{'s' if cnt != 1 else ''}"
+        if cnt:
+            title += f" · {wins}W/{losses}L · PnL {net:+.2f}"
+        week.append({
+            'date': day,
+            'count': cnt,
+            'color': _strategy_calendar_cell_color(cnt, net),
+            'title': title,
+        })
+        if len(week) == 7:
+            weeks.append(week)
+            week = []
+        day += timedelta(days=1)
+    if week:
+        weeks.append(week)
+    return weeks
+
+
+def _collect_strategy_stats(strategies=None):
+    """Aggregate live bot, trade and snapshot metrics by public strategy.
+
+    A public strategy may run on several accounts and an account may run
+    several strategies, so everything is grouped by ``BotConfig.strategy_type``
+    mapped through the public strategy catalogue.
+    """
+    from django.db.models import Count, Q, Sum
+    from django.db.models.functions import TruncDate
+    from trading.models import PortfolioSnapshot
+
+    strategy_list = tuple(strategies) if strategies is not None else all_strategies()
+    wanted_slugs = {s.slug for s in strategy_list}
+
+    accounts = list(TradingAccount.objects.all().order_by('id'))
+    accounts_by_id = {acct.id: acct for acct in accounts}
+    bots = list(
+        BotConfig.objects.select_related('account')
+        .filter(Q(account__isnull=True) | Q(account__is_strategy_source=True))
+        .order_by('account_id', 'id')
+    )
+    bots_by_slug = {}
+    for bot in bots:
+        slug = strategy_slug_for_type(bot.strategy_type)
+        if slug in wanted_slugs:
+            bots_by_slug.setdefault(slug, []).append(bot)
+
+    links_by_slug = {}
+    for link in (
+        AccountStrategy.objects.select_related('account', 'strategy')
+        .filter(account__is_strategy_source=True)
+        .order_by('id')
+    ):
+        slug = link.strategy.slug
+        if slug in wanted_slugs:
+            links_by_slug.setdefault(slug, []).append(link)
+
+    ledger_closed_by_account = {
+        (row['account_id'], row['strategy__slug']): row
+        for row in (
+            AccountTrade.objects.filter(status='CLOSED', pnl__isnull=False)
+            .values('account_id', 'strategy__slug')
+            .annotate(
+                trades=Count('id'),
+                wins=Count('id', filter=Q(pnl__gt=0)),
+                losses=Count('id', filter=Q(pnl__lte=0)),
+                net=Sum('pnl'),
+            )
+        )
+    }
+    ledger_open_by_account = {
+        (row['account_id'], row['strategy__slug']): row
+        for row in (
+            AccountTrade.objects.filter(status='OPEN')
+            .values('account_id', 'strategy__slug')
+            .annotate(
+                count=Count('id'),
+                cost=Sum('cost'),
+            )
+        )
+    }
+
+    closed_by_type = {
+        row['bot_config__strategy_type']: row
+        for row in (
+            Trade.objects.filter(status='CLOSED', pnl__isnull=False)
+            .values('bot_config__strategy_type')
+            .annotate(
+                trades=Count('id'),
+                wins=Count('id', filter=Q(pnl__gt=0)),
+                losses=Count('id', filter=Q(pnl__lte=0)),
+                net=Sum('pnl'),
+                gross_profit=Sum('pnl', filter=Q(pnl__gt=0)),
+                gross_loss=Sum('pnl', filter=Q(pnl__lt=0)),
+            )
+        )
+    }
+    bot_closed = {
+        row['bot_config_id']: row
+        for row in (
+            Trade.objects.filter(status='CLOSED', pnl__isnull=False)
+            .values('bot_config_id')
+            .annotate(
+                trades=Count('id'),
+                wins=Count('id', filter=Q(pnl__gt=0)),
+                losses=Count('id', filter=Q(pnl__lte=0)),
+                net=Sum('pnl'),
+            )
+        )
+    }
+
+    open_trades = list(Trade.objects.filter(status='OPEN').select_related('bot_config'))
+    open_by_slug = {}
+    open_by_bot = {}
+    for tr in open_trades:
+        open_by_bot[tr.bot_config_id] = tr
+        slug = strategy_slug_for_type(tr.bot_config.strategy_type)
+        if slug not in wanted_slugs:
+            continue
+        bucket = open_by_slug.setdefault(slug, {'cost': Decimal('0'), 'count': 0})
+        bucket['cost'] += Decimal(tr.cost or 0)
+        bucket['count'] += 1
+
+    today_local = timezone.localtime().date()
+    cal_start, cal_end, cal_label = _calendar_window(today_local)
+    cal_by_slug = {}
+    for row in (
+        Trade.objects.filter(
+            entry_time__date__gte=cal_start,
+            entry_time__date__lte=cal_end,
+        )
+        .annotate(day=TruncDate('entry_time', tzinfo=timezone.get_current_timezone()))
+        .values('bot_config__strategy_type', 'day')
+        .annotate(
+            cnt=Count('id'),
+            wins=Count('id', filter=Q(status='CLOSED', pnl__gt=0)),
+            losses=Count('id', filter=Q(status='CLOSED', pnl__lte=0)),
+            net=Sum('pnl'),
+        )
+    ):
+        slug = strategy_slug_for_type(row['bot_config__strategy_type'])
+        if slug not in wanted_slugs:
+            continue
+        cal_by_slug.setdefault(slug, {})[row['day']] = row
+
+    snap_cache = {}
+
+    def _snap_for(acct_id):
+        if acct_id not in snap_cache:
+            snap_cache[acct_id] = (
+                PortfolioSnapshot.objects.filter(account_id=acct_id)
+                .order_by('-as_of', '-id')
+                .first()
+            )
+        return snap_cache[acct_id]
+
+    stats = {}
+    for strategy in strategy_list:
+        s_bots = bots_by_slug.get(strategy.slug, [])
+        s_bot_ids = {bot.id for bot in s_bots}
+
+        accounts_for_strategy = []
+        seen_accounts = set()
+        for bot in s_bots:
+            if bot.account_id and bot.account_id not in seen_accounts:
+                seen_accounts.add(bot.account_id)
+                accounts_for_strategy.append(accounts_by_id.get(bot.account_id) or bot.account)
+        s_links = links_by_slug.get(strategy.slug, [])
+        for link in s_links:
+            if link.account_id and link.account_id not in seen_accounts:
+                seen_accounts.add(link.account_id)
+                accounts_for_strategy.append(accounts_by_id.get(link.account_id) or link.account)
+
+        trades = wins = losses = 0
+        net = Decimal('0')
+        gross_profit = Decimal('0')
+        gross_loss = Decimal('0')
+        for strategy_type in strategy.strategy_types:
+            row = closed_by_type.get(strategy_type) or {}
+            trades += int(row.get('trades') or 0)
+            wins += int(row.get('wins') or 0)
+            losses += int(row.get('losses') or 0)
+            net += Decimal(row.get('net') or 0)
+            gross_profit += Decimal(row.get('gross_profit') or 0)
+            gross_loss += Decimal(row.get('gross_loss') or 0)
+
+        capital = sum((Decimal(b.initial_capital or 0) for b in s_bots), Decimal('0'))
+        cash = sum((Decimal(b.current_cash or 0) for b in s_bots), Decimal('0'))
+        open_bucket = open_by_slug.get(strategy.slug, {'cost': Decimal('0'), 'count': 0})
+        open_cost = open_bucket['cost']
+
+        sharpe_values, sortino_values, calmar_values = [], [], []
+        for acct in accounts_for_strategy:
+            snap = _snap_for(acct.id)
+            if snap is not None:
+                sharpe_values.append(float(snap.sharpe or 0))
+                sortino_values.append(float(snap.sortino or 0))
+                calmar_values.append(float(snap.calmar or 0))
+
+        bot_rows = []
+        for bot in s_bots:
+            row = bot_closed.get(bot.id) or {}
+            bot_rows.append({
+                'bot': bot,
+                'account': bot.account,
+                'trades': int(row.get('trades') or 0),
+                'wins': int(row.get('wins') or 0),
+                'losses': int(row.get('losses') or 0),
+                'realized': Decimal(row.get('net') or 0),
+                'open_trade': open_by_bot.get(bot.id),
+            })
+
+        account_rows = []
+        for acct in accounts_for_strategy:
+            acct_bots = [b for b in s_bots if b.account_id == acct.id]
+            acct_cash = sum((Decimal(b.current_cash or 0) for b in acct_bots), Decimal('0'))
+            link_alloc = sum(
+                (
+                    Decimal(lnk.allocated_capital or 0)
+                    for lnk in s_links
+                    if lnk.account_id == acct.id and lnk.is_active
+                ),
+                Decimal('0'),
+            )
+            if acct_bots:
+                acct_open_cost = sum(
+                    (
+                        Decimal(tr.cost or 0)
+                        for tr in open_trades
+                        if tr.bot_config_id in s_bot_ids and tr.bot_config.account_id == acct.id
+                    ),
+                    Decimal('0'),
+                )
+                acct_realized = sum(
+                    (Decimal((bot_closed.get(b.id) or {}).get('net') or 0) for b in acct_bots),
+                    Decimal('0'),
+                )
+            else:
+                ledger_closed = ledger_closed_by_account.get((acct.id, strategy.slug)) or {}
+                ledger_open = ledger_open_by_account.get((acct.id, strategy.slug)) or {}
+                acct_realized = Decimal(ledger_closed.get('net') or 0)
+                acct_open_cost = Decimal(ledger_open.get('cost') or 0)
+            acct_capital = sum((Decimal(b.initial_capital or 0) for b in acct_bots), Decimal('0'))
+            if not acct_capital:
+                acct_capital = link_alloc
+            snap = _snap_for(acct.id)
+            account_rows.append({
+                'account': acct,
+                'bots_count': len(acct_bots),
+                'active_bots': sum(1 for b in acct_bots if b.is_active),
+                'account_value': acct_cash + acct_open_cost,
+                'realized': acct_realized,
+                'roi': (float(acct_realized) / float(acct_capital) * 100.0) if acct_capital and float(acct_capital) != 0 else 0.0,
+                'sharpe': float(snap.sharpe) if snap is not None else None,
+                'sortino': float(snap.sortino) if snap is not None else None,
+            })
+
+        stats[strategy.slug] = {
+            'strategy': strategy,
+            'slug': strategy.slug,
+            'accounts': accounts_for_strategy,
+            'account_rows': account_rows,
+            'bots': s_bots,
+            'bot_rows': bot_rows,
+            'bot_count': len(s_bots),
+            'active_bot_count': sum(1 for b in s_bots if b.is_active),
+            'symbols': sorted({b.symbol for b in s_bots}),
+            'environments': sorted({a.environment for a in accounts_for_strategy}),
+            'capital': capital,
+            'cash': cash,
+            'open_cost': open_cost,
+            'account_value': cash + open_cost,
+            'realized': net,
+            'roi': (float(net) / float(capital) * 100.0) if capital and float(capital) != 0 else 0.0,
+            'trades': trades,
+            'wins': wins,
+            'losses': losses,
+            'win_rate': round((wins / trades * 100.0), 1) if trades else 0.0,
+            'profit_factor': round(float(gross_profit) / abs(float(gross_loss)), 2) if gross_loss and float(gross_loss) != 0 else None,
+            'open_positions': open_bucket['count'],
+            'sharpe': round(sum(sharpe_values) / len(sharpe_values), 2) if sharpe_values else None,
+            'sortino': round(sum(sortino_values) / len(sortino_values), 2) if sortino_values else None,
+            'calmar': round(sum(calmar_values) / len(calmar_values), 2) if calmar_values else None,
+            'calendar_weeks': _strategy_calendar_weeks(cal_start, cal_end, cal_by_slug.get(strategy.slug, {})),
+            'calendar_label': cal_label,
+        }
+    return stats
 
 
 @never_cache
@@ -314,7 +679,7 @@ def login_view(request):
         return "/"
 
     next_url = safe_next()
-    if request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser):
+    if request.user.is_authenticated:
         if wants_json():
             return JsonResponse({"ok": True, "next": next_url})
         return redirect("trading:dashboard")
@@ -324,12 +689,12 @@ def login_view(request):
         username = (request.POST.get("username") or "").strip()
         password = request.POST.get("password") or ""
         user = authenticate(request, username=username, password=password)
-        if user is not None and (user.is_staff or user.is_superuser):
+        if user is not None and user.is_active:
             login(request, user)
             if wants_json():
                 return JsonResponse({"ok": True, "next": next_url})
             return redirect(next_url)
-        error = "Invalid Super Admin credentials."
+        error = "Invalid credentials."
         if wants_json():
             return JsonResponse({"ok": False, "error": error}, status=400)
 
@@ -344,7 +709,7 @@ def logout_view(request):
 def dashboard_view(request):
     """Public web dashboard rendering accounts, bots, trades, and strategy metrics."""
     account_id = _resolve_account_id(request)
-    accounts = list(TradingAccount.objects.all().order_by('id'))
+    accounts = list(TradingAccount.objects.filter(is_strategy_source=True).order_by('id'))
 
     bot_qs = BotConfig.objects.select_related('account').order_by('account_id', 'id')
     trade_qs = Trade.objects.select_related('bot_config', 'bot_config__account').order_by('-entry_time')
@@ -374,10 +739,36 @@ def dashboard_view(request):
     kpis = _compute_kpis(account_id=account_id, bot_id=selected_bot.id if selected_bot else None)
 
     dash_cards = _build_account_cards(accounts)
+    from trading.content import load_alternatives, load_articles, load_learn
+    strategy_stats = _collect_strategy_stats()
+    all_cards = [strategy_stats[s.slug] for s in all_strategies()]
+    strategy_cards = [card for card in all_cards if card['bot_count'] > 0]
+    live_account_ids = {acct.id for card in strategy_cards for acct in card['accounts']}
+    articles = load_articles()
+    learn_topics = load_learn()
+    canonical_url = request.build_absolute_uri(reverse('trading:dashboard'))
+    org_json_ld = json.dumps({
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "QuantBots.co",
+        "url": canonical_url,
+        "description": "Proof-first crypto quant strategy research and live tracking.",
+    })
 
     context = {
         'accounts': accounts,
         'dash_cards': dash_cards,
+        'strategy_cards': strategy_cards,
+        'total_strategies': len(strategy_cards),
+        'total_live_accounts': len(live_account_ids),
+        'total_trades': sum(card['trades'] for card in strategy_cards),
+        'articles': articles[:3],
+        'learn_topics': learn_topics[:3],
+        'alternatives': load_alternatives()[:3],
+        'page_title': 'QuantBots.co — Automated Strategies for Binance | Crypto, US Stocks & ETFs',
+        'meta_description': 'Automated trading strategies for Binance. Trade crypto, US stocks and ETFs with backtested rules, live-tracked proof and paper portfolios.',
+        'canonical_url': canonical_url,
+        'json_ld': org_json_ld,
         'selected_account_id': account_id,
         'selected_bot': selected_bot,
         'selected_bot_id': selected_bot.id if selected_bot else None,
@@ -394,25 +785,68 @@ def dashboard_view(request):
         'total_pnl': kpis['total_pnl'],
         'interval_choices': BotConfig.INTERVAL_CHOICES,
         'strategy_choices': BotConfig.STRATEGY_CHOICES,
+        'public_strategies': all_strategies(),
         'mode_choices': BotConfig.MODE_CHOICES,
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
         'market_choices': TradingAccount.MARKET_CHOICES,
         'default_symbols': DEFAULT_BOT_SYMBOLS,
     }
-    return render(request, 'trading/dashboard.html', context)
+    return render(request, 'trading/home.html', context)
+
+
+def strategies_view(request):
+    """Public strategy hub: every public strategy with live proof aggregated
+    across the accounts and bots that run it."""
+    stats = _collect_strategy_stats()
+    cards = [stats[s.slug] for s in all_strategies()]
+    account_ids = {acct.id for card in cards for acct in card['accounts']}
+    canonical_url = request.build_absolute_uri(reverse('trading:strategies'))
+    structured_data = {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "name": "QuantBots.co Strategies",
+        "url": canonical_url,
+        "itemListElement": [
+            {
+                "@type": "ListItem",
+                "position": idx,
+                "name": card['strategy'].name,
+                "url": request.build_absolute_uri(
+                    reverse('trading:strategy_detail', args=[card['slug']])
+                ),
+            }
+            for idx, card in enumerate(cards, start=1)
+        ],
+    }
+    context = {
+        'strategies': cards,
+        'total_accounts': len(account_ids),
+        'total_bots': sum(card['bot_count'] for card in cards),
+        'total_trades': sum(card['trades'] for card in cards),
+        'canonical_url': canonical_url,
+        'meta_description': (
+            "Live, backtested quant trading strategies with transparent risk metrics: "
+            "Standard Deviation Regression, Renko + HTF VWAP, Multi-Timeframe Trend and more."
+        ),
+        'strategies_json_ld': json.dumps(structured_data),
+    }
+    return render(request, 'trading/strategies.html', context)
 
 
 def strategy_detail_view(request, strategy_slug: str):
-    """Dedicated Strategy Detail & Live WebSocket Analysis Lab (separate from account trades)."""
-    slug = str(strategy_slug).strip().lower()
-    if slug not in {'ema', 'vwap', 'vwap_both', 'stddev', 'renko'}:
-        slug = 'ema'
+    """Public strategy detail: spec, live results and (where available) the analysis lab."""
+    strategy = get_strategy(strategy_slug)
+    if strategy is None:
+        raise Http404("Strategy not found")
 
     selected_bot = None
     raw_bot_id = request.GET.get('bot_id')
     if raw_bot_id:
         try:
-            selected_bot = BotConfig.objects.filter(id=int(raw_bot_id)).first()
+            selected_bot = BotConfig.objects.filter(
+                id=int(raw_bot_id),
+                strategy_type__in=strategy.strategy_types,
+            ).first()
         except (ValueError, TypeError):
             selected_bot = None
 
@@ -422,9 +856,62 @@ def strategy_detail_view(request, strategy_slug: str):
         interval = '5m'
 
     params = (selected_bot.strategy_params if selected_bot and isinstance(selected_bot.strategy_params, dict) else {})
+    strategy_stats = _collect_strategy_stats((strategy,)).get(strategy.slug)
+    canonical_url = request.build_absolute_uri(
+        reverse('trading:strategy_detail', args=[strategy.slug])
+    )
+    structured_data = {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": strategy.name,
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Web",
+        "description": strategy.description,
+        "url": canonical_url,
+        "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD",
+        },
+    }
+    detail_account = None
+    strategy_accounts = (strategy_stats or {}).get('accounts') or []
+    if strategy_accounts:
+        user = getattr(request, 'user', None)
+        user_accounts = []
+        if user is not None and getattr(user, 'is_authenticated', False):
+            user_accounts = [acct for acct in strategy_accounts if acct.user_id == user.id]
+        account_ids = [acct.id for acct in strategy_accounts]
+        with_bots = set(
+            BotConfig.objects.filter(account_id__in=account_ids)
+            .values_list('account_id', flat=True)
+            .distinct()
+        )
+        detail_account = (
+            next((acct for acct in user_accounts if acct.id in with_bots), None)
+            or next((acct for acct in strategy_accounts if acct.id in with_bots), None)
+            or (user_accounts[0] if user_accounts else None)
+            or strategy_accounts[0]
+        )
+    if detail_account is not None:
+        portfolio_context = _account_detail_context(request, detail_account)
+        portfolio_context.update({
+            'strategy': strategy,
+            'strategy_stats': strategy_stats,
+            'strategy_view': True,
+            'canonical_url': canonical_url,
+            'meta_description': strategy.tagline,
+            'strategy_json_ld': json.dumps(structured_data),
+        })
+        return render(request, 'trading/account_detail.html', portfolio_context)
     context = {
-        'strategy_slug': 'vwap' if slug == 'vwap_both' else slug,
-        'initial_vwap_both': (slug == 'vwap_both') or (selected_bot and selected_bot.strategy_type == 'vwap_both'),
+        'strategy': strategy,
+        'strategy_stats': strategy_stats,
+        'detail_account': detail_account,
+        'strategy_slug': strategy.slug if strategy.has_lab else '',
+        'initial_vwap_both': (
+            _vwap_both_mode(request, strategy, selected_bot)
+        ),
         'symbol': symbol,
         'interval': interval,
         'selected_bot': selected_bot,
@@ -432,18 +919,74 @@ def strategy_detail_view(request, strategy_slug: str):
         'interval_choices': BotConfig.INTERVAL_CHOICES,
         'default_symbols': DEFAULT_BOT_SYMBOLS,
         'exit_gate_choices': EXIT_TREND_GATE_CHOICES,
+        'canonical_url': canonical_url,
+        'meta_description': strategy.tagline,
+        'strategy_json_ld': json.dumps(structured_data),
     }
     return render(request, 'trading/strategy_detail.html', context)
 
 
-def accounts_view(request):
-    """Dedicated Super Admin page listing active TradingAccounts with a portfolio
-    breakdown (account value, per-bot W/L + realized PnL, open positions)."""
+def _vwap_both_mode(request, strategy, selected_bot) -> bool:
+    """Legacy /strategy/vwap_both/ links ask for the long+short VWAP lab."""
+    if strategy is None or strategy.slug != 'vwap':
+        return False
+    if (request.GET.get('mode') or '').strip().lower() == 'vwap_both':
+        return True
+    return bool(selected_bot and selected_bot.strategy_type == 'vwap_both')
+
+
+def strategy_legacy_redirect_view(request, strategy_slug: str):
+    """301 the old /strategy/<slug>/ URLs to /strategies/<slug>/."""
+    from urllib.parse import parse_qsl, urlencode
+
+    strategy = get_strategy(strategy_slug)
+    target = (
+        reverse('trading:strategy_detail', args=[strategy.slug])
+        if strategy is not None
+        else reverse('trading:strategies')
+    )
+    params = dict(parse_qsl(request.META.get('QUERY_STRING', ''), keep_blank_values=True))
+    if str(strategy_slug).strip().lower() == 'vwap_both':
+        params.setdefault('mode', 'vwap_both')
+    if params:
+        target = f"{target}?{urlencode(params)}"
+    return HttpResponsePermanentRedirect(target)
+
+
+def _accounts_dashboard_context(user=None):
+    """Build the shared rich dashboard context for /accounts/ and /strategy-dashboard/.
+
+    Includes portfolio breakdown per account, 6-month trade calendars, per-bot
+    stats, open positions, today's trade log and live mark-price payloads.
+    Accounts attached to a strategy read their ledger from AccountTrade; legacy
+    accounts without an attachment fall back to source Trade rows.
+    Normal (non-staff) users only see the accounts they own.
+    """
     from django.db.models import Count, Q, Sum
+    from django.db.models.functions import TruncDate
 
     # The live mirror account is not needed on this overview.
-    accounts = list(TradingAccount.objects.all().order_by('id'))
+    accounts_qs = TradingAccount.objects.exclude(environment='LIVE').order_by('id')
+    if user is not None and getattr(user, 'is_authenticated', False) and not (
+        getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False)
+    ):
+        accounts_qs = accounts_qs.filter(user=user)
+    accounts = list(accounts_qs)
     visible_ids = [acct.id for acct in accounts]
+
+    attached_ids = set(
+        AccountStrategy.objects.filter(account_id__in=visible_ids).values_list('account_id', flat=True)
+    )
+    ledger_ids = set(
+        AccountTrade.objects.filter(account_id__in=visible_ids)
+        .values_list('account_id', flat=True)
+        .distinct()
+    )
+    use_ledger = {
+        acct_id: (acct_id in attached_ids or acct_id in ledger_ids)
+        for acct_id in visible_ids
+    }
+
     account_rows = [
         {
             'account': acct,
@@ -453,7 +996,7 @@ def accounts_view(request):
         for acct in accounts
     ]
 
-    # Closed-trade stats per bot (wins, losses, realized PnL).
+    # Closed-trade stats per bot (wins, losses, realized PnL) for the bots table.
     stats_by_bot = {
         row['bot_config_id']: row
         for row in (
@@ -468,15 +1011,47 @@ def accounts_view(request):
         )
     }
 
-    open_trades = list(
+    def _closed_summary(queryset, key_field):
+        out = {}
+        for row in (
+            queryset.values(key_field)
+            .annotate(
+                wins=Count('id', filter=Q(pnl__gt=0)),
+                losses=Count('id', filter=Q(pnl__lte=0)),
+                realized=Sum('pnl'),
+                trades=Count('id'),
+            )
+        ):
+            out[row[key_field]] = row
+        return out
+
+    source_closed = _closed_summary(
+        Trade.objects.filter(status='CLOSED', bot_config__account_id__in=visible_ids),
+        'bot_config__account_id',
+    )
+    ledger_closed = _closed_summary(
+        AccountTrade.objects.filter(status='CLOSED', account_id__in=visible_ids),
+        'account_id',
+    )
+
+    source_open = list(
         Trade.objects.filter(status='OPEN', bot_config__account_id__in=visible_ids)
         .select_related('bot_config')
     )
-    open_by_bot = {tr.bot_config_id: tr for tr in open_trades}
+    open_by_bot = {tr.bot_config_id: tr for tr in source_open}
+    source_open_by_account = {}
+    for tr in source_open:
+        source_open_by_account.setdefault(tr.bot_config.account_id, []).append(tr)
+    ledger_open_by_account = {}
+    for tr in (
+        AccountTrade.objects.filter(status='OPEN', account_id__in=visible_ids)
+        .select_related('source_trade', 'source_trade__bot_config')
+    ):
+        ledger_open_by_account.setdefault(tr.account_id, []).append(tr)
 
     # Today's trades (IST day) per account for the Trade Log.
     day_start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
-    day_trades_by_account = {}
+    source_day_by_account = {}
     for tr in (
         Trade.objects.filter(
             bot_config__account_id__in=visible_ids,
@@ -485,31 +1060,46 @@ def accounts_view(request):
         .select_related('bot_config')
         .order_by('-entry_time', '-id')
     ):
-        day_trades_by_account.setdefault(tr.bot_config.account_id, []).append(tr)
+        source_day_by_account.setdefault(tr.bot_config.account_id, []).append(tr)
+    ledger_day_by_account = {}
+    for tr in (
+        AccountTrade.objects.filter(account_id__in=visible_ids, entry_time__gte=day_start)
+        .select_related('source_trade', 'source_trade__bot_config')
+        .order_by('-entry_time', '-id')
+    ):
+        ledger_day_by_account.setdefault(tr.account_id, []).append(tr)
 
     # GitHub-style trade calendar (last 26 weeks, IST day) per account.
-    from django.db.models.functions import TruncDate
     today_local = timezone.localtime().date()
-    cal_end = today_local
-    cal_start = today_local - timedelta(days=(26 * 7) - 1)
-    cal_start -= timedelta(days=(cal_start.weekday() + 1) % 7)  # align to Sunday
-    cal_stats: dict = {}
-    for r in (
-        Trade.objects.filter(
-            bot_config__account_id__in=visible_ids,
-            entry_time__date__gte=cal_start,
-            entry_time__date__lte=cal_end,
-        )
-        .annotate(day=TruncDate('entry_time', tzinfo=timezone.get_current_timezone()))
-        .values('bot_config__account_id', 'day')
-        .annotate(
-            cnt=Count('id'),
-            wins=Count('id', filter=Q(status='CLOSED', pnl__gt=0)),
-            losses=Count('id', filter=Q(status='CLOSED', pnl__lte=0)),
-            net=Sum('pnl'),
-        )
-    ):
-        cal_stats[(r['bot_config__account_id'], r['day'])] = r
+    cal_start, cal_end, cal_label = _calendar_window(today_local)
+
+    def _calendar_map(queryset, key_field):
+        out = {}
+        for r in (
+            queryset.filter(
+                entry_time__date__gte=cal_start,
+                entry_time__date__lte=cal_end,
+            )
+            .annotate(day=TruncDate('entry_time', tzinfo=timezone.get_current_timezone()))
+            .values(key_field, 'day')
+            .annotate(
+                cnt=Count('id'),
+                wins=Count('id', filter=Q(status='CLOSED', pnl__gt=0)),
+                losses=Count('id', filter=Q(status='CLOSED', pnl__lte=0)),
+                net=Sum('pnl'),
+            )
+        ):
+            out.setdefault(r[key_field], {})[r['day']] = r
+        return out
+
+    source_cal = _calendar_map(
+        Trade.objects.filter(bot_config__account_id__in=visible_ids),
+        'bot_config__account_id',
+    )
+    ledger_cal = _calendar_map(
+        AccountTrade.objects.filter(account_id__in=visible_ids),
+        'account_id',
+    )
 
     def _cal_cell_color(cnt: int, net: Decimal) -> str:
         if not cnt:
@@ -525,12 +1115,11 @@ def accounts_view(request):
             alpha = 1.0
         return f'rgba({base[0]},{base[1]},{base[2]},{alpha})'
 
-    cal_by_account: dict = {}
-    for acct in accounts:
+    def _calendar_weeks_for(day_stats):
         weeks, week = [], []
         day = cal_start
         while day <= cal_end:
-            st = cal_stats.get((acct.id, day))
+            st = day_stats.get(day)
             cnt = int(st['cnt']) if st else 0
             wins = int(st['wins'] or 0) if st else 0
             losses = int(st['losses'] or 0) if st else 0
@@ -545,28 +1134,21 @@ def accounts_view(request):
             day += timedelta(days=1)
         if week:
             weeks.append(week)
-        cal_by_account[acct.id] = weeks
+        return weeks
 
     breakdown = []
     for acct in accounts:
+        use_acct_ledger = use_ledger.get(acct.id, False)
         bots = list(acct.bots.order_by('id'))
         bot_rows = []
-        total_wins = total_losses = 0
-        total_realized = Decimal('0')
         total_cash = Decimal('0')
-        total_open_cost = Decimal('0')
         for bot in bots:
             st = stats_by_bot.get(bot.id) or {}
             wins = int(st.get('wins') or 0)
             losses = int(st.get('losses') or 0)
             realized = Decimal(st.get('realized') or 0)
-            total_wins += wins
-            total_losses += losses
-            total_realized += realized
             total_cash += Decimal(bot.current_cash or 0)
             open_trade = open_by_bot.get(bot.id)
-            if open_trade is not None:
-                total_open_cost += Decimal(open_trade.cost or 0)
             try:
                 from trading.services import volatility as _vol
                 move_5d = _vol.daily_move_points(bot.symbol, days=15)
@@ -580,9 +1162,30 @@ def accounts_view(request):
                 'trades': int(st.get('trades') or 0),
                 'move_5d': move_5d,
                 'open_trade': open_trade,
+                'strategy_slug': strategy_slug_for_type(bot.strategy_type),
+                'strategy_name': (strategy_for_type(bot.strategy_type).name
+                                  if strategy_for_type(bot.strategy_type) else bot.get_strategy_type_display()),
             })
-        positions = [tr for tr in open_trades if tr.bot_config.account_id == acct.id]
-        day_trades = day_trades_by_account.get(acct.id, [])
+
+        chosen_closed = (
+            ledger_closed.get(acct.id) if use_acct_ledger else source_closed.get(acct.id)
+        ) or {}
+        total_wins = int(chosen_closed.get('wins') or 0)
+        total_losses = int(chosen_closed.get('losses') or 0)
+        total_realized = Decimal(chosen_closed.get('realized') or 0)
+
+        positions = (
+            ledger_open_by_account.get(acct.id, [])
+            if use_acct_ledger
+            else source_open_by_account.get(acct.id, [])
+        )
+        total_open_cost = sum((Decimal(tr.cost or 0) for tr in positions), Decimal('0'))
+
+        day_trades = (
+            ledger_day_by_account.get(acct.id, [])
+            if use_acct_ledger
+            else source_day_by_account.get(acct.id, [])
+        )
         day_closed = [t for t in day_trades if t.status == 'CLOSED' and t.pnl is not None]
         day_wins = sum(1 for t in day_closed if t.pnl > 0)
         day_losses = sum(1 for t in day_closed if t.pnl <= 0)
@@ -590,13 +1193,15 @@ def accounts_view(request):
         day_open = sum(1 for t in day_trades if t.status != 'CLOSED')
         peer = next((x for x in accounts if x.id != acct.id), acct)
         try:
-            from trading.models import PortfolioSnapshot
             _snap = PortfolioSnapshot.objects.filter(account=acct).order_by('-as_of', '-id').first()
         except Exception:
             _snap = None
+        strategies = list(acct.account_strategies.select_related('strategy').order_by('id'))
         breakdown.append({
             'account': acct,
             'compare_peer_id': peer.id,
+            'strategies': strategies,
+            'uses_account_trades': use_acct_ledger,
             'bots': bot_rows,
             'wins': total_wins,
             'losses': total_losses,
@@ -614,7 +1219,10 @@ def accounts_view(request):
             'snap_sharpe': float(_snap.sharpe) if _snap else None,
             'snap_sortino': float(_snap.sortino) if _snap else None,
             'snap_calmar': float(_snap.calmar) if _snap else None,
-            'calendar_weeks': cal_by_account.get(acct.id, []),
+            'calendar_weeks': _calendar_weeks_for(
+                (ledger_cal.get(acct.id, {}) if use_acct_ledger else source_cal.get(acct.id, {}))
+            ),
+            'calendar_label': cal_label,
         })
 
     context = {
@@ -625,7 +1233,18 @@ def accounts_view(request):
         'market_choices': TradingAccount.MARKET_CHOICES,
         'default_symbols': DEFAULT_BOT_SYMBOLS,
     }
-    return render(request, 'trading/accounts.html', context)
+    return context
+
+def accounts_view(request):
+    """Dedicated Super Admin page listing active TradingAccounts with a portfolio
+    breakdown (account value, per-bot W/L + realized PnL, open positions)."""
+    return render(request, 'trading/accounts.html', _accounts_dashboard_context(request.user))
+
+
+def strategy_dashboard_view(request):
+    """Strategy Dashboard: a faithful copy of the rich accounts dashboard,
+    kept alongside /accounts/ so the strategy showcase is never lost."""
+    return render(request, 'trading/strategy_dashboard.html', _accounts_dashboard_context(request.user))
 
 
 def accounts_compare_view(request):
@@ -1028,9 +1647,8 @@ def _interval_timedelta(interval: str):
     return mapping.get((interval or '5m').lower(), timedelta(minutes=5))
 
 
-def account_detail_view(request, account_id: int):
-    """Public detail page showing a single TradingAccount, its bots, trades, and signals."""
-    account = get_object_or_404(TradingAccount, id=account_id)
+def _account_detail_context(request, account):
+    """Build the full portfolio-detail context (charts, bots, trades, signals)."""
     bots = list(BotConfig.objects.filter(account=account).select_related('account').order_by('id'))
     trade_qs = Trade.objects.filter(bot_config__account=account).select_related('bot_config', 'bot_config__account').order_by('-entry_time')
     signal_qs = SignalLog.objects.filter(bot_config__account=account).select_related('bot_config', 'bot_config__account').order_by('-timestamp')
@@ -1041,7 +1659,7 @@ def account_detail_view(request, account_id: int):
     signals_list.sort(key=lambda s: (s.close_timestamp, s.id), reverse=True)
     active_count = sum(1 for b in bots if b.is_active)
     today = timezone.localtime().date()
-    context = {
+    return {
         'account': account,
         'bots': bots,
         'trades': list(trade_qs.filter(entry_time__date=today)[:500]),
@@ -1062,7 +1680,12 @@ def account_detail_view(request, account_id: int):
         'can_manage': bool(request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)),
         'today_ist': today.isoformat(),
     }
-    return render(request, 'trading/account_detail.html', context)
+
+
+def account_detail_view(request, account_id: int):
+    """Public detail page showing a single TradingAccount, its bots, trades, and signals."""
+    account = get_object_or_404(TradingAccount, id=account_id)
+    return render(request, 'trading/account_detail.html', _account_detail_context(request, account))
 
 
 def _bot_strategy_payload(bot):
@@ -1554,6 +2177,7 @@ def bot_trades_chart_view(request, bot_id: int):
         'back_label': 'Back to Portfolio',
         'sim_source': 'trades',
         'page_title': 'Executed Trades Replay',
+        'strategy': strategy_for_type(bot.strategy_type),
     })
 
 
@@ -1588,6 +2212,7 @@ def bot_compare_view(request, bot_id: int):
         'bot': bot,
         'trades_url': reverse('trading:bot_trades_chart', args=[bot.id]) + query,
         'backtest_url': reverse('trading:bot_simulate', args=[bot.id]) + query,
+        'strategy': strategy_for_type(bot.strategy_type),
     })
 
 
@@ -1621,12 +2246,26 @@ def bot_simulate_view(request, bot_id: int):
         'bot': bot,
         'payload': payload,
         'chart_url': reverse('trading:bot_trades_chart', args=[bot.id]),
+        'strategy': strategy_for_type(bot.strategy_type),
     })
 
 
 def binance_setup_view(request):
     """Step-by-step guide for creating a Binance Demo account, API keys, and activating Futures."""
-    return render(request, 'trading/binance_setup.html')
+    canonical_url = request.build_absolute_uri(reverse('trading:binance_setup'))
+    import json as _json
+    return render(request, 'trading/binance_setup.html', {
+        'canonical_url': canonical_url,
+        'meta_description': 'Step-by-step guide to create a Binance Demo account, enable Futures and connect API keys to QuantBots.co.',
+        'page_title': 'Binance Demo & Futures Setup Guide | QuantBots.co',
+        'json_ld': _json.dumps({
+            "@context": "https://schema.org",
+            "@type": "HowTo",
+            "name": "How to set up a Binance Demo account and connect API keys",
+            "description": "Create a Binance Demo account, enable Futures trading and connect API credentials to QuantBots.co.",
+            "url": canonical_url,
+        }),
+    })
 
 
 def _open_trade_levels(bot, trade, live_price, last_sig):
@@ -2836,6 +3475,69 @@ def api_bot_simulate_ai_history_view(request, bot_id: int):
             'validated_tested': row.validated_tested,
         })
     return JsonResponse({'ok': True, 'history': history})
+
+
+@require_POST
+def api_copy_strategy_view(request, strategy_slug: str):
+    """Copy a public strategy into a brand-new portfolio owned by the signed-in user."""
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated:
+        return JsonResponse({"ok": False, "error": "Authentication required."}, status=401)
+    catalog_strategy = get_strategy(strategy_slug)
+    if catalog_strategy is None:
+        return JsonResponse({"ok": False, "error": "Strategy not found."}, status=404)
+    try:
+        payload = _parse_json_or_post(request)
+    except json.JSONDecodeError:
+        return JsonResponse({"ok": False, "error": "Invalid JSON payload."}, status=400)
+
+    strategy = Strategy.objects.filter(slug=catalog_strategy.slug).first()
+    if strategy is None:
+        strategy = Strategy.objects.create(
+            slug=catalog_strategy.slug,
+            name=catalog_strategy.name,
+            short_name=catalog_strategy.short_name,
+            tagline=catalog_strategy.tagline,
+            description=catalog_strategy.description,
+            timeframe=catalog_strategy.timeframe,
+            icon=catalog_strategy.icon,
+            accent=catalog_strategy.accent,
+            strategy_types=list(catalog_strategy.strategy_types),
+            indicators=list(catalog_strategy.indicators),
+            entry_long=list(catalog_strategy.entry_long),
+            entry_short=list(catalog_strategy.entry_short),
+            exits=list(catalog_strategy.exits),
+            risk=list(catalog_strategy.risk),
+            params=[{"name": n, "description": d} for n, d in catalog_strategy.params],
+        )
+    try:
+        account, link = create_portfolio_from_strategy(
+            user,
+            strategy,
+            name=payload.get("name") or None,
+            environment=payload.get("environment") or "PAPER",
+            market=payload.get("market") or "futures",
+            leverage=payload.get("leverage") or 5,
+            allocated_capital=payload.get("allocated_capital") or None,
+        )
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({
+        "ok": True,
+        "account": {
+            "id": account.id,
+            "name": account.name,
+            "slug": account.slug,
+            "environment": account.environment,
+            "market": account.market,
+            "leverage": account.leverage,
+            "url": reverse("trading:account_detail", args=[account.id]),
+        },
+        "strategy": {"id": strategy.id, "slug": strategy.slug, "name": strategy.name},
+        "account_strategy_id": link.id,
+        "account_trades": account.account_trades.count(),
+        "bots": account.bots.count(),
+    })
 
 
 @require_POST

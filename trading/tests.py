@@ -9,7 +9,10 @@ from django.contrib.auth import get_user_model
 from django.test import Client as DjangoClient, TestCase
 from django.urls import reverse
 
-from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount, WatchlistItem
+from trading.models import (
+    DEFAULT_BOT_SYMBOLS, AIAnalysisLog, AccountStrategy, AccountTrade, BotConfig, ContactInquiry, PortfolioSnapshot,
+    SignalLog, Strategy, Trade, TradingAccount, WatchlistItem,
+)
 from trading.services.execution_service import ExecutionService
 from trading.tasks import run_all_active_bots
 
@@ -408,9 +411,10 @@ class DashboardViewsTests(TestCase):
     def test_dashboard_renders(self):
         resp = self.client.get(reverse("trading:dashboard"))
         self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Automated strategies for Binance.")
+        self.assertContains(resp, "Live strategy snapshot")
         self.assertContains(resp, "EMA Pullback")
-        self.assertContains(resp, "VWAP Spread")
-        self.assertContains(resp, "StdDev Regression")
+        self.assertContains(resp, "Trade calendar")
 
     def test_update_and_toggle_bot_endpoints(self):
         url = reverse("trading:update_bot", args=[self.bot.id])
@@ -1069,6 +1073,820 @@ class AccountsPageTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Binance Demo")
         self.assertContains(resp, "Enable Futures")
+
+
+class StrategyPagesTests(TestCase):
+    def setUp(self):
+        self.acct_a = TradingAccount.objects.create(name="std-alpha", environment="DEMO", market="futures")
+        self.acct_b = TradingAccount.objects.create(name="std-beta", environment="PAPER", market="futures")
+        self.acct_renko = TradingAccount.objects.create(name="renko-desk", environment="DEMO", market="futures")
+        self.acct_mtf = TradingAccount.objects.create(name="mtf-desk", environment="PAPER", market="futures")
+
+        self.bot_std_a = BotConfig.objects.create(
+            account=self.acct_a, name="std-a", symbol="BTCUSDT", interval="15m",
+            strategy_type="stddev", initial_capital=Decimal("1000.00"),
+            current_cash=Decimal("900.00"), is_active=True,
+        )
+        self.bot_std_b = BotConfig.objects.create(
+            account=self.acct_b, name="std-b", symbol="ETHUSDT", interval="5m",
+            strategy_type="stddev", initial_capital=Decimal("500.00"),
+            current_cash=Decimal("500.00"), is_active=False,
+        )
+        self.bot_renko = BotConfig.objects.create(
+            account=self.acct_renko, name="renko-1", symbol="SOLUSDT", interval="3m",
+            strategy_type="renko", initial_capital=Decimal("2000.00"),
+            current_cash=Decimal("2000.00"), is_active=True,
+        )
+        self.bot_mtf = BotConfig.objects.create(
+            account=self.acct_mtf, name="mtf-1", symbol="PAXGUSDT", interval="15m",
+            strategy_type="multi_timeframe", initial_capital=Decimal("1500.00"),
+            current_cash=Decimal("1500.00"), is_active=True,
+        )
+        now = pd.Timestamp.now(tz="UTC")
+        Trade.objects.create(
+            bot_config=self.bot_std_a, symbol="BTCUSDT", status="CLOSED", side="LONG",
+            entry_time=now, exit_time=now + pd.Timedelta(hours=1),
+            entry_price=Decimal("100.00"), exit_price=Decimal("110.00"),
+            quantity=Decimal("1"), cost=Decimal("100.00"), pnl=Decimal("100.00"), is_win=True,
+        )
+        Trade.objects.create(
+            bot_config=self.bot_std_b, symbol="ETHUSDT", status="CLOSED", side="SHORT",
+            entry_time=now, exit_time=now + pd.Timedelta(hours=1),
+            entry_price=Decimal("100.00"), exit_price=Decimal("120.00"),
+            quantity=Decimal("1"), cost=Decimal("100.00"), pnl=Decimal("-20.00"), is_win=False,
+        )
+        Trade.objects.create(
+            bot_config=self.bot_std_a, symbol="BTCUSDT", status="OPEN", side="LONG",
+            entry_time=now, entry_price=Decimal("105.00"),
+            quantity=Decimal("1"), cost=Decimal("50.00"),
+        )
+        Trade.objects.create(
+            bot_config=self.bot_renko, symbol="SOLUSDT", status="CLOSED", side="LONG",
+            entry_time=now, exit_time=now + pd.Timedelta(hours=1),
+            entry_price=Decimal("10.00"), exit_price=Decimal("12.00"),
+            quantity=Decimal("1"), cost=Decimal("10.00"), pnl=Decimal("200.00"), is_win=True,
+        )
+        PortfolioSnapshot.objects.create(account=self.acct_a, sharpe=Decimal("1.50"), sortino=Decimal("2.00"), calmar=Decimal("1.00"))
+        PortfolioSnapshot.objects.create(account=self.acct_b, sharpe=Decimal("0.50"), sortino=Decimal("1.00"), calmar=Decimal("0.50"))
+
+    def test_strategy_hub_renders_all_strategies_and_aggregates_live_stats(self):
+        resp = self.client.get(reverse("trading:strategies"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Strategy Hub")
+        self.assertContains(resp, "Standard Deviation Regression")
+        self.assertContains(resp, "Renko + HTF VWAP")
+        self.assertContains(resp, "Multi-Timeframe Trend")
+        self.assertContains(resp, "EMA Pullback")
+        self.assertContains(resp, "VWAP Spread")
+        self.assertContains(resp, "/strategies/stddev/")
+        self.assertContains(resp, "/strategies/multitime/")
+        self.assertContains(resp, 'rel="canonical"')
+        self.assertContains(resp, "application/ld+json")
+
+        cards = {card["slug"]: card for card in resp.context["strategies"]}
+        std = cards["stddev"]
+        self.assertEqual(std["bot_count"], 2)
+        self.assertEqual(len(std["accounts"]), 2)
+        self.assertEqual(std["trades"], 2)
+        self.assertEqual(std["wins"], 1)
+        self.assertEqual(std["losses"], 1)
+        self.assertEqual(std["win_rate"], 50.0)
+        self.assertEqual(std["realized"], Decimal("80.00"))
+        self.assertEqual(std["open_positions"], 1)
+        self.assertEqual(std["account_value"], Decimal("1450.00"))
+        self.assertEqual(std["sharpe"], 1.0)
+        self.assertEqual(std["sortino"], 1.5)
+
+        renko = cards["renko"]
+        self.assertEqual(renko["bot_count"], 1)
+        self.assertEqual(renko["realized"], Decimal("200.00"))
+        self.assertEqual(renko["trades"], 1)
+
+    def test_live_strategy_detail_pages_show_full_portfolio_charts_and_data(self):
+        std = self.client.get(reverse("trading:strategy_detail", args=["stddev"]))
+        self.assertEqual(std.status_code, 200)
+        self.assertContains(std, "Standard Deviation Regression")
+        self.assertContains(std, "VWAP-anchored regression")
+        self.assertContains(std, "Long entry")
+        self.assertNotContains(std, "Accounts &amp; bots running this strategy")
+        self.assertNotContains(std, "Risk disclaimer")
+        self.assertContains(std, "std-alpha")
+        self.assertContains(std, "Account Value")
+        self.assertContains(std, "Trade calendar")
+        self.assertContains(std, "Executed Trades")
+        self.assertNotContains(std, "Signal Stream")
+        self.assertNotContains(std, "std-alpha Signal Stream")
+        self.assertContains(std, "copy-strategy-modal")
+        self.assertContains(std, "Paper Account Capital")
+        self.assertContains(std, "openCopyStrategyModal()")
+        self.assertContains(std, 'rel="canonical"')
+        self.assertContains(std, "application/ld+json")
+        self.assertEqual(std.context["account"].id, self.acct_a.id)
+
+        # Signed-in users attached to another account get their own portfolio detail.
+        User = get_user_model()
+        member = User.objects.create_user("std-beta-user", password="pw123456")
+        self.acct_b.user = member
+        self.acct_b.save(update_fields=["user"])
+        member_client = DjangoClient()
+        member_client.force_login(member)
+        member_resp = member_client.get(reverse("trading:strategy_detail", args=["stddev"]))
+        self.assertEqual(member_resp.status_code, 200)
+        self.assertEqual(member_resp.context["account"].id, self.acct_b.id)
+        self.assertContains(member_resp, "std-beta")
+
+        renko = self.client.get(reverse("trading:strategy_detail", args=["renko"]))
+        self.assertEqual(renko.status_code, 200)
+        self.assertContains(renko, "Renko + HTF VWAP")
+        self.assertContains(renko, "renko-desk")
+        self.assertContains(renko, "Account Value")
+
+        mtf = self.client.get(reverse("trading:strategy_detail", args=["multitime"]))
+        self.assertEqual(mtf.status_code, 200)
+        self.assertContains(mtf, "Multi-Timeframe Trend")
+        self.assertContains(mtf, "mtf-desk")
+        self.assertContains(mtf, "Account Value")
+
+    def test_strategy_without_live_account_keeps_spec_and_analysis_lab(self):
+        ema = self.client.get(reverse("trading:strategy_detail", args=["ema"]))
+        self.assertEqual(ema.status_code, 200)
+        self.assertContains(ema, "EMA Pullback &amp; Trailing SL")
+        self.assertContains(ema, "How it works")
+        self.assertContains(ema, "Long entry")
+        self.assertNotContains(ema, "Accounts &amp; bots running this strategy")
+        self.assertContains(ema, "1. BUY (Open LONG)")
+        self.assertContains(ema, "copy-strategy-modal")
+        self.assertContains(ema, "Paper Account Capital")
+        self.assertContains(ema, "openCopyStrategyModal()")
+        self.assertContains(ema, 'rel="canonical"')
+        self.assertContains(ema, "application/ld+json")
+
+    def test_strategy_detail_unknown_slug_returns_404(self):
+        resp = self.client.get(reverse("trading:strategy_detail", args=["does-not-exist"]))
+        self.assertEqual(resp.status_code, 404)
+
+    def test_strategy_detail_restricts_selected_bot_to_its_strategy(self):
+        ema_bot = BotConfig.objects.create(
+            name="ema-bot", symbol="ADAUSDT", interval="15m",
+            strategy_type="ema", is_active=True,
+        )
+        bad = self.client.get(
+            reverse("trading:strategy_detail", args=["ema"]) + f"?bot_id={self.bot_renko.id}"
+        )
+        self.assertEqual(bad.status_code, 200)
+        self.assertIsNone(bad.context["selected_bot"])
+
+        good = self.client.get(
+            reverse("trading:strategy_detail", args=["ema"]) + f"?bot_id={ema_bot.id}"
+        )
+        self.assertEqual(good.status_code, 200)
+        self.assertEqual(good.context["selected_bot"].id, ema_bot.id)
+
+    def test_legacy_strategy_urls_redirect_permanently(self):
+        resp = self.client.get("/strategy/stddev/?bot_id=7")
+        self.assertEqual(resp.status_code, 301)
+        self.assertEqual(resp["Location"], "/strategies/stddev/?bot_id=7")
+
+        resp = self.client.get("/strategy/multi_timeframe/")
+        self.assertEqual(resp.status_code, 301)
+        self.assertEqual(resp["Location"], "/strategies/multitime/")
+
+        resp = self.client.get("/strategy/vwap_both/")
+        self.assertEqual(resp.status_code, 301)
+        self.assertEqual(resp["Location"], "/strategies/vwap/?mode=vwap_both")
+
+        resp = self.client.get("/strategy/unknown-slug/")
+        self.assertEqual(resp.status_code, 301)
+        self.assertEqual(resp["Location"], "/strategies/")
+
+    def test_vwap_alias_mode_opens_long_short_lab(self):
+        resp = self.client.get("/strategies/vwap/?mode=vwap_both")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.context["initial_vwap_both"])
+        self.assertContains(resp, "Long + Short")
+
+    def test_dashboard_cards_and_accounts_page_link_to_strategy_pages(self):
+        dash = self.client.get(reverse("trading:dashboard"))
+        self.assertEqual(dash.status_code, 200)
+        self.assertContains(dash, "/strategies/stddev/")
+        self.assertContains(dash, "/strategies/renko/")
+        self.assertNotContains(dash, "/strategy-dashboard/")
+        self.assertTrue(any(card.get("strategy_slug") == "stddev" for card in dash.context["dash_cards"]))
+
+        accounts = self.client.get(reverse("trading:accounts"))
+        self.assertEqual(accounts.status_code, 200)
+        self.assertContains(accounts, "/strategies/stddev/")
+        self.assertContains(accounts, "/strategies/renko/")
+        self.assertContains(accounts, "/strategies/multitime/")
+        self.assertContains(accounts, "Managed Trading Accounts")
+        self.assertContains(accounts, "/strategy-dashboard/")
+
+    def test_strategy_dashboard_is_a_full_copy_of_accounts_dashboard(self):
+        for name in ("strategy_dashboard", "strategy_dashboard_alias"):
+            resp = self.client.get(reverse(f"trading:{name}"))
+            self.assertEqual(resp.status_code, 200, name)
+            self.assertContains(resp, "Strategy Dashboard")
+            self.assertContains(resp, "Realised P/L")
+            self.assertContains(resp, "Trade calendar")
+            self.assertContains(resp, "Open Positions")
+            self.assertContains(resp, "Trade Log")
+            self.assertContains(resp, "Add Trading Account")
+            self.assertContains(resp, "std-alpha")
+            self.assertContains(resp, "/strategies/stddev/")
+            self.assertContains(resp, "/accounts/")
+            self.assertEqual(len(resp.context["breakdown"]), 4)
+
+        accounts = self.client.get(reverse("trading:accounts"))
+        self.assertEqual(accounts.status_code, 200)
+        self.assertEqual(len(accounts.context["breakdown"]), 4)
+
+        hub = self.client.get(reverse("trading:strategies"))
+        self.assertNotContains(hub, reverse("trading:strategy_dashboard"))
+
+
+class StrategyMigrationTests(TestCase):
+    def _make_bot(self, account, symbol="BTCUSDT", strategy_type="stddev", **kwargs):
+        return BotConfig.objects.create(
+            account=account,
+            name=f"{symbol} {strategy_type}",
+            symbol=symbol,
+            interval="15m",
+            strategy_type=strategy_type,
+            initial_capital=Decimal("1000.00"),
+            current_cash=Decimal("1000.00"),
+            is_active=True,
+            **kwargs,
+        )
+
+    def _make_trade(self, bot, **kwargs):
+        now = pd.Timestamp.now(tz="UTC")
+        defaults = dict(
+            bot_config=bot,
+            symbol=bot.symbol,
+            status="OPEN",
+            side="LONG",
+            entry_time=now,
+            entry_price=Decimal("100.00"),
+            quantity=Decimal("1.00000000"),
+            cost=Decimal("100.00"),
+        )
+        defaults.update(kwargs)
+        return Trade.objects.create(**defaults)
+
+    def test_default_strategies_and_users_are_seeded_by_migration(self):
+        self.assertEqual(
+            set(Strategy.objects.values_list("slug", flat=True)),
+            {"stddev", "renko", "multitime", "ema", "vwap"},
+        )
+        for username in ("nitin001", "amolch001", "amolch002"):
+            user = get_user_model().objects.get(username=username)
+            self.assertTrue(user.is_active)
+            self.assertFalse(user.is_staff)
+            self.assertTrue(user.check_password("password123"))
+        multi = Strategy.objects.get(slug="multitime")
+        self.assertIn("multi_timeframe", multi.strategy_types)
+        self.assertEqual(multi.risk and len(multi.risk) > 0, True)
+
+    def test_bots_and_trade_tables_auto_link_to_strategy(self):
+        acct = TradingAccount.objects.create(name="auto-link", environment="PAPER", market="futures")
+        bot = self._make_bot(acct, strategy_type="multi_timeframe")
+        self.assertEqual(bot.strategy.slug, "multitime")
+        trade = self._make_trade(bot)
+        self.assertEqual(trade.strategy.slug, "multitime")
+        sig = SignalLog.objects.create(
+            bot_config=bot,
+            timestamp=pd.Timestamp.now(tz="UTC"),
+            symbol=bot.symbol,
+            signal_type="BUY",
+            price=Decimal("100.00"),
+        )
+        self.assertEqual(sig.strategy.slug, "multitime")
+        ai = AIAnalysisLog.objects.create(bot_config=bot, symbol=bot.symbol)
+        self.assertEqual(ai.strategy.slug, "multitime")
+
+    def test_account_strategy_backfills_and_replicates_account_trades(self):
+        user = get_user_model().objects.create_user("alice", password="pw123456")
+        source_acct = TradingAccount.objects.create(name="src-renko", environment="DEMO", market="futures")
+        bot = self._make_bot(source_acct, symbol="SOLUSDT", strategy_type="renko")
+        strategy = Strategy.objects.get(slug="renko")
+        t1 = self._make_trade(bot, symbol="SOLUSDT")
+        t2 = self._make_trade(
+            bot, symbol="SOLUSDT", status="CLOSED", side="SHORT",
+            exit_time=pd.Timestamp.now(tz="UTC"), exit_price=Decimal("90.00"),
+            pnl=Decimal("10.00"), pnl_pct=Decimal("10.00"), is_win=True,
+        )
+
+        follower = TradingAccount.objects.create(name="follower-a", user=user, environment="PAPER", market="futures")
+        link = AccountStrategy.objects.create(
+            account=follower, strategy=strategy, is_active=True,
+            allocated_capital=Decimal("2500.00"),
+        )
+        copies = AccountTrade.objects.filter(account=follower)
+        self.assertEqual(copies.count(), 2)
+        copy1 = copies.get(source_trade=t1)
+        self.assertEqual(copy1.strategy_id, strategy.id)
+        self.assertEqual(copy1.status, "OPEN")
+        self.assertEqual(copy1.symbol, "SOLUSDT")
+        copy2 = copies.get(source_trade=t2)
+        self.assertEqual(copy2.status, "CLOSED")
+        self.assertEqual(copy2.pnl, Decimal("10.00"))
+        self.assertTrue(copy2.is_win)
+        self.assertEqual(link.allocated_capital, Decimal("2500.00"))
+
+        # Live replication for new and updated source trades.
+        t3 = self._make_trade(bot, symbol="SOLUSDT")
+        copy3 = AccountTrade.objects.get(account=follower, source_trade=t3)
+        self.assertEqual(copy3.status, "OPEN")
+        t3.status = "CLOSED"
+        t3.exit_price = Decimal("120.00")
+        t3.pnl = Decimal("20.00")
+        t3.save()
+        copy3.refresh_from_db()
+        self.assertEqual(copy3.status, "CLOSED")
+        self.assertEqual(copy3.exit_price, Decimal("120.00"))
+        self.assertEqual(copy3.pnl, Decimal("20.00"))
+
+        # A second attached account receives the full history and future trades.
+        follower_b = TradingAccount.objects.create(name="follower-b", user=user, environment="PAPER", market="futures")
+        AccountStrategy.objects.create(account=follower_b, strategy=strategy, is_active=True)
+        self.assertEqual(AccountTrade.objects.filter(account=follower_b).count(), 3)
+
+        # Inactive attachments stop receiving new copies.
+        link.is_active = False
+        link.save()
+        self._make_trade(bot, symbol="SOLUSDT")
+        self.assertEqual(AccountTrade.objects.filter(account=follower).count(), 3)
+        self.assertEqual(AccountTrade.objects.filter(account=follower_b).count(), 4)
+
+    def test_create_portfolio_from_strategy_copies_history_and_is_user_owned(self):
+        from trading.services.strategy_sync import create_portfolio_from_strategy
+
+        user = get_user_model().objects.create_user("bob", password="pw123456")
+        source_acct = TradingAccount.objects.create(name="src-stddev", environment="DEMO", market="futures")
+        bot = self._make_bot(source_acct, symbol="ETHUSDT", strategy_type="stddev")
+        self._make_trade(bot, symbol="ETHUSDT")
+        self._make_trade(bot, symbol="ETHUSDT", status="CLOSED", pnl=Decimal("5.00"))
+        strategy = Strategy.objects.get(slug="stddev")
+
+        account, link = create_portfolio_from_strategy(user, strategy, name="bob-stddev", allocated_capital=Decimal("500.00"))
+        self.assertEqual(account.user_id, user.id)
+        self.assertEqual(account.environment, "PAPER")
+        self.assertFalse(account.is_strategy_source)
+        self.assertEqual(link.strategy_id, strategy.id)
+        self.assertTrue(link.is_active)
+        self.assertEqual(link.allocated_capital, Decimal("500.00"))
+        self.assertEqual(AccountTrade.objects.filter(account=account).count(), 2)
+
+        # Bot instruments and quantities are copied automatically, paused as paper clones.
+        cloned = list(account.bots.order_by("id"))
+        self.assertEqual(len(cloned), 1)
+        self.assertEqual(cloned[0].symbol, "ETHUSDT")
+        self.assertEqual(cloned[0].strategy_id, strategy.id)
+        self.assertEqual(cloned[0].initial_capital, Decimal("500.00"))
+        self.assertEqual(cloned[0].current_cash, Decimal("500.00"))
+        self.assertEqual(cloned[0].mode, "PAPER")
+        self.assertFalse(cloned[0].is_active)
+        self.assertEqual(cloned[0].order_amount_usdt, bot.order_amount_usdt)
+        self.assertEqual(cloned[0].order_qty, bot.order_qty)
+
+        account2, link2 = create_portfolio_from_strategy(user, strategy, name="bob-stddev")
+        self.assertEqual(account2.name, "bob-stddev (2)")
+        self.assertNotEqual(link2.id, link.id)
+        self.assertEqual(AccountTrade.objects.filter(account=account2).count(), 2)
+        self.assertEqual(account2.bots.count(), 1)
+
+    def test_copy_strategy_api_and_normal_user_login(self):
+        user = get_user_model().objects.create_user("carol", password="pw123456")
+        source_acct = TradingAccount.objects.create(name="src-mtf", environment="PAPER", market="futures")
+        bot = self._make_bot(source_acct, symbol="PAXGUSDT", strategy_type="multi_timeframe")
+        self._make_trade(bot, symbol="PAXGUSDT")
+
+        anon = DjangoClient()
+        resp = anon.post(reverse("trading:api_copy_strategy", args=["multitime"]), data="{}", content_type="application/json")
+        self.assertEqual(resp.status_code, 401)
+
+        # Normal (non-staff) users can sign in with their password.
+        login_resp = anon.post(
+            reverse("trading:login") + "?ajax=1",
+            data={"username": "carol", "password": "pw123456", "next": "/strategies/"},
+        )
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertTrue(login_resp.json()["ok"])
+
+        resp = anon.post(
+            reverse("trading:api_copy_strategy", args=["multitime"]),
+            data=json.dumps({"name": "carol-multitime", "allocated_capital": "750.00"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["account_trades"], 1)
+        self.assertEqual(payload["bots"], 1)
+        self.assertEqual(payload["strategy"]["slug"], "multitime")
+        acct = TradingAccount.objects.get(id=payload["account"]["id"])
+        self.assertEqual(acct.user_id, user.id)
+        self.assertFalse(acct.is_strategy_source)
+        self.assertEqual(AccountStrategy.objects.get(account=acct).strategy.slug, "multitime")
+        self.assertEqual(AccountStrategy.objects.get(account=acct).allocated_capital, Decimal("750.00"))
+        cloned_bot = acct.bots.get()
+        self.assertEqual(cloned_bot.symbol, "PAXGUSDT")
+        self.assertEqual(cloned_bot.mode, "PAPER")
+        self.assertFalse(cloned_bot.is_active)
+        self.assertEqual(cloned_bot.initial_capital, Decimal("750.00"))
+
+    def test_copied_portfolio_reads_account_trade_ledger_on_accounts_page(self):
+        from trading.services.strategy_sync import create_portfolio_from_strategy
+
+        user = get_user_model().objects.create_user("erin", password="pw123456")
+        source = TradingAccount.objects.create(name="src-ledger", environment="DEMO", market="futures")
+        bot = self._make_bot(source, symbol="BTCUSDT", strategy_type="stddev")
+        self._make_trade(bot, symbol="BTCUSDT", status="CLOSED", pnl=Decimal("25.00"), is_win=True)
+        self._make_trade(bot, symbol="BTCUSDT", status="OPEN", cost=Decimal("50.00"))
+        strategy = Strategy.objects.get(slug="stddev")
+        account, _ = create_portfolio_from_strategy(user, strategy, name="erin-stddev")
+
+        client = DjangoClient()
+        client.force_login(user)
+        resp = client.get(reverse("trading:accounts"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "erin-stddev")
+        row = next(r for r in resp.context["breakdown"] if r["account"].id == account.id)
+        self.assertTrue(row["uses_account_trades"])
+        self.assertEqual(row["wins"], 1)
+        self.assertEqual(row["realized"], Decimal("25.00"))
+        self.assertEqual(len(row["positions"]), 1)
+        self.assertEqual(row["day_count"], 2)
+
+        # Home page shows strategy source accounts only, not copied portfolios.
+        dash = self.client.get(reverse("trading:dashboard"))
+        self.assertNotContains(dash, "erin-stddev")
+        self.assertFalse(any(c["account"].id == account.id for c in dash.context["dash_cards"]))
+
+        # Strategy stats also stay on source accounts/bots (no copied bot inflation).
+        hub = self.client.get(reverse("trading:strategies"))
+        std = next(c for c in hub.context["strategies"] if c["slug"] == "stddev")
+        self.assertNotIn(account.id, [a.id for a in std["accounts"]])
+        self.assertEqual(std["bot_count"], 1)
+
+    def test_normal_user_only_sees_own_accounts_on_accounts_page(self):
+        user = get_user_model().objects.create_user("dave", password="pw123456")
+        own_account = TradingAccount.objects.create(name="dave-portfolio", user=user, environment="PAPER", market="futures")
+        TradingAccount.objects.create(name="other-portfolio", environment="PAPER", market="futures")
+        client = DjangoClient()
+        client.force_login(user)
+        resp = client.get(reverse("trading:accounts"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "dave-portfolio")
+        self.assertNotContains(resp, "other-portfolio")
+        self.assertContains(resp, reverse("trading:account_detail", args=[own_account.id]))
+        self.assertContains(resp, "Portfolio Detail")
+
+
+class ContentSiteTests(TestCase):
+    def test_home_is_marketing_page_with_live_strategies_and_org_jsonld(self):
+        now = pd.Timestamp.now(tz="UTC")
+        for idx, stype in enumerate(("stddev", "renko", "multi_timeframe"), start=1):
+            acct = TradingAccount.objects.create(name=f"home-src-{stype}", environment="DEMO", market="futures")
+            bot = BotConfig.objects.create(
+                account=acct, name=f"home-{stype}", symbol=f"SYM{idx}USDT", interval="15m",
+                strategy_type=stype, initial_capital=Decimal("1000.00"),
+                current_cash=Decimal("1000.00"), is_active=True,
+            )
+            Trade.objects.create(
+                bot_config=bot, symbol=bot.symbol, status="CLOSED", side="LONG",
+                entry_time=now, exit_time=now + pd.Timedelta(hours=1),
+                entry_price=Decimal("100.00"), exit_price=Decimal("105.00"),
+                quantity=Decimal("1"), cost=Decimal("100.00"), pnl=Decimal("5.00"), is_win=True,
+            )
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Automated strategies for Binance.")
+        self.assertContains(resp, "Live strategy snapshot")
+        self.assertContains(resp, "StdDev Regression")
+        self.assertContains(resp, "Renko")
+        self.assertContains(resp, "Multi-Timeframe")
+        self.assertContains(resp, "/strategies/stddev/")
+        self.assertContains(resp, "Trade calendar")
+        self.assertContains(resp, "/articles/")
+        self.assertContains(resp, "/learn/")
+        self.assertContains(resp, "/pricing/")
+        self.assertContains(resp, '"@type": "Organization"')
+        self.assertContains(resp, 'rel="canonical"')
+        self.assertNotContains(resp, "noindex")
+        self.assertEqual(
+            {c["slug"] for c in resp.context["strategy_cards"]},
+            {"stddev", "renko", "multitime"},
+        )
+
+    def test_content_hubs_and_details_render(self):
+        pages = [
+            ("/articles/", "Quant trading insights"),
+            ("/learn/", "quant trading glossary"),
+            ("/alternatives/", "Honest comparisons"),
+            ("/pricing/", "Free"),
+            ("/methodology/", "How we test and report strategies"),
+            ("/about/", "Why we built it"),
+            ("/contact/", "Talk to QuantBots.co"),
+            ("/legal/terms/", "Terms of Service"),
+            ("/legal/privacy/", "Privacy Policy"),
+            ("/legal/risk-disclaimer/", "Risk Disclaimer"),
+            ("/binance-setup/", "Binance"),
+        ]
+        for url, needle in pages:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, url)
+            self.assertContains(resp, needle, msg_prefix=url)
+            self.assertContains(resp, 'rel="canonical"', msg_prefix=url)
+
+    def test_article_hub_filter_and_detail_jsonld(self):
+        hub = self.client.get("/articles/")
+        self.assertEqual(hub.status_code, 200)
+        self.assertContains(hub, "Backtest teardown: Standard Deviation Regression")
+        self.assertContains(hub, "Risk")
+        filtered = self.client.get("/articles/?category=Risk")
+        self.assertContains(filtered, "Leverage, funding and liquidation")
+        self.assertEqual(
+            [a["slug"] for a in filtered.context["articles"]],
+            ["risk-of-leverage-in-crypto-perps"],
+        )
+
+        detail = self.client.get("/articles/backtest-teardown-stddev-regression/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, '"@type": "Article"')
+        self.assertContains(detail, "What the engine actually does")
+        self.assertContains(detail, "/methodology/")
+
+        missing = self.client.get("/articles/not-a-real-article/")
+        self.assertEqual(missing.status_code, 404)
+
+    def test_learn_detail_has_faq_jsonld_and_alternatives_detail(self):
+        learn = self.client.get("/learn/sharpe-ratio/")
+        self.assertEqual(learn.status_code, 200)
+        self.assertContains(learn, '"@type": "FAQPage"')
+        self.assertContains(learn, "What is a good Sharpe ratio?")
+        self.assertContains(learn, "How do you annualise Sharpe for crypto?")
+
+        alt = self.client.get("/alternatives/freqtrade/")
+        self.assertEqual(alt.status_code, 200)
+        self.assertContains(alt, "Freqtrade vs QuantBots.co")
+        self.assertContains(alt, "Freqtrade")
+        self.assertContains(alt, "/legal/risk-disclaimer/")
+        self.assertEqual(self.client.get("/alternatives/nope/").status_code, 404)
+
+    def test_signup_creates_user_and_logs_in(self):
+        resp = self.client.post("/signup/", data={
+            "username": "newtrader",
+            "email": "newtrader@example.com",
+            "password": "password123",
+            "confirm_password": "password123",
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp["Location"], reverse("trading:strategies"))
+        user = get_user_model().objects.get(username="newtrader")
+        self.assertTrue(user.check_password("password123"))
+        self.assertFalse(user.is_staff)
+        self.assertEqual(int(self.client.session.get("_auth_user_id")), user.id)
+
+        dup = DjangoClient().post("/signup/", data={
+            "username": "newtrader",
+            "password": "password123",
+            "confirm_password": "password123",
+        })
+        self.assertEqual(dup.status_code, 200)
+        self.assertContains(dup, "already taken")
+
+        mismatch = DjangoClient().post("/signup/", data={
+            "username": "anothertrader",
+            "password": "password123",
+            "confirm_password": "password456",
+        })
+        self.assertContains(mismatch, "Passwords do not match")
+
+    def test_contact_form_success_and_validation(self):
+        ok = self.client.post("/contact/", data={
+            "name": "A Trader",
+            "email": "trader@example.com",
+            "message": "Hello from the test suite.",
+        })
+        self.assertEqual(ok.status_code, 200)
+        self.assertContains(ok, "we received your message")
+        inquiry = ContactInquiry.objects.get(kind="contact", email="trader@example.com")
+        self.assertEqual(inquiry.name, "A Trader")
+        self.assertEqual(inquiry.message, "Hello from the test suite.")
+        bad = self.client.post("/contact/", data={"name": "A", "email": "bad", "message": "Hi"})
+        self.assertContains(bad, "valid email")
+        empty = self.client.post("/contact/", data={"name": "", "email": "", "message": ""})
+        self.assertContains(empty, "Please fill in")
+        self.assertEqual(ContactInquiry.objects.count(), 1)
+
+    def test_public_nav_about_contact_and_automation_cta(self):
+        for url in ("/", "/strategies/", "/about/", "/pricing/", "/contact/", "/articles/", "/automate-your-strategy/"):
+            resp = self.client.get(url)
+            self.assertContains(resp, 'href="/about/"', msg_prefix=url)
+            self.assertContains(resp, 'href="/contact/"', msg_prefix=url)
+            self.assertContains(resp, 'href="/automate-your-strategy/"', msg_prefix=url)
+        home = self.client.get("/")
+        self.assertContains(home, "Automate your strategy")
+        self.assertContains(home, "For investment firms", msg_prefix="institutional section")
+        self.assertContains(home, 'href="/automate-your-strategy/"')
+        self.assertNotContains(home, "automation-modal")
+
+    def test_automate_strategy_landing_page_and_llms_txt(self):
+        resp = self.client.get("/automate-your-strategy/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Automate your trading strategy")
+        self.assertContains(resp, "In one sentence")
+        self.assertContains(resp, "Investment firms &amp; fund houses")
+        self.assertContains(resp, "Prop desks &amp; trading teams")
+        self.assertContains(resp, "Family offices &amp; RIA")
+        self.assertContains(resp, "Discovery &amp; NDA")
+        self.assertContains(resp, "Backtest &amp; validate")
+        self.assertContains(resp, "Automate your trading strategy")
+        self.assertContains(resp, 'id="auto-page-form"')
+        self.assertContains(resp, "Firm / fund name")
+        self.assertContains(resp, "AUM / capital range")
+        self.assertContains(resp, "Strategy / what you want automated")
+        self.assertContains(resp, "/api/contact/automation/")
+        self.assertContains(resp, "Automation FAQ")
+        self.assertContains(resp, "What does QuantBots.co automate?")
+        self.assertContains(resp, '"@type": "Service"')
+        self.assertContains(resp, '"@type": "HowTo"')
+        self.assertContains(resp, '"@type": "FAQPage"')
+        self.assertContains(resp, '"@type": "BreadcrumbList"')
+
+        llms = self.client.get("/llms.txt")
+        self.assertEqual(llms.status_code, 200)
+        self.assertIn("text/plain", llms["Content-Type"])
+        body = llms.content.decode()
+        self.assertIn("# QuantBots.co", body)
+        self.assertIn("/automate-your-strategy/", body)
+        self.assertIn("investment firms", body.lower())
+        self.assertIn("hello@quantbots.co", body)
+
+    def test_automation_inquiry_api_validates_and_saves(self):
+        payload = {
+            "name": "Jane Smith",
+            "email": "jane@examplefund.com",
+            "company": "Example Capital",
+            "role": "Portfolio Manager",
+            "aum_range": "$10M - $50M",
+            "message": "We want to automate an intraday momentum strategy on Binance futures.",
+            "source": "home_institutional",
+        }
+        bad = self.client.post(
+            "/api/contact/automation/",
+            data=json.dumps({"name": "Jane"}),
+            content_type="application/json",
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertFalse(bad.json()["ok"])
+
+        resp = self.client.post(
+            "/api/contact/automation/",
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["ok"])
+        inquiry = ContactInquiry.objects.get(kind="automation", email="jane@examplefund.com")
+        self.assertEqual(inquiry.company, "Example Capital")
+        self.assertEqual(inquiry.role, "Portfolio Manager")
+        self.assertEqual(inquiry.aum_range, "$10M - $50M")
+        self.assertEqual(inquiry.source, "home_institutional")
+        self.assertFalse(inquiry.is_handled)
+
+        bad_email = self.client.post(
+            "/api/contact/automation/",
+            data=json.dumps({**payload, "email": "not-an-email"}),
+            content_type="application/json",
+        )
+        self.assertEqual(bad_email.status_code, 400)
+        self.assertIn("valid work email", bad_email.json()["error"])
+
+    def test_sitemap_robots_rss_and_noindex_headers(self):
+        sitemap = self.client.get("/sitemap.xml")
+        self.assertEqual(sitemap.status_code, 200)
+        self.assertEqual(sitemap["Content-Type"], "application/xml")
+        xml = sitemap.content.decode()
+        for path in ("/strategies/stddev/", "/articles/", "/learn/", "/pricing/", "/legal/terms/", "/methodology/"):
+            self.assertIn(path, xml)
+        self.assertNotIn("/accounts/", xml)
+
+        robots = self.client.get("/robots.txt")
+        self.assertEqual(robots.status_code, 200)
+        self.assertEqual(robots["Content-Type"], "text/plain")
+        text = robots.content.decode()
+        self.assertIn("Disallow: /accounts/", text)
+        self.assertIn("Disallow: /api/", text)
+        self.assertIn("Sitemap:", text)
+
+        rss = self.client.get("/rss.xml")
+        self.assertEqual(rss.status_code, 200)
+        self.assertEqual(rss["Content-Type"], "application/rss+xml")
+        feed = rss.content.decode()
+        self.assertIn("<rss", feed)
+        self.assertIn("QuantBots.co Insights", feed)
+        self.assertIn("/articles/backtest-teardown-stddev-regression/", feed)
+
+        for url in ("/accounts/", "/login/", "/signup/", "/strategy-dashboard/", "/api/status/"):
+            resp = self.client.get(url)
+            self.assertEqual(resp.get("X-Robots-Tag"), "noindex, nofollow", url)
+        public = self.client.get("/strategies/")
+        self.assertNotIn("X-Robots-Tag", public)
+
+    def test_every_indexable_page_has_complete_technical_seo(self):
+        import json as _json
+        import re
+        import xml.etree.ElementTree as ET
+
+        from trading.content import load_articles, load_learn, load_alternatives
+
+        urls = [
+            "/", "/strategies/", "/articles/", "/learn/", "/alternatives/",
+            "/pricing/", "/binance-setup/", "/methodology/", "/about/", "/contact/",
+            "/automate-your-strategy/",
+            "/legal/terms/", "/legal/privacy/", "/legal/risk-disclaimer/",
+        ]
+        urls += [f"/strategies/{slug}/" for slug in ("stddev", "renko", "multitime", "ema", "vwap")]
+        urls += [f"/articles/{a['slug']}/" for a in load_articles()]
+        urls += [f"/learn/{t['slug']}/" for t in load_learn()]
+        urls += [f"/alternatives/{a['slug']}/" for a in load_alternatives()]
+
+        titles, descriptions, canonicals = [], [], []
+        ld_types = {}
+        for url in urls:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, url)
+            html = resp.content.decode()
+            title = re.search(r"<title>(.*?)</title>", html, re.S)
+            self.assertIsNotNone(title, url)
+            titles.append(title.group(1).strip())
+            desc = re.search(r'<meta name="description" content="([^"]*)"', html)
+            self.assertIsNotNone(desc, url)
+            descriptions.append(desc.group(1).strip())
+            canonical = re.search(r'<link rel="canonical" href="([^"]*)"', html)
+            self.assertIsNotNone(canonical, url)
+            canonicals.append(canonical.group(1).strip())
+            for prop in ("og:title", "og:description", "og:type", "og:url", "og:image"):
+                self.assertRegex(html, rf'<meta property="{prop}" content="[^"]+"', msg=f"{url} {prop}")
+            for name in ("twitter:card", "twitter:title", "twitter:description", "twitter:image"):
+                self.assertRegex(html, rf'<meta name="{name}" content="[^"]+"', msg=f"{url} {name}")
+            scripts = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+            self.assertTrue(scripts, url)
+            types = []
+            for raw in scripts:
+                data = _json.loads(raw)
+                self.assertEqual(data.get("@context"), "https://schema.org", url)
+                types.append(data.get("@type"))
+            ld_types[url] = types
+            if url == "/":
+                self.assertIn("Organization", types)
+            elif url.startswith("/strategies/") and url != "/strategies/":
+                self.assertIn("SoftwareApplication", types)
+            elif url.startswith("/articles/") and url != "/articles/":
+                self.assertIn("Article", types)
+            elif url.startswith("/learn/") and url != "/learn/":
+                self.assertIn("FAQPage", types)
+            elif url == "/automate-your-strategy/":
+                data = _json.loads(scripts[0])
+                graph_types = {node.get("@type") for node in data.get("@graph", [])}
+                for required_type in ("Service", "HowTo", "FAQPage", "BreadcrumbList", "Organization"):
+                    self.assertIn(required_type, graph_types)
+
+        self.assertEqual(len(titles), len(set(titles)), "Duplicate <title> found")
+        self.assertEqual(len(descriptions), len(set(descriptions)), "Duplicate meta description found")
+        self.assertEqual(len(canonicals), len(set(canonicals)), "Duplicate canonical URL found")
+
+        # sitemap must include every indexable URL.
+        sitemap = self.client.get("/sitemap.xml")
+        root = ET.fromstring(sitemap.content)
+        ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+        locs = {el.text.replace("http://testserver", "") for el in root.findall("sm:url/sm:loc", ns)}
+        for url in urls:
+            self.assertIn(url, locs, f"{url} missing from sitemap.xml")
+        for excluded in ("/accounts/", "/api/", "/admin/", "/login/", "/signup/", "/strategy-dashboard/"):
+            self.assertNotIn(excluded, locs)
+
+        # RSS feed is well-formed and carries the article items.
+        rss = self.client.get("/rss.xml")
+        rss_root = ET.fromstring(rss.content)
+        self.assertEqual(rss_root.tag, "rss")
+        self.assertGreaterEqual(len(rss_root.findall("./channel/item")), len(load_articles()))
+
+        # robots.txt points at sitemap and blocks app/admin/API routes.
+        robots = self.client.get("/robots.txt").content.decode()
+        for line in ("Disallow: /api/", "Disallow: /admin/", "Disallow: /accounts/", "Sitemap:"):
+            self.assertIn(line, robots)
+
+    def test_404_page_renders_helpful_links(self):
+        from django.test import override_settings
+        with override_settings(DEBUG=False):
+            client = DjangoClient(raise_request_exception=False)
+            resp = client.get("/not-a-real-page/")
+        self.assertEqual(resp.status_code, 404)
+        self.assertContains(resp, "Page not found", status_code=404)
+        self.assertContains(resp, "/strategies/", status_code=404)
 
 
 class OptimizedArchitectureTests(TestCase):

@@ -495,21 +495,33 @@ def log_portfolio_snapshots_task() -> dict:
     """Daily Beat task: store a performance snapshot per account (Sharpe etc.)."""
     import math
     from collections import defaultdict
-    from trading.models import PortfolioSnapshot
+    from trading.models import AccountStrategy, AccountTrade, PortfolioSnapshot
 
     results = {}
     for account in TradingAccount.objects.all():
-        rows = list(
-            Trade.objects.filter(bot_config__account=account, status='CLOSED', pnl__isnull=False)
-            .values('pnl', 'exit_time')
-        )
+        links = list(account.account_strategies.select_related('strategy').order_by('id'))
+        use_ledger = bool(links) or account.account_trades.exists()
+        if use_ledger:
+            rows = list(
+                AccountTrade.objects.filter(account=account, status='CLOSED', pnl__isnull=False)
+                .values('pnl', 'exit_time')
+            )
+        else:
+            rows = list(
+                Trade.objects.filter(bot_config__account=account, status='CLOSED', pnl__isnull=False)
+                .values('pnl', 'exit_time')
+            )
         if not rows:
             continue
         capital = 0.0
         for b in account.bots.all():
             capital += float(b.initial_capital or 0)
         if capital <= 0:
+            capital = sum(float(lnk.allocated_capital or 0) for lnk in links if lnk.is_active)
+        if capital <= 0:
             capital = 10000.0 * max(1, account.bots.count())
+        active_links = [lnk for lnk in links if lnk.is_active]
+        snapshot_strategy_id = active_links[0].strategy_id if len(active_links) == 1 else None
 
         by_day = defaultdict(float)
         pnls = []
@@ -539,6 +551,7 @@ def log_portfolio_snapshots_task() -> dict:
         calmar = (net / mdd) if mdd > 0 else 0.0
         snap = PortfolioSnapshot.objects.create(
             account=account,
+            strategy_id=snapshot_strategy_id,
             trades=len(pnls), wins=wins, losses=losses,
             win_rate=round((wins / len(pnls) * 100.0) if pnls else 0.0, 2),
             net_pnl=round(net, 4), profit_factor=round(pf, 4),

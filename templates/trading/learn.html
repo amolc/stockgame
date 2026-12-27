@@ -1,0 +1,21 @@
+{% extends "trading/public_base.html" %}
+{% block content %}
+<section class="bloomberg-gradient border-t border-slate-800/50 py-14">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-xs font-bold uppercase tracking-[0.3em] text-orange-400 mb-3">Learn</div>
+        <h1 class="text-4xl md:text-5xl font-black text-white tracking-tight">The quant trading glossary</h1>
+        <p class="text-slate-400 mt-3 max-w-2xl">Plain-English explanations of the risk metrics, indicators and research practices we use every day.</p>
+    </div>
+</section>
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {% for t in topics %}
+        <a href="{% url 'trading:learn_detail' t.slug %}" class="card-hover bg-[#1a202c] border border-slate-800 hover:border-orange-500/60 rounded-lg p-5 block transition-all">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-orange-400 mb-2">{{ t.category }} · {{ t.read_time }}</div>
+            <h2 class="text-lg font-bold text-white">{{ t.title }}</h2>
+            <p class="text-xs text-slate-400 mt-2 leading-relaxed">{{ t.excerpt }}</p>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}
