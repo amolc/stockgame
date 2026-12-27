@@ -783,6 +783,7 @@ class StdDevStrategyService:
         eval_price = close_p
         is_intrabar_exit = False
         trailing_note = ""
+        details: Dict[str, Any] = {}
         slope_txt = f"S{'+' if slope_lbl == 'positive' else '-'} {abs(deg_val):.1f}°"
         ladder_txt = cls._band_ladder_text(mid_p, u1, l1, u2, l2, close_p, sigma_pos)
         reason = (
@@ -858,12 +859,80 @@ class StdDevStrategyService:
                 if ep is not None and stop_loss_sigma and stop_loss_sigma > 0 and dev_p > 0:
                     eff_stop = ep - stop_loss_sigma * dev_p if open_side == "LONG" else ep + stop_loss_sigma * dev_p
                 vwap_now = float(row["vwap"]) if not pd.isna(row.get("vwap", np.nan)) else mid_p
-                reason = (
-                    f"{slope_txt} | In {open_side}{pnl_txt} | VWAP ${vwap_now:,.2f} | "
-                    f"Holding until slope flips + strong reversal candle crosses VWAP"
-                    + (f" | Catastrophe stop ${eff_stop:,.2f}" if eff_stop is not None else "")
-                )
-                trailing_note = "Hold: exit only on slope flip + VWAP cross"
+                exit_vwap_now = float(row["exit_vwap"]) if not pd.isna(row.get("exit_vwap", np.nan)) else vwap_now
+
+                gate_mode = max(0, min(4, int(exit_trend_gate or 0)))
+                checks = []
+
+                def _add_check(label: str, passed: bool, detail: str) -> None:
+                    checks.append({"label": label, "status": "PASS" if passed else "FAIL", "detail": detail})
+
+                _hs = trail_state.get("hard_stop")
+                _ht = trail_state.get("hard_target")
+                if _ht is not None:
+                    hit = close_p >= float(_ht) if open_side == "LONG" else close_p <= float(_ht)
+                    _add_check("Hard TP", hit, f"${float(_ht):,.2f} · dist ${abs(close_p - float(_ht)):,.2f}")
+                if _hs is not None:
+                    hit = close_p <= float(_hs) if open_side == "LONG" else close_p >= float(_hs)
+                    _add_check("Hard SL", hit, f"${float(_hs):,.2f} · dist ${abs(close_p - float(_hs)):,.2f}")
+                guard = trail_state.get("guard_stop")
+                if guard is not None:
+                    hit = close_p <= float(guard) if open_side == "LONG" else close_p >= float(guard)
+                    _add_check("Profit guard", hit, f"${float(guard):,.2f}")
+
+                is_red = close_p < float(row["open"])
+                is_green = close_p > float(row["open"])
+                body = abs(close_p - float(row["open"]))
+                body_avg = float(row.get("body_avg") or 0.0)
+                strong = body_avg <= 0 or body >= body_avg * float(exit_body_multiplier or 0.0)
+                if open_side == "LONG":
+                    vwap_cross = bool(row.get("exit_long_signal")) and is_red and strong
+                else:
+                    vwap_cross = bool(row.get("exit_short_signal")) and is_green and strong
+                _add_check("Exit VWAP cross", vwap_cross, f"close ${close_p:,.2f} vs exit VWAP ${exit_vwap_now:,.2f}")
+
+                flipped = (slope_lbl == "negative") if open_side == "LONG" else (slope_lbl == "positive")
+                if gate_mode == 0:
+                    gate_ok, gate_txt = True, "off"
+                elif gate_mode == 1:
+                    gate_ok, gate_txt = flipped, "slope flip"
+                elif gate_mode == 2:
+                    entry_deg = trail_state.get("entry_degree")
+                    decay = float(slope_decay_deg or 0.0)
+                    if entry_deg is None or decay <= 0:
+                        gate_ok = True
+                    else:
+                        gate_ok = ((float(entry_deg) - deg_val) >= decay) if open_side == "LONG" else ((deg_val - float(entry_deg)) >= decay)
+                    gate_txt = f"slope decay {decay:.1f}°"
+                elif gate_mode == 3:
+                    gate_ok = (deg_val < float(min_degree)) if open_side == "LONG" else (deg_val > -float(min_degree))
+                    gate_txt = f"angle below {float(min_degree):.1f}°"
+                else:
+                    in_loss = (close_p <= ep) if (ep is not None and open_side == "LONG") else ((close_p >= ep) if ep is not None else False)
+                    gate_ok = in_loss or flipped
+                    gate_txt = "loser or slope flip"
+                _add_check(f"Slope gate {gate_mode}", gate_ok, f"{gate_txt} · {slope_txt}")
+
+                passed_count = sum(1 for c in checks if c["status"] == "PASS")
+                gate_desc = {
+                    0: "exit VWAP cross",
+                    1: "slope flip + VWAP cross",
+                    2: "slope decay + VWAP cross",
+                    3: "slope below min angle + VWAP cross",
+                    4: "VWAP cross if losing / slope flip if winning",
+                }[gate_mode]
+                waiting = f"hard TP/SL or {gate_desc}"
+                if guard is not None:
+                    waiting = f"profit guard, {waiting}"
+                summary = f"HOLD {open_side}{pnl_txt} · {passed_count}/{len(checks)} exit checks met · waiting: {waiting}"
+                detail_lines = [f"{c['status']} {c['label']}: {c['detail']}" for c in checks]
+                reason = summary + "\n" + "\n".join(detail_lines)
+                trailing_note = f"Trail: waiting for {waiting}"
+                details = {
+                    "summary": summary,
+                    "exit_waiting": waiting,
+                    "condition_checks": checks,
+                }
         else:
             if not pd.isna(row["buy_signal"]):
                 signal = "BUY"
@@ -895,6 +964,24 @@ class StdDevStrategyService:
             if min_distance and float(min_distance) > 0:
                 target_distance = max(target_distance or 0.0, float(min_distance))
 
+            entry_dev = float(row["deviation"])
+            hard_stop_dist = float(vol_stop_distance or 0.0)
+            if hard_stop_dist <= 0 and stop_loss_sigma and float(stop_loss_sigma) > 0:
+                hard_stop_dist = float(stop_loss_sigma) * entry_dev
+            stop_px = close_p - hard_stop_dist if signal == "BUY" else close_p + hard_stop_dist
+            target_px = (close_p + (target_distance or 0.0)) if signal == "BUY" else (close_p - (target_distance or 0.0))
+            plan_bits = []
+            if target_distance and float(target_distance) > 0:
+                plan_bits.append(f"TP ${target_px:,.2f}")
+            if hard_stop_dist > 0:
+                plan_bits.append(f"SL ${stop_px:,.2f}")
+            plan = " / ".join(plan_bits) if plan_bits else "exit VWAP cross"
+            exit_plan = f"waiting for {plan}"
+            if profit_arm_sigma and float(profit_arm_sigma) > 0:
+                exit_plan += " · profit guard after arm"
+            reason = f"{reason} | Exit plan: {exit_plan}"
+            details = {"summary": f"{signal} · {exit_plan}", "exit_plan": exit_plan}
+
         return {
             "signal": signal,
             "reason": reason,
@@ -908,6 +995,7 @@ class StdDevStrategyService:
             "is_intrabar_exit": is_intrabar_exit,
             "trailing_note": trailing_note,
             "target_distance": target_distance,
+            "details": details,
         }
 
     @classmethod

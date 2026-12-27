@@ -585,13 +585,25 @@ class MultiAccountSuperAdminTests(TestCase):
         self.admin = User.objects.create_superuser("superadmin3", "admin3@test.local", "pass1234")
         self.client = DjangoClient()
 
-    def test_requires_superadmin_login(self):
-        resp = self.client.get(reverse("trading:dashboard"))
-        self.assertEqual(resp.status_code, 302)
-        self.assertIn("/login/", resp["Location"])
+    def test_public_pages(self):
+        for name in ("dashboard", "accounts", "accounts_compare", "binance_setup"):
+            resp = self.client.get(reverse(f"trading:{name}"))
+            self.assertEqual(resp.status_code, 200, name)
 
         api_resp = self.client.get(reverse("trading:api_status"))
-        self.assertEqual(api_resp.status_code, 401)
+        self.assertEqual(api_resp.status_code, 200)
+
+    def test_ajax_login_returns_json(self):
+        url = reverse("trading:login") + "?ajax=1"
+        ok = self.client.post(url, data={"username": "superadmin3", "password": "pass1234", "next": "/accounts/compare/"})
+        self.assertEqual(ok.status_code, 200)
+        self.assertTrue(ok.json()["ok"])
+        self.assertEqual(ok.json()["next"], "/accounts/compare/")
+
+        bad_client = DjangoClient()
+        bad = bad_client.post(url, data={"username": "superadmin3", "password": "wrong", "next": "/accounts/compare/"})
+        self.assertEqual(bad.status_code, 400)
+        self.assertFalse(bad.json()["ok"])
 
     def test_account_secret_encryption_and_seed_6_symbols(self):
         acct = TradingAccount(name="nitin", environment="DEMO", market="futures", leverage=5, api_key="KEY1234567890")
@@ -887,13 +899,13 @@ class AccountsPageTests(TestCase):
         self.assertEqual(float(bot.strategy_params["deviation_factor"]), 1.8)
         self.assertEqual(bot.order_qty, Decimal("1.000000"))
 
-    def test_accounts_page_requires_superadmin_and_lists_accounts(self):
+    def test_accounts_page_lists_accounts(self):
         acct = TradingAccount.objects.create(name="nitin", environment="DEMO", market="futures", leverage=5)
         BotConfig.objects.create(account=acct, name="nitin - BTCUSDT EMA Bot", symbol="BTCUSDT", is_active=True)
 
         anon_resp = self.client.get(reverse("trading:accounts"))
-        self.assertEqual(anon_resp.status_code, 302)
-        self.assertIn("/login/", anon_resp["Location"])
+        self.assertEqual(anon_resp.status_code, 200)
+        self.assertContains(anon_resp, "nitin")
 
         User = get_user_model()
         admin = User.objects.create_superuser("superadmin_acct", "acct@test.local", "pass1234")
@@ -903,8 +915,7 @@ class AccountsPageTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Managed Trading Accounts")
         self.assertContains(resp, "nitin")
-        self.assertContains(resp, "1 / 1 Bots Active")
-        self.assertContains(resp, reverse("trading:account_detail", args=[acct.id]))
+        self.assertContains(resp, "1 bots")
 
     def test_accounts_page_hides_live_and_shows_bot_stats_and_positions(self):
         acct = TradingAccount.objects.create(name="nitin", environment="DEMO", market="futures", leverage=5)
@@ -945,12 +956,12 @@ class AccountsPageTests(TestCase):
         b2 = BotConfig.objects.create(account=acct2, name="amol - ETHUSDT EMA Bot", symbol="ETHUSDT", is_active=False)
         Trade.objects.create(
             bot_config=b1, symbol="BTCUSDT", status="OPEN", side="LONG",
-            entry_time=pd.Timestamp("2026-11-27 10:00:00", tz="UTC"),
+            entry_time=pd.Timestamp.now(tz="UTC"),
             entry_price=Decimal("60000.00"), quantity=Decimal("0.01"), cost=Decimal("600.00"), notes="nitin-trade",
         )
         Trade.objects.create(
             bot_config=b2, symbol="ETHUSDT", status="OPEN", side="SHORT",
-            entry_time=pd.Timestamp("2026-11-27 10:00:00", tz="UTC"),
+            entry_time=pd.Timestamp.now(tz="UTC"),
             entry_price=Decimal("2000.00"), quantity=Decimal("0.5"), cost=Decimal("1000.00"), notes="amol-trade",
         )
 
@@ -1045,10 +1056,10 @@ class AccountsPageTests(TestCase):
         self.assertEqual(payload["recent_trades"][0]["symbol"], "TSLAUSDT")
         self.assertEqual(payload["recent_trades"][0]["notes"], "tsla-only")
 
-    def test_binance_setup_page_requires_superadmin_and_renders(self):
+    def test_binance_setup_page_renders(self):
         anon_resp = self.client.get(reverse("trading:binance_setup"))
-        self.assertEqual(anon_resp.status_code, 302)
-        self.assertIn("/login/", anon_resp["Location"])
+        self.assertEqual(anon_resp.status_code, 200)
+        self.assertContains(anon_resp, "Binance Demo")
 
         User = get_user_model()
         admin = User.objects.create_superuser("superadmin_setup", "setup@test.local", "pass1234")
@@ -1404,9 +1415,9 @@ class OptimizedArchitectureTests(TestCase):
         mock_cls.for_bot.return_value = client
         mock_cls.return_value = api_client
         with patch("trading.views.BinanceService", mock_cls):
-            chart = views.bot_trades_chart_view.__wrapped__(RequestFactory().get("/"), bot_id=bot.id)
-            sim = views.bot_simulate_view.__wrapped__(RequestFactory().get("/"), bot_id=bot.id)
-            api = views.api_bot_simulate_view.__wrapped__(RequestFactory().post("/"), bot_id=bot.id)
+            chart = views.bot_trades_chart_view(RequestFactory().get("/"), bot_id=bot.id)
+            sim = views.bot_simulate_view(RequestFactory().get("/"), bot_id=bot.id)
+            api = views.api_bot_simulate_view(RequestFactory().post("/"), bot_id=bot.id)
         self.assertEqual((chart.status_code, sim.status_code, api.status_code), (200, 200, 200))
         html = chart.content.decode("utf-8", "ignore")
         payload = json.loads(re.search(r'id="bot-trades-data"[^>]*>(.*?)</script>', html, re.S).group(1))
@@ -1449,8 +1460,8 @@ class OptimizedArchitectureTests(TestCase):
         with patch("trading.views.BinanceService", mock_cls), \
              patch("trading.views._public_client", return_value=client), \
              patch.dict("trading.views._PUBLIC_CLIENTS", {}, clear=True):
-            page = views.bot_trades_chart_view.__wrapped__(RequestFactory().get("/"), bot_id=bot.id)
-            resp = views.api_bot_trades_replay_view.__wrapped__(
+            page = views.bot_trades_chart_view(RequestFactory().get("/"), bot_id=bot.id)
+            resp = views.api_bot_trades_replay_view(
                 RequestFactory().post("/", data=json.dumps({"params": {}}), content_type="application/json"),
                 bot_id=bot.id,
             )
@@ -1483,7 +1494,7 @@ class OptimizedArchitectureTests(TestCase):
             "profit_arm_sigma": 2.3, "profit_giveback_sigma": 0.8,
             "slope_decay_deg": 25.0, "exit_trend_gate": 2,
         }
-        resp = views.update_bot_view.__wrapped__(
+        resp = views.update_bot_view(
             RequestFactory().post("/", data=json.dumps({"strategy_params": params}), content_type="application/json"),
             bot_id=bot.id,
         )
@@ -1540,7 +1551,7 @@ class OptimizedArchitectureTests(TestCase):
                 "tested": 1,
             },
         ):
-            resp = views.api_bot_simulate_ai_view.__wrapped__(
+            resp = views.api_bot_simulate_ai_view(
                 RequestFactory().post("/", data=body, content_type="application/json"),
                 bot_id=bot.id,
             )
@@ -1566,7 +1577,7 @@ class OptimizedArchitectureTests(TestCase):
         self.assertEqual(bot.strategy_params.get("profit_arm_sigma"), 2.0)
         self.assertEqual(bot.strategy_params.get("stop_loss_sigma"), 0.5)
 
-        history_resp = views.api_bot_simulate_ai_history_view.__wrapped__(
+        history_resp = views.api_bot_simulate_ai_history_view(
             RequestFactory().get("/"), bot_id=bot.id,
         )
         history = json.loads(history_resp.content)

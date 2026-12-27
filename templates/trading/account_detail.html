@@ -10,13 +10,42 @@
     <style>
         body { background-color: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
         .glass-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; }
+        .text-brand { color: #ff6a33; }
         .form-input { background: #0d1117; border: 1px solid #30363d; color: #f0f6fc; border-radius: 6px; padding: 5px 8px; font-size: 12px; width: 100%; }
         .form-input:focus { outline: none; border-color: #10b981; }
     </style>
 </head>
-<body class="p-4 md:p-6">
+<body class="antialiased min-h-screen flex flex-col">
     {% csrf_token %}
 
+    <!-- Navigation -->
+    <nav class="sticky top-0 z-50 bg-[#0a0e14]/90 backdrop-blur-md border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-20 items-center">
+                <a href="/" class="flex-shrink-0 flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-orange-600 rounded flex items-center justify-center font-black text-white text-xl shadow-lg shadow-orange-600/30">Q</div>
+                    <span class="text-2xl font-black tracking-tighter text-[#c9d1d9]">Quant<span class="text-brand">bots</span><span class="text-slate-600">.co</span></span>
+                </a>
+                <div class="hidden md:flex items-center space-x-8">
+                    <a href="/" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Home</a>
+                    <a href="/accounts/{{ account.id }}/" class="text-white font-medium text-sm uppercase tracking-widest transition-colors">Account</a>
+                    <a href="#bots" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Bots</a>
+                    <a href="/accounts/compare/" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Compare</a>
+                    {% if bots %}
+                    <button type="button" onclick="showBotSimulate({{ bots.0.id }}, '{{ bots.0.symbol|escapejs }}')" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Backtest</button>
+                    {% endif %}
+                    <a href="/binance-setup/" class="text-orange-500 hover:text-white font-medium text-sm uppercase tracking-widest transition-colors">Binance Setup</a>
+                    {% if user.is_authenticated %}
+                    <a href="/logout/" class="text-orange-500 hover:text-white font-bold text-sm uppercase tracking-widest border border-orange-500/50 px-4 py-2 rounded hover:bg-orange-600 hover:border-orange-600 transition-all">Sign Out</a>
+                    {% else %}
+                    <button type="button" onclick="openLoginModal()" class="text-orange-500 hover:text-white font-bold text-sm uppercase tracking-widest border border-orange-500/50 px-4 py-2 rounded hover:bg-orange-600 hover:border-orange-600 transition-all">Sign In</button>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="p-4 md:p-6">
     <!-- 3-Column Top Layout: Left 2 Columns = Executed Trades Replay + Positions, Right 1 Column = Top Bar + Bots -->
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
         <!-- Left 2 Columns: Executed Trades Replay + Open Positions -->
@@ -101,38 +130,47 @@
                         <span id="bots-header-count" class="text-gray-300">{{ active_bots_count }} Active / {{ total_bots_count }} Total</span>
                     </p>
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5">
-                    <a href="{% url 'trading:accounts' %}" class="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium text-[11px] rounded-lg border border-gray-700 flex items-center gap-1">
-                        <i class="fa-solid fa-arrow-left"></i> Accounts
-                    </a>
-                    <a href="/?account={{ account.id }}" class="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 font-medium text-[11px] rounded-lg border border-gray-700 flex items-center gap-1">
-                        <i class="fa-solid fa-chart-line"></i> Dashboard
-                    </a>
-                    <button onclick="openBotModal()" class="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-[11px] rounded-lg flex items-center gap-1">
-                        <i class="fa-solid fa-plus"></i> Add Bot
-                    </button>
-                    <button onclick="seedAccountSymbols({{ account.id }})" class="px-2.5 py-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 font-medium text-[11px] rounded-lg border border-emerald-500/30">
-                        + Setup 6 Symbols
-                    </button>
-                    <button onclick="bulkToggleAccountBots({{ account.id }}, 'start')" class="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-emerald-300 font-medium text-[11px] rounded-lg border border-gray-700">
-                        Start All
-                    </button>
-                    <button onclick="bulkToggleAccountBots({{ account.id }}, 'pause')" class="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-amber-300 font-medium text-[11px] rounded-lg border border-gray-700">
-                        Pause All
-                    </button>
-                    <button onclick="syncAccountPositions({{ account.id }})" class="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 font-medium text-[11px] rounded-lg border border-cyan-500/30">
-                        <i class="fa-solid fa-arrows-rotate mr-1"></i> Sync Positions
-                    </button>
+                <div class="grid grid-cols-3 gap-2 text-right pt-2 border-t border-gray-800/80">
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Account Value</div>
+                        <div class="text-sm font-bold font-mono text-white">${{ account_card.account_value|floatformat:2 }}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Realised P/L</div>
+                        <div class="text-sm font-bold font-mono {% if account_card.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ account_card.realized|floatformat:2 }}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Cash</div>
+                        <div class="text-sm font-bold font-mono text-cyan-300">${{ account_card.cash|floatformat:2 }}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Sharpe</div>
+                        <div class="text-sm font-bold font-mono {% if account_card.sharpe is not None and account_card.sharpe >= 0 %}text-emerald-400{% elif account_card.sharpe is not None %}text-rose-400{% else %}text-gray-500{% endif %}">{% if account_card.sharpe is not None %}{{ account_card.sharpe|floatformat:2 }}{% else %}--{% endif %}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Sortino</div>
+                        <div class="text-sm font-bold font-mono {% if account_card.sortino is not None and account_card.sortino >= 0 %}text-emerald-400{% elif account_card.sortino is not None %}text-rose-400{% else %}text-gray-500{% endif %}">{% if account_card.sortino is not None %}{{ account_card.sortino|floatformat:2 }}{% else %}--{% endif %}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">ROI</div>
+                        <div class="text-sm font-bold font-mono {% if account_card.roi >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ account_card.roi|floatformat:2 }}%</div>
+                    </div>
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-gray-800/80 text-[10px] font-mono text-gray-400">
-                    <span class="text-gray-500">PM2 ({{ code_version }}):</span>
-                    {% for svc in pm2_services %}
-                    <span class="px-1.5 py-0.5 rounded bg-gray-900 border border-gray-800">
-                        <span class="{% if svc.status == 'online' %}text-emerald-400{% elif svc.status == 'offline' %}text-rose-400{% else %}text-gray-400{% endif %}">●</span>
-                        <span class="text-gray-200">{{ svc.name }}</span>:
-                        <span class="text-cyan-300">{{ svc.restarted_at }}</span>
-                    </span>
-                    {% endfor %}
+                <div class="border-t border-gray-800 pt-3">
+                    <div class="text-[10px] font-semibold text-gray-300 mb-2 flex items-center gap-2">
+                        <i class="fa-regular fa-calendar text-orange-400"></i> Trade calendar <span class="text-gray-500 font-normal">· 6 months</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <div class="inline-flex gap-[3px]">
+                            {% for week in account_card.calendar_weeks %}
+                            <div class="flex flex-col gap-[3px]">
+                                {% for d in week %}
+                                <div class="h-3 w-3 rounded-[2px]" style="background:{{ d.color }}" title="{{ d.title }}"></div>
+                                {% endfor %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
                 </div>
             </header>
 
@@ -147,6 +185,17 @@
                     <div class="px-4 pb-4 flex justify-end">
                         <button type="button" onclick="hideStatusModal()" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium">OK</button>
                     </div>
+                </div>
+            </div>
+
+            <!-- Signal / Notes Detail Modal -->
+            <div id="info-modal" class="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm items-center justify-center p-4" style="display:none" onclick="if (event.target === this) hideInfoModal()">
+                <div class="w-full max-w-2xl max-h-[85vh] rounded-xl border border-gray-700 bg-[#0d1117] shadow-2xl flex flex-col overflow-hidden">
+                    <div class="flex items-center justify-between px-4 py-3 border-b border-gray-800 shrink-0">
+                        <div id="info-modal-title" class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-circle-info text-cyan-400"></i> Details</div>
+                        <button type="button" onclick="hideInfoModal()" class="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div id="info-modal-body" class="p-4 text-xs font-mono text-gray-200 whitespace-pre-wrap break-words overflow-y-auto"></div>
                 </div>
             </div>
 
@@ -185,16 +234,78 @@
                 </div>
             </div>
 
+            <!-- Signal Stream -->
+            <div class="glass-card p-4">
+                <h2 class="text-sm font-bold text-white mb-3 flex items-center justify-between">
+                    <span><i class="fa-solid fa-satellite-dish text-cyan-400 mr-2"></i> {{ account.name }} Signal Stream</span>
+                    <span id="signals-count-label" class="text-xs text-gray-400">{{ total_signals_count }} total</span>
+                </h2>
+                <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
+                    <table class="w-full text-xs text-left">
+                        <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+                            <tr>
+                                <th class="py-2 pr-3 whitespace-nowrap">Close Time (IST)</th>
+                                <th class="py-2 pr-3 whitespace-nowrap">Symbol</th>
+                                <th class="py-2 pr-3 whitespace-nowrap">Price</th>
+                                <th class="py-2 pr-3 whitespace-nowrap">Signal</th>
+                                <th class="py-2">Message</th>
+                            </tr>
+                        </thead>
+                        <tbody id="signals-tbody" class="divide-y divide-gray-800 font-mono">
+                            {% for s in signals %}
+                            <tr class="hover:bg-gray-800/30 transition-colors">
+                                <td class="py-2 pr-3 text-gray-400 whitespace-nowrap">{{ s.close_timestamp|date:"m-d H:i" }}</td>
+                                <td class="py-2 pr-3 text-white whitespace-nowrap">{{ s.symbol }}</td>
+                                <td class="py-2 pr-3 text-gray-300 whitespace-nowrap">${{ s.price|floatformat:2 }}</td>
+                                <td class="py-2 pr-3 whitespace-nowrap">
+                                    {% if s.signal_type == 'BUY' %}
+                                    <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>
+                                    {% elif s.signal_type == 'BUYCLOSE' %}
+                                    <span class="px-2 py-0.5 rounded text-[10px] bg-teal-500/20 text-teal-300 font-bold">BUYCLOSE</span>
+                                    {% elif s.signal_type == 'SELL' %}
+                                    <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>
+                                    {% elif s.signal_type == 'SELLCLOSE' %}
+                                    <span class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold">SELLCLOSE</span>
+                                    {% else %}
+                                    <span class="text-gray-500">WAIT</span>
+                                    {% endif %}
+                                </td>
+                                <td class="py-2 pr-3 text-[11px] text-gray-300 align-top" title="{{ s.message }}">
+                                    <div class="flex items-start gap-1.5">
+                                        <div class="min-w-0">
+                                            {% if s.details.summary %}
+                                            <div class="truncate max-w-[320px]">{{ s.details.summary }}</div>
+                                            {% else %}
+                                            <div class="truncate max-w-[320px]">{{ s.message }}</div>
+                                            {% endif %}
+                                        </div>
+                                        <button type="button" onclick="showSignalInfo({{ s.id }})" class="shrink-0 text-cyan-300 hover:text-cyan-200" title="Show full signal details"><i class="fa-solid fa-circle-info"></i></button>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="5" class="py-4 text-center text-gray-500">No signals evaluated yet.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {{ signals_info|json_script:"signals-info" }}
+
             <!-- Bots Table -->
-            <div class="glass-card overflow-hidden">
+            <div id="bots" class="glass-card overflow-hidden scroll-mt-24">
         <div class="px-4 py-2 border-b border-gray-800 bg-[#0d1117]/50 flex flex-wrap items-center justify-between gap-2 text-[10px] text-gray-400">
             <span class="uppercase tracking-wider text-cyan-300 font-semibold"><i class="fa-solid fa-robot mr-1.5"></i> Bots</span>
+            {% if can_manage %}
             <div class="flex items-center gap-2">
                 <span class="hidden sm:inline text-gray-500">Use <i class="fa-solid fa-gear text-cyan-400"></i> to edit parameters · change is vs 06:00 IST</span>
                 <button type="button" id="account-ai-optimize-btn" onclick="runAccountAiOptimizer()" class="px-2 py-1 bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-medium rounded flex items-center gap-1" title="AI-optimize every bot in this account now">
                     <i class="fa-solid fa-wand-magic-sparkles"></i> AI Coach
                 </button>
             </div>
+            {% endif %}
         </div>
         <div class="overflow-x-auto">
             <table class="w-full table-fixed text-[10px] text-left">
@@ -387,6 +498,7 @@
                                 <span id="bot-status-badge-{{ bot.id }}" class="px-1 py-0.5 text-[9px] rounded-full {% if bot.is_active %}bg-emerald-500/10 text-emerald-400 border border-emerald-500/30{% else %}bg-gray-500/10 text-gray-400 border border-gray-500/30{% endif %}">
                                     {% if bot.is_active %}Active{% else %}Paused{% endif %}
                                 </span>
+                                {% if can_manage %}
                                 <button type="button" onclick="openBotParams({{ bot.id }})" class="px-1 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Edit parameters">
                                     <i class="fa-solid fa-gear"></i>
                                 </button>
@@ -396,13 +508,14 @@
                                 <button type="button" onclick="toggleBot({{ bot.id }})" id="bot-toggle-btn-{{ bot.id }}" class="px-1 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 text-[10px] rounded border border-gray-700" title="{% if bot.is_active %}Pause{% else %}Start{% endif %}">
                                     <i class="fa-solid {% if bot.is_active %}fa-pause{% else %}fa-play{% endif %}"></i>
                                 </button>
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
                         <td colspan="8" class="px-4 py-8 text-center text-gray-400">
-                            No bots configured for <strong>{{ account.name }}</strong> yet. Click <strong>+ Setup 6 Symbols</strong> or <strong>Add Bot</strong> above!
+                            No bots configured for <strong>{{ account.name }}</strong> yet.
                         </td>
                     </tr>
                     {% endfor %}
@@ -411,7 +524,7 @@
                 </div>
             </div>
 
-            <div class="glass-card overflow-hidden" id="watchlist-card">
+            <div class="glass-card overflow-hidden hidden" id="watchlist-card">
                 <div class="px-4 py-2 border-b border-gray-800 bg-[#0d1117]/50 flex items-center justify-between gap-2">
                     <span class="uppercase tracking-wider text-cyan-300 font-semibold"><i class="fa-solid fa-star text-amber-400 mr-1.5"></i> Watchlist</span>
                     <span id="watchlist-count" class="text-[10px] font-mono text-gray-500">0</span>
@@ -441,57 +554,10 @@
         </div>
     </div>
 
-    <!-- Account-Specific Signal Stream & Executed Trades (stacked) -->
+    <!-- Executed Trades -->
     <div class="grid grid-cols-1 gap-6 mt-6">
-        <div class="glass-card p-5 order-2">
-            <h2 class="text-base font-bold text-white mb-3 flex items-center justify-between">
-                <span><i class="fa-solid fa-satellite-dish text-cyan-400 mr-2"></i> {{ account.name }} Signal Stream</span>
-                <span id="signals-count-label" class="text-xs text-gray-400">{{ total_signals_count }} total</span>
-            </h2>
-            <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
-                <table class="w-full text-xs text-left">
-                    <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
-                        <tr>
-                            <th class="py-2 pr-4 w-1 whitespace-nowrap">Close Time (IST)</th>
-                            <th class="py-2 pr-4 w-1 whitespace-nowrap">Symbol</th>
-                            <th class="py-2 pr-4 w-1 whitespace-nowrap">Price</th>
-                            <th class="py-2 pr-4 w-1 whitespace-nowrap">Signal</th>
-                            <th class="py-2">Message</th>
-                        </tr>
-                    </thead>
-                    <tbody id="signals-tbody" class="divide-y divide-gray-800 font-mono">
-                        {% for s in signals %}
-                        <tr>
-                            <td class="py-2 pr-4 text-gray-400 w-1 whitespace-nowrap">{{ s.close_timestamp|date:"m-d H:i" }}</td>
-                            <td class="py-2 pr-4 text-white w-1 whitespace-nowrap">{{ s.symbol }}</td>
-                            <td class="py-2 pr-4 text-gray-300 w-1 whitespace-nowrap">${{ s.price|floatformat:2 }}</td>
-                            <td class="py-2 pr-4 w-1 whitespace-nowrap">
-                                {% if s.signal_type == 'BUY' %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold">BUY</span>
-                                {% elif s.signal_type == 'BUYCLOSE' %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-teal-500/20 text-teal-300 font-bold">BUYCLOSE</span>
-                                {% elif s.signal_type == 'SELL' %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>
-                                {% elif s.signal_type == 'SELLCLOSE' %}
-                                <span class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold">SELLCLOSE</span>
-                                {% else %}
-                                <span class="text-gray-500">WAIT</span>
-                                {% endif %}
-                            </td>
-                            <td class="py-2 pr-4 text-[11px] text-gray-300 align-top" title="{{ s.message }}">{% if s.visual_html %}{{ s.visual_html|safe }}{% else %}{{ s.message }}{% endif %}</td>
-                        </tr>
-                        {% empty %}
-                        <tr>
-                            <td colspan="5" class="py-4 text-center text-gray-500">No signals evaluated yet.</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <div class="glass-card p-5 order-1">
-            <div id="pnl-calendar-card" class="mb-4 rounded-xl border border-gray-800 bg-[#0d1117]/70 p-3">
+        <div class="glass-card p-5">
+            <div id="pnl-calendar-card" class="hidden mb-4 rounded-xl border border-gray-800 bg-[#0d1117]/70 p-3">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div class="flex items-center gap-2 text-xs font-bold text-white">
                         <i class="fa-regular fa-calendar-days text-emerald-400"></i>
@@ -545,6 +611,15 @@
                     <span id="trades-count-label" class="text-xs font-normal text-gray-400">{{ total_trades_count }} total</span>
                 </h2>
                 <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-gray-500">From</span>
+                        <input type="date" id="trades-filter-from" value="{{ today_ist }}" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-gray-500">To</span>
+                        <input type="date" id="trades-filter-to" value="{{ today_ist }}" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
+                    </div>
+                    <button type="button" onclick="setTradesToday()" class="px-2 py-1 rounded bg-gray-800 text-gray-300 border border-gray-700 hover:bg-gray-700" title="Filter today's trades">Today</button>
                     <select id="trades-filter-symbol" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
                         <option value="">All Pairs</option>
                     </select>
@@ -570,33 +645,33 @@
                     <span id="trades-filtered-summary" class="text-gray-400"></span>
                 </div>
             </div>
-            <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
-                <table class="w-full text-xs text-left">
-                    <thead class="text-gray-400 border-b border-gray-800 sticky top-0 bg-[#161b22]">
+            <div class="overflow-x-auto max-h-[560px] overflow-y-auto rounded-lg border border-gray-800">
+                <table class="w-full min-w-[980px] text-xs text-left">
+                    <thead class="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-800 sticky top-0 bg-[#0d1117]">
                         <tr>
-                            <th class="py-2 pr-2">ID</th>
-                            <th class="py-2 pr-2">Pair</th>
-                            <th class="py-2 pr-2">Entry</th>
-                            <th class="py-2 pr-2">Entry Time (IST)</th>
-                            <th class="py-2 pr-2">Qty</th>
-                            <th class="py-2 pr-2">Exit</th>
-                            <th class="py-2 pr-2">Exit Time (IST)</th>
-                            <th class="py-2 pr-2">PnL</th>
-                            <th class="py-2 pr-2">Status</th>
-                            <th class="py-2">Notes</th>
+                            <th class="py-2.5 pl-3 pr-2">ID</th>
+                            <th class="py-2.5 pr-2">Pair</th>
+                            <th class="py-2.5 pr-2 text-right">Entry</th>
+                            <th class="py-2.5 pr-2">Entry Time (IST)</th>
+                            <th class="py-2.5 pr-2 text-right">Qty</th>
+                            <th class="py-2.5 pr-2 text-right">Exit</th>
+                            <th class="py-2.5 pr-2">Exit Time (IST)</th>
+                            <th class="py-2.5 pr-2 text-right">PnL</th>
+                            <th class="py-2.5 pr-2">Status</th>
+                            <th class="py-2.5 pr-3">Notes</th>
                         </tr>
                     </thead>
-                    <tbody id="trades-tbody" class="divide-y divide-gray-800 font-mono">
+                    <tbody id="trades-tbody" class="divide-y divide-gray-800/80 font-mono">
                         {% for t in trades %}
-                        <tr>
-                            <td class="py-2.5 pr-2 text-gray-400">#{{ t.id }}</td>
+                        <tr class="hover:bg-gray-800/30 transition-colors">
+                            <td class="py-2.5 pl-3 pr-2 text-gray-400">#{{ t.id }}</td>
                             <td class="py-2.5 pr-2 text-cyan-400">{{ t.symbol }} <span class="text-[10px] px-1 py-0.5 rounded {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span></td>
-                            <td class="py-2.5 pr-3 whitespace-nowrap">${{ t.entry_price|floatformat:2 }}</td>
-                            <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${{ t.entry_time|date:"m-d H:i" }}</td>
-                            <td class="py-2.5 pr-2 text-gray-300">{{ t.quantity|floatformat:5 }}</td>
-                            <td class="py-2.5 pr-2 text-gray-300">{% if t.exit_price is not None %}${{ t.exit_price|floatformat:2 }}{% else %}-{% endif %}</td>
+                            <td class="py-2.5 pr-2 text-right whitespace-nowrap">${{ t.entry_price|floatformat:2 }}</td>
+                            <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">${{ t.entry_time|date:"m-d H:i" }}</td>
+                            <td class="py-2.5 pr-2 text-right text-gray-300">{{ t.quantity|floatformat:5 }}</td>
+                            <td class="py-2.5 pr-2 text-right text-gray-300">{% if t.exit_price is not None %}${{ t.exit_price|floatformat:2 }}{% else %}-{% endif %}</td>
                             <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">{% if t.exit_time %}{{ t.exit_time|date:"m-d H:i" }}{% else %}-{% endif %}</td>
-                            <td class="py-2.5 pr-2 font-bold {% if t.pnl is not None and t.pnl >= 0 %}text-emerald-400{% elif t.pnl is not None %}text-rose-400{% else %}text-gray-400{% endif %}">
+                            <td class="py-2.5 pr-2 text-right font-bold {% if t.pnl is not None and t.pnl >= 0 %}text-emerald-400{% elif t.pnl is not None %}text-rose-400{% else %}text-gray-400{% endif %}">
                                 {% if t.pnl is not None %}${{ t.pnl|floatformat:2 }}{% else %}-{% endif %}
                             </td>
                             <td class="py-2.5 pr-2">
@@ -608,7 +683,7 @@
                                 <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>
                                 {% endif %}
                             </td>
-                            <td class="py-2.5 text-[11px] text-gray-400 truncate max-w-[240px]" title="{{ t.notes }}">{{ t.notes }}</td>
+                            <td class="py-2.5 pr-3 text-[11px] text-gray-400 truncate max-w-[240px] cursor-pointer hover:text-white" title="{{ t.notes }}" onclick="showInfoModal('Trade #{{ t.id }} notes', this.getAttribute('title'))">{{ t.notes }}</td>
                         </tr>
                         {% empty %}
                         <tr>
@@ -619,6 +694,7 @@
                 </table>
             </div>
         </div>
+    </div>
     </div>
 
     <!-- Add Symbol Bot Modal -->
@@ -672,6 +748,10 @@
 
     <script>
         const ACCOUNT_ID = {{ account.id }};
+        const CAN_MANAGE = {{ can_manage|yesno:"true,false" }};
+        const TODAY_IST = "{{ today_ist }}";
+        const SIGNAL_MESSAGES = JSON.parse(document.getElementById('signals-info')?.textContent || '{}');
+        const SIGNAL_DETAILS = {};
         const ACCOUNT_ENV = "{{ account.environment }}";
         let activeAccountTab = ACCOUNT_ENV === 'PAPER' ? 'paper' : 'demo';
         let lastStatusPayload = null;
@@ -994,6 +1074,7 @@
 
         let activeParamsBotId = null;
         function openBotParams(botId) {
+            if (!CAN_MANAGE) return;
             const src = document.getElementById(`bot-params-source-${botId}`);
             const body = document.getElementById('bot-params-modal-body');
             const modal = document.getElementById('bot-params-modal');
@@ -1015,7 +1096,7 @@
             activeParamsBotId = null;
         }
         async function saveBotParamsModal() {
-            if (!activeParamsBotId) return;
+            if (!CAN_MANAGE || !activeParamsBotId) return;
             const id = activeParamsBotId;
             const btn = document.getElementById('bot-params-modal-save');
             if (btn) btn.disabled = true;
@@ -1026,6 +1107,14 @@
 
         function applyTradesFilterSort() {
             if (lastStatusPayload) renderTradesTable(lastStatusPayload);
+        }
+
+        function setTradesToday() {
+            const from = document.getElementById('trades-filter-from');
+            const to = document.getElementById('trades-filter-to');
+            if (from) from.value = TODAY_IST;
+            if (to) to.value = TODAY_IST;
+            applyTradesFilterSort();
         }
 
         function renderTradesTable(data) {
@@ -1041,6 +1130,8 @@
             const fSym = symSel ? symSel.value : '';
             const fSide = document.getElementById('trades-filter-side')?.value || '';
             const fStatus = document.getElementById('trades-filter-status')?.value || '';
+            const fFrom = document.getElementById('trades-filter-from')?.value || '';
+            const fTo = document.getElementById('trades-filter-to')?.value || '';
             const sortBy = document.getElementById('trades-sort')?.value || 'entry_desc';
 
             let rows = allTrades.filter(t => {
@@ -1049,7 +1140,9 @@
                 if (fStatus === 'OPEN' && t.status !== 'OPEN') return false;
                 if (fStatus === 'WIN' && !(t.status !== 'OPEN' && t.is_win)) return false;
                 if (fStatus === 'LOSS' && !(t.status !== 'OPEN' && !t.is_win)) return false;
-                if (selectedTradeDay && istDateKey(t.exit_time) !== selectedTradeDay) return false;
+                const tradeDay = istDateKey(t.entry_time);
+                if (fFrom && tradeDay && tradeDay < fFrom) return false;
+                if (fTo && tradeDay && tradeDay > fTo) return false;
                 return true;
             });
 
@@ -1086,17 +1179,17 @@
                 let badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>';
                 if (t.status === 'OPEN') badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>';
                 else if (t.is_win) badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>';
-                return `<tr>
-                    <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">#${t.id}</td>
-                    <td class="py-2.5 pr-3 text-cyan-400 whitespace-nowrap">${escapeHtml(t.symbol)}${chartLinkHtml(t.symbol, bots)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
-                    <td class="py-2.5 pr-3 text-white whitespace-nowrap">${fmtPrice(t.entry_price)}</td>
-                    <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(entryTimeStr)}</td>
-                    <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${t.quantity.toFixed(5)}</td>
-                    <td class="py-2.5 pr-3 text-gray-300 whitespace-nowrap">${exitStr}</td>
-                    <td class="py-2.5 pr-3 text-gray-400 whitespace-nowrap">${escapeHtml(exitTimeStr)}</td>
-                    <td class="py-2.5 pr-3 font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
-                    <td class="py-2.5 pr-3 whitespace-nowrap">${badge}</td>
-                    <td class="py-2.5 pr-4 text-[11px] text-gray-300 truncate max-w-[240px]" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</td>
+                return `<tr class="hover:bg-gray-800/30 transition-colors">
+                    <td class="py-2.5 pl-3 pr-2 text-gray-400 whitespace-nowrap">#${t.id}</td>
+                    <td class="py-2.5 pr-2 text-cyan-400 whitespace-nowrap">${escapeHtml(t.symbol)}${chartLinkHtml(t.symbol, bots)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
+                    <td class="py-2.5 pr-2 text-right text-white whitespace-nowrap">${fmtPrice(t.entry_price)}</td>
+                    <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">${escapeHtml(entryTimeStr)}</td>
+                    <td class="py-2.5 pr-2 text-right text-gray-300 whitespace-nowrap">${t.quantity.toFixed(5)}</td>
+                    <td class="py-2.5 pr-2 text-right text-gray-300 whitespace-nowrap">${exitStr}</td>
+                    <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">${escapeHtml(exitTimeStr)}</td>
+                    <td class="py-2.5 pr-2 text-right font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
+                    <td class="py-2.5 pr-2 whitespace-nowrap">${badge}</td>
+                    <td class="py-2.5 pr-3 text-[11px] text-gray-300 truncate max-w-[240px] cursor-pointer hover:text-white" title="${escapeHtml(t.notes)}" onclick="showInfoModal('Trade #${t.id} notes', this.getAttribute('title'))">${escapeHtml(t.notes)}</td>
                 </tr>`;
             }).join('');
         }
@@ -1109,7 +1202,6 @@
             if (sc && data.total_signals !== undefined) sc.textContent = `${data.total_signals} total`;
 
             renderTradesTable(data);
-            renderCalendar(data);
 
             const sigBody = document.getElementById('signals-tbody');
             if (sigBody) {
@@ -1122,12 +1214,22 @@
                         else if (s.signal === 'BUYCLOSE') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-teal-500/20 text-teal-300 font-bold">BUYCLOSE</span>';
                         else if (s.signal === 'SELL') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 font-bold">SELL</span>';
                         else if (s.signal === 'SELLCLOSE') sigBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold">SELLCLOSE</span>';
+                        SIGNAL_MESSAGES[String(s.id)] = s.message || '';
+                        const summary = s.details && s.details.summary;
+                        const msgHtml = summary
+                            ? `<div class="truncate max-w-[320px]">${escapeHtml(summary)}</div>`
+                            : `<div class="truncate max-w-[320px]">${escapeHtml(s.message || '')}</div>`;
                         return `<tr>
                             <td class="py-2 pr-4 text-gray-400 w-1 whitespace-nowrap">${escapeHtml(formatIST(s.close_timestamp || s.timestamp))}</td>
                             <td class="py-2 pr-4 text-white w-1 whitespace-nowrap">${escapeHtml(s.symbol)}${chartLinkHtml(s.symbol, bots)}</td>
                             <td class="py-2 pr-4 text-gray-300 w-1 whitespace-nowrap">${fmtPrice(s.price)}</td>
                             <td class="py-2 pr-4 w-1 whitespace-nowrap">${sigBadge}</td>
-                            <td class="py-2 pr-4 text-[11px] text-gray-300 align-top" title="${escapeHtml(s.message)}">${s.visual_html ? s.visual_html : escapeHtml(s.message)}</td>
+                            <td class="py-2 pr-4 text-[11px] text-gray-300 align-top" title="${escapeHtml(s.message)}">
+                                <div class="flex items-start gap-1.5">
+                                    <div class="min-w-0">${msgHtml}</div>
+                                    <button type="button" onclick="showSignalInfo(${s.id})" class="shrink-0 text-cyan-300 hover:text-cyan-200" title="Show full signal details"><i class="fa-solid fa-circle-info"></i></button>
+                                </div>
+                            </td>
                         </tr>`;
                     }).join('');
                 }
@@ -1135,6 +1237,26 @@
         }
 
         let statusModalTimer = null;
+        function showInfoModal(title, text) {
+            const modal = document.getElementById('info-modal');
+            const titleEl = document.getElementById('info-modal-title');
+            const body = document.getElementById('info-modal-body');
+            if (!modal || !titleEl || !body) return;
+            titleEl.innerHTML = `<i class="fa-solid fa-circle-info text-cyan-400"></i> ${escapeHtml(title || 'Details')}`;
+            body.textContent = text || '';
+            modal.style.display = 'flex';
+        }
+
+        function hideInfoModal() {
+            const modal = document.getElementById('info-modal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function showSignalInfo(signalId) {
+            const key = String(signalId);
+            showInfoModal(`Signal #${key}`, SIGNAL_MESSAGES[key] || SIGNAL_DETAILS[key] || 'No details available.');
+        }
+
         function showBanner(msg, type = 'info') {
             const modal = document.getElementById('status-modal');
             const title = document.getElementById('status-modal-title');
@@ -1399,6 +1521,7 @@
         }
 
         async function saveBotConfig(botId) {
+            if (!CAN_MANAGE) return;
             const btn = document.getElementById(`bot-save-btn-${botId}`);
             btn.disabled = true;
             const isLive = document.getElementById(`bot-exec-live-${botId}`).checked;
@@ -1484,6 +1607,7 @@
         }
 
         async function toggleBot(botId) {
+            if (!CAN_MANAGE) return;
             try {
                 const res = await fetch(`/api/bot/${botId}/toggle/`, {
                     method: 'POST',
@@ -1559,6 +1683,7 @@
         }
 
         async function runAccountAiOptimizer() {
+            if (!CAN_MANAGE) return;
             const btn = document.getElementById('account-ai-optimize-btn');
             if (!btn || btn.disabled) return;
             if (!confirm('Run AI Coach on every active bot in this account? Validated settings will be saved automatically.')) return;
@@ -1786,8 +1911,7 @@
         switchAccountTab(activeAccountTab);
         refreshAccountBots();
         setInterval(refreshAccountBots, 2000);
-        loadWatchlist();
-        setInterval(loadWatchlist, 10000);
     </script>
+    {% include 'trading/_login_modal.html' %}
 </body>
 </html>

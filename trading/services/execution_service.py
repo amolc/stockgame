@@ -444,8 +444,8 @@ class ExecutionService:
     def _apply_trailing_note(
         open_trade: Trade,
         trailing_note: str,
-        max_entries: int = 8,
-        max_len: int = 4000,
+        max_entries: int = 2,
+        max_len: int = 2000,
     ) -> None:
         """Append a changed trailing/stop decision to the trade notes.
 
@@ -456,12 +456,14 @@ class ExecutionService:
         trailing_note = (trailing_note or "").strip()
         if not trailing_note:
             return
+        if not trailing_note.startswith("Trail:"):
+            trailing_note = f"Trail: {trailing_note}"
         notes = open_trade.notes or ""
         lines = notes.split("\n") if notes else []
         trail_lines = [line for line in lines if line.startswith("Trail:")]
         if trail_lines and trail_lines[-1] == trailing_note:
             return
-        base_lines = [line for line in lines if not line.startswith("Trail:") and line.strip()]
+        base_lines = [line for line in lines if not line.startswith("Trail:") and not line.startswith("Hold:") and line.strip()]
         trail_lines.append(trailing_note)
         trail_lines = trail_lines[-max_entries:]
         new_notes = "\n".join(base_lines + trail_lines)
@@ -594,6 +596,13 @@ class ExecutionService:
             note_text = f"{note_text} | {reason}"
         if stop_price is not None:
             note_text = f"{note_text} | Vol stop ${stop_price:,.2f}"
+        plan_bits = []
+        if target_price is not None:
+            plan_bits.append(f"TP ${float(target_price):,.2f}")
+        if stop_price is not None:
+            plan_bits.append(f"SL ${float(stop_price):,.2f}")
+        if plan_bits:
+            note_text = f"{note_text} | Exit plan: {' / '.join(plan_bits)} (then trail / VWAP gate)"
         with transaction.atomic():
             Trade.objects.create(
                 bot_config=bot_config,

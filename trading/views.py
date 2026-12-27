@@ -11,6 +11,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from trading.models import DEFAULT_BOT_SYMBOLS, AIAnalysisLog, BotConfig, SignalLog, Trade, TradingAccount, WatchlistItem
@@ -225,65 +226,8 @@ def _compute_kpis(account_id=None, bot_id=None) -> dict:
     }
 
 
-@never_cache
-def login_view(request):
-    """Super Admin sign-in page."""
-    if request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser):
-        return redirect("trading:dashboard")
-
-    error = None
-    next_url = request.GET.get("next") or request.POST.get("next") or "/"
-    if request.method == "POST":
-        username = (request.POST.get("username") or "").strip()
-        password = request.POST.get("password") or ""
-        user = authenticate(request, username=username, password=password)
-        if user is not None and (user.is_staff or user.is_superuser):
-            login(request, user)
-            return redirect(next_url)
-        error = "Invalid Super Admin credentials."
-
-    return render(request, "trading/login.html", {"error": error, "next": next_url})
-
-
-def logout_view(request):
-    logout(request)
-    return redirect("trading:login")
-
-
-@_superadmin_required(api=False)
-def dashboard_view(request):
-    """Main Super Admin web dashboard rendering accounts, bots, trades, and strategy metrics."""
-    account_id = _resolve_account_id(request)
-    accounts = list(TradingAccount.objects.all().order_by('id'))
-
-    bot_qs = BotConfig.objects.select_related('account').order_by('account_id', 'id')
-    trade_qs = Trade.objects.select_related('bot_config', 'bot_config__account').order_by('-entry_time')
-    signal_qs = SignalLog.objects.select_related('bot_config', 'bot_config__account').order_by('-timestamp')
-
-    if account_id is not None:
-        bot_qs = bot_qs.filter(account_id=account_id)
-        trade_qs = trade_qs.filter(bot_config__account_id=account_id)
-        signal_qs = signal_qs.filter(bot_config__account_id=account_id)
-
-    bots = list(bot_qs)
-    selected_bot = None
-    raw_bot_id = request.GET.get('bot_id')
-    if raw_bot_id:
-        try:
-            req_bot_id = int(raw_bot_id)
-            selected_bot = next((b for b in bots if b.id == req_bot_id), None)
-        except ValueError:
-            selected_bot = None
-
-    if selected_bot is not None:
-        trade_qs = trade_qs.filter(bot_config=selected_bot)
-        signal_qs = signal_qs.filter(bot_config=selected_bot)
-
-    trades = list(trade_qs[:30])
-    signals = list(signal_qs[:20])
-    kpis = _compute_kpis(account_id=account_id, bot_id=selected_bot.id if selected_bot else None)
-
-    # Per-account dashboard cards (strategy label + value/PnL/Sharpe/Sortino + calendar)
+def _build_account_cards(accounts):
+    """Build per-account metrics and GitHub-style trade calendars for dashboard cards."""
     from collections import Counter as _Counter
     from django.db.models import Count as _Count, Q as _Q, Sum as _Sum
     from django.db.models.functions import TruncDate as _TruncDate
@@ -314,7 +258,7 @@ def dashboard_view(request):
         return f'rgba({base[0]},{base[1]},{base[2]},{a})'
 
     _label_map = {'stddev': 'Standard Deviation', 'renko': 'Renko', 'multi_timeframe': 'Multi-Timeframe', 'ema': 'EMA Pullback', 'vwap': 'VWAP Spread', 'vwap_both': 'VWAP Spread'}
-    dash_cards = []
+    cards = []
     for acct in accounts:
         _bots = list(acct.bots.all())
         _types = _Counter((b.strategy_type or 'ema') for b in _bots)
@@ -338,7 +282,7 @@ def dashboard_view(request):
             _d += timedelta(days=1)
         if _week:
             _weeks.append(_week)
-        dash_cards.append({
+        cards.append({
             'account': acct,
             'label': _label_map.get(_st, _st.replace('_', ' ').title()),
             'strategy_type': _st,
@@ -351,6 +295,85 @@ def dashboard_view(request):
             'calendar_weeks': _weeks,
             'bots_count': len(_bots),
         })
+    return cards
+
+
+@never_cache
+def login_view(request):
+    """Super Admin sign-in page; also serves the modal login via AJAX."""
+    def wants_json() -> bool:
+        return (
+            request.GET.get("ajax") == "1"
+            or request.headers.get("x-requested-with") == "XMLHttpRequest"
+        )
+
+    def safe_next() -> str:
+        raw = request.GET.get("next") or request.POST.get("next") or "/"
+        if url_has_allowed_host_and_scheme(raw, allowed_hosts={request.get_host()}):
+            return raw
+        return "/"
+
+    next_url = safe_next()
+    if request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser):
+        if wants_json():
+            return JsonResponse({"ok": True, "next": next_url})
+        return redirect("trading:dashboard")
+
+    error = None
+    if request.method == "POST":
+        username = (request.POST.get("username") or "").strip()
+        password = request.POST.get("password") or ""
+        user = authenticate(request, username=username, password=password)
+        if user is not None and (user.is_staff or user.is_superuser):
+            login(request, user)
+            if wants_json():
+                return JsonResponse({"ok": True, "next": next_url})
+            return redirect(next_url)
+        error = "Invalid Super Admin credentials."
+        if wants_json():
+            return JsonResponse({"ok": False, "error": error}, status=400)
+
+    return render(request, "trading/login.html", {"error": error, "next": next_url})
+
+
+def logout_view(request):
+    logout(request)
+    return redirect("trading:login")
+
+
+def dashboard_view(request):
+    """Public web dashboard rendering accounts, bots, trades, and strategy metrics."""
+    account_id = _resolve_account_id(request)
+    accounts = list(TradingAccount.objects.all().order_by('id'))
+
+    bot_qs = BotConfig.objects.select_related('account').order_by('account_id', 'id')
+    trade_qs = Trade.objects.select_related('bot_config', 'bot_config__account').order_by('-entry_time')
+    signal_qs = SignalLog.objects.select_related('bot_config', 'bot_config__account').order_by('-timestamp')
+
+    if account_id is not None:
+        bot_qs = bot_qs.filter(account_id=account_id)
+        trade_qs = trade_qs.filter(bot_config__account_id=account_id)
+        signal_qs = signal_qs.filter(bot_config__account_id=account_id)
+
+    bots = list(bot_qs)
+    selected_bot = None
+    raw_bot_id = request.GET.get('bot_id')
+    if raw_bot_id:
+        try:
+            req_bot_id = int(raw_bot_id)
+            selected_bot = next((b for b in bots if b.id == req_bot_id), None)
+        except ValueError:
+            selected_bot = None
+
+    if selected_bot is not None:
+        trade_qs = trade_qs.filter(bot_config=selected_bot)
+        signal_qs = signal_qs.filter(bot_config=selected_bot)
+
+    trades = list(trade_qs[:30])
+    signals = list(signal_qs[:20])
+    kpis = _compute_kpis(account_id=account_id, bot_id=selected_bot.id if selected_bot else None)
+
+    dash_cards = _build_account_cards(accounts)
 
     context = {
         'accounts': accounts,
@@ -379,7 +402,6 @@ def dashboard_view(request):
     return render(request, 'trading/dashboard.html', context)
 
 
-@_superadmin_required(api=False)
 def strategy_detail_view(request, strategy_slug: str):
     """Dedicated Strategy Detail & Live WebSocket Analysis Lab (separate from account trades)."""
     slug = str(strategy_slug).strip().lower()
@@ -414,7 +436,6 @@ def strategy_detail_view(request, strategy_slug: str):
     return render(request, 'trading/strategy_detail.html', context)
 
 
-@_superadmin_required(api=False)
 def accounts_view(request):
     """Dedicated Super Admin page listing active TradingAccounts with a portfolio
     breakdown (account value, per-bot W/L + realized PnL, open positions)."""
@@ -607,7 +628,6 @@ def accounts_view(request):
     return render(request, 'trading/accounts.html', context)
 
 
-@_superadmin_required(api=False)
 def accounts_compare_view(request):
     """Side-by-side performance comparison between two trading accounts."""
     from django.db.models import Sum
@@ -776,7 +796,6 @@ def accounts_compare_view(request):
     })
 
 
-@_superadmin_required(api=False)
 def compare_symbol_accounts_view(request, symbol, account_a, account_b):
     """Compare one instrument across two accounts side by side."""
     symbol = (symbol or '').upper()
@@ -1009,10 +1028,8 @@ def _interval_timedelta(interval: str):
     return mapping.get((interval or '5m').lower(), timedelta(minutes=5))
 
 
-@_superadmin_required(api=False)
 def account_detail_view(request, account_id: int):
-    """Super Admin detail page showing a single TradingAccount, its bots, trades, and signals."""
-    from trading.services.execution_service import ExecutionService
+    """Public detail page showing a single TradingAccount, its bots, trades, and signals."""
     account = get_object_or_404(TradingAccount, id=account_id)
     bots = list(BotConfig.objects.filter(account=account).select_related('account').order_by('id'))
     trade_qs = Trade.objects.filter(bot_config__account=account).select_related('bot_config', 'bot_config__account').order_by('-entry_time')
@@ -1021,14 +1038,15 @@ def account_detail_view(request, account_id: int):
     for s in signals_list:
         iv = s.bot_config.interval if s.bot_config else '5m'
         s.close_timestamp = s.timestamp + _interval_timedelta(iv)
-        s.visual_html = _signal_visual_html(s)
     signals_list.sort(key=lambda s: (s.close_timestamp, s.id), reverse=True)
     active_count = sum(1 for b in bots if b.is_active)
+    today = timezone.localtime().date()
     context = {
         'account': account,
         'bots': bots,
-        'trades': list(trade_qs[:500]),
+        'trades': list(trade_qs.filter(entry_time__date=today)[:500]),
         'signals': signals_list,
+        'signals_info': {str(s.id): s.message for s in signals_list},
         'total_trades_count': trade_qs.count(),
         'total_signals_count': signal_qs.count(),
         'active_bots_count': active_count,
@@ -1039,8 +1057,10 @@ def account_detail_view(request, account_id: int):
         'environment_choices': TradingAccount.ENVIRONMENT_CHOICES,
         'market_choices': TradingAccount.MARKET_CHOICES,
         'default_symbols': DEFAULT_BOT_SYMBOLS,
-        'pm2_services': _get_pm2_services_status(),
-        'code_version': ExecutionService._CODE_VERSION,
+        'accounts_count': TradingAccount.objects.count(),
+        'account_card': _build_account_cards([account])[0],
+        'can_manage': bool(request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)),
+        'today_ist': today.isoformat(),
     }
     return render(request, 'trading/account_detail.html', context)
 
@@ -1498,7 +1518,6 @@ def _trades_replay_payload(bot, overrides=None, remove_params=None):
     }
 
 
-@_superadmin_required(api=False)
 def bot_trades_chart_view(request, bot_id: int):
     """Executed-trades replay page, styled like the strategy simulator."""
     bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
@@ -1538,7 +1557,6 @@ def bot_trades_chart_view(request, bot_id: int):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def api_bot_trades_replay_view(request, bot_id: int):
     """Return a simulator-compatible chart built from the bot's actual executed trades."""
@@ -1561,7 +1579,6 @@ def api_bot_trades_replay_view(request, bot_id: int):
     return JsonResponse(data)
 
 
-@_superadmin_required(api=False)
 def bot_compare_view(request, bot_id: int):
     """Side-by-side executed-trades replay and strategy backtest for one bot."""
     bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
@@ -1574,7 +1591,6 @@ def bot_compare_view(request, bot_id: int):
     })
 
 
-@_superadmin_required(api=False)
 def bot_simulate_view(request, bot_id: int):
     """Dedicated full-page replay/simulation for one bot's strategy."""
     bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
@@ -1608,7 +1624,6 @@ def bot_simulate_view(request, bot_id: int):
     })
 
 
-@_superadmin_required(api=False)
 def binance_setup_view(request):
     """Step-by-step guide for creating a Binance Demo account, API keys, and activating Futures."""
     return render(request, 'trading/binance_setup.html')
@@ -1674,9 +1689,8 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
     return {'stop_loss': stop_loss, 'trail': trail, 'target': target}
 
 
-@_superadmin_required(api=True)
 def api_status_view(request):
-    """JSON API returning accounts, live Binance prices, balances, chart series, and DB state."""
+    """Public JSON API returning accounts, live Binance prices, balances, chart series, and DB state."""
     include_chart = request.GET.get('chart', '1') != '0'
     account_id = _resolve_account_id(request)
     requested_bot_id = request.GET.get('bot_id')
@@ -2145,7 +2159,6 @@ def api_status_view(request):
             'details': s.details or {},
             'executed': s.executed,
             'message': s.message,
-            'visual_html': _signal_visual_html(s),
         }
         for s in signal_qs[:500]
     ]
@@ -2187,7 +2200,6 @@ def api_status_view(request):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def api_backtest_view(request):
     """Run an on-demand strategy backtest with user-supplied EMA, Qty, and Symbol parameters."""
@@ -2355,7 +2367,6 @@ def api_backtest_view(request):
         return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
 
 
-@_superadmin_required(api=True)
 @require_POST
 def api_bot_simulate_view(request, bot_id: int):
     """Run the full 3D simulation/backtest using one bot's saved strategy settings.
@@ -2606,7 +2617,6 @@ def api_bot_simulate_view(request, bot_id: int):
         return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
 
 
-@_superadmin_required(api=True)
 @require_POST
 def api_bot_simulate_ai_view(request, bot_id: int):
     """Run the simulation, build a full log, and ask the AI coach for improvements."""
@@ -2799,7 +2809,6 @@ def api_bot_simulate_ai_view(request, bot_id: int):
     })
 
 
-@_superadmin_required(api=True)
 def api_bot_simulate_ai_history_view(request, bot_id: int):
     """Return stored AI Coach analyses for one bot, newest first."""
     bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
@@ -2829,7 +2838,6 @@ def api_bot_simulate_ai_history_view(request, bot_id: int):
     return JsonResponse({'ok': True, 'history': history})
 
 
-@_superadmin_required(api=True)
 @require_POST
 def trigger_cycle_view(request):
     """Manually trigger one trading cycle across active bots (optionally for one account)."""
@@ -2849,7 +2857,6 @@ def trigger_cycle_view(request):
         return JsonResponse({'ok': False, 'error': str(exc), 'results': []}, status=500)
 
 
-@_superadmin_required(api=True)
 @require_POST
 def create_account_view(request):
     """Create a new TradingAccount and optionally seed the 6 standard symbols."""
@@ -2921,7 +2928,6 @@ def create_account_view(request):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def update_account_view(request, account_id: int):
     """Update TradingAccount settings and credentials (blank api_secret keeps existing)."""
@@ -2995,7 +3001,6 @@ def update_account_view(request, account_id: int):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def test_account_view(request, account_id: int):
     """Test Binance API credentials for a TradingAccount and persist health status."""
@@ -3013,7 +3018,6 @@ def test_account_view(request, account_id: int):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def toggle_account_view(request, account_id: int):
     """Toggle a TradingAccount's master is_active switch."""
@@ -3023,7 +3027,6 @@ def toggle_account_view(request, account_id: int):
     return JsonResponse({'ok': True, 'id': account.id, 'is_active': account.is_active})
 
 
-@_superadmin_required(api=True)
 @require_POST
 def seed_account_symbols_view(request, account_id: int):
     """Ensure all 6 default symbol bots exist for the given account."""
@@ -3037,7 +3040,6 @@ def seed_account_symbols_view(request, account_id: int):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def toggle_account_bots_view(request, account_id: int):
     """Bulk start or pause all bots belonging to an account."""
@@ -3057,7 +3059,6 @@ def toggle_account_bots_view(request, account_id: int):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def sync_account_positions_view(request, account_id: int):
     """Reconcile DB OPEN trades with live Binance exchange positions for an account."""
@@ -3070,7 +3071,6 @@ def sync_account_positions_view(request, account_id: int):
     return JsonResponse(res, status=status_code)
 
 
-@_superadmin_required(api=True)
 @require_POST
 def api_account_ai_optimize_view(request, account_id: int):
     """Queue the AI Coach optimizer for every active bot in an account."""
@@ -3104,7 +3104,6 @@ def api_account_ai_optimize_view(request, account_id: int):
     })
 
 
-@_superadmin_required(api=True)
 def api_account_watchlist_view(request, account_id: int):
     """List watchlist symbols with 24h quotes, or add a symbol with POST."""
     account = get_object_or_404(TradingAccount, id=account_id)
@@ -3147,7 +3146,6 @@ def api_account_watchlist_view(request, account_id: int):
     return JsonResponse({'ok': True, 'items': rows})
 
 
-@_superadmin_required(api=True)
 @require_POST
 def api_account_watchlist_add_bot_view(request, account_id: int, item_id: int):
     """Create a 5m bot for a watchlist symbol and auto-tune its parameters."""
@@ -3262,7 +3260,6 @@ def api_account_watchlist_add_bot_view(request, account_id: int, item_id: int):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def api_account_watchlist_delete_view(request, account_id: int, item_id: int):
     item = get_object_or_404(WatchlistItem, id=item_id, account_id=account_id)
@@ -3270,7 +3267,6 @@ def api_account_watchlist_delete_view(request, account_id: int, item_id: int):
     return JsonResponse({'ok': True})
 
 
-@_superadmin_required(api=True)
 def api_market_klines_view(request):
     """Candles for the watchlist chart modal (public market data, no API keys)."""
     symbol = _normalize_watch_symbol(request.GET.get('symbol'))
@@ -3304,7 +3300,6 @@ def api_market_klines_view(request):
         return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
 
 
-@_superadmin_required(api=True)
 @require_POST
 def create_bot_view(request):
     """Create a new symbol BotConfig under an account."""
@@ -3368,7 +3363,6 @@ def create_bot_view(request):
     return JsonResponse({'ok': True, 'bot_id': bot.id, 'symbol': bot.symbol})
 
 
-@_superadmin_required(api=True)
 @require_POST
 def update_bot_view(request, bot_id: int):
     """Update BotConfig trading parameters (including variable fixed order_amount_usdt)."""
@@ -3461,7 +3455,6 @@ def update_bot_view(request, bot_id: int):
     })
 
 
-@_superadmin_required(api=True)
 @require_POST
 def toggle_bot_view(request, bot_id: int):
     """Toggle a bot's is_active flag."""

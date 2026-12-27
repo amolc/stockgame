@@ -1,0 +1,84 @@
+<!-- Super Admin login modal (shown when a gated feature is clicked) -->
+<div id="login-modal" class="fixed inset-0 z-[200] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onclick="if (event.target === this) closeLoginModal()">
+    <div class="w-full max-w-sm rounded-xl border border-slate-700 bg-[#161b22] shadow-2xl">
+        <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
+                    <i class="fa-solid fa-shield-halved text-orange-400 text-sm"></i>
+                </div>
+                <div>
+                    <div class="text-sm font-bold text-white">Super Admin Sign In</div>
+                    <div class="text-[10px] text-slate-500">Sign in to manage accounts</div>
+                </div>
+            </div>
+            <button type="button" onclick="closeLoginModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <div id="login-modal-error" class="hidden mx-5 mt-4 px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[11px]"></div>
+
+        <form id="login-modal-form" class="p-5 space-y-3">
+            {% csrf_token %}
+            <div>
+                <label class="block text-[10px] uppercase tracking-wide text-slate-400 mb-1">Username</label>
+                <input type="text" name="username" required autocomplete="username" class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-orange-500" placeholder="admin">
+            </div>
+            <div>
+                <label class="block text-[10px] uppercase tracking-wide text-slate-400 mb-1">Password</label>
+                <input type="password" name="password" required autocomplete="current-password" class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-orange-500" placeholder="••••••••">
+            </div>
+            <button type="submit" id="login-modal-submit" class="w-full py-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-widest transition-colors">
+                <i class="fa-solid fa-right-to-bracket mr-1.5"></i> Sign In
+            </button>
+        </form>
+    </div>
+</div>
+<script>
+(function () {
+    var modal = document.getElementById('login-modal');
+    var form = document.getElementById('login-modal-form');
+    var errorBox = document.getElementById('login-modal-error');
+    var submitBtn = document.getElementById('login-modal-submit');
+    var pendingUrl = null;
+
+    window.openLoginModal = function (nextUrl) {
+        pendingUrl = nextUrl || window.location.href;
+        errorBox.classList.add('hidden');
+        errorBox.textContent = '';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        var username = form.querySelector('[name="username"]');
+        if (username) setTimeout(function () { username.focus(); }, 50);
+    };
+
+    window.closeLoginModal = function () {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    };
+
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        errorBox.classList.add('hidden');
+        submitBtn.disabled = true;
+        var body = new FormData(form);
+        body.append('next', pendingUrl || window.location.href);
+        try {
+            var res = await fetch('/login/?ajax=1', {
+                method: 'POST',
+                body: body,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            var data = await res.json();
+            if (data.ok) {
+                window.location.href = data.next || pendingUrl || window.location.href;
+                return;
+            }
+            errorBox.textContent = data.error || 'Invalid credentials.';
+            errorBox.classList.remove('hidden');
+        } catch (err) {
+            errorBox.textContent = 'Sign in failed. Please try again.';
+            errorBox.classList.remove('hidden');
+        }
+        submitBtn.disabled = false;
+    });
+})();
+</script>
