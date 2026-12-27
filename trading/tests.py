@@ -1723,6 +1723,14 @@ class ContentSiteTests(TestCase):
         self.assertIn("/automate-your-strategy/", body)
         self.assertIn("investment firms", body.lower())
         self.assertIn("hello@quantbots.co", body)
+        self.assertIn("BTCUSDT", body)
+        self.assertIn("gold trading bot", body.lower())
+        self.assertIn("PAXGUSDT", body)
+        self.assertIn("XAU", body)
+        self.assertIn("/strategies/stddev/", body)
+        self.assertIn("/strategies/renko/", body)
+        self.assertIn("/strategies/multitime/", body)
+        self.assertIn("Does QuantBots guarantee returns?", body)
 
     def test_automation_inquiry_api_validates_and_saves(self):
         payload = {

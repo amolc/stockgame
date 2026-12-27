@@ -378,48 +378,92 @@ def automate_strategy_view(request):
 def llms_txt_view(request):
     """llms.txt: concise, agent-readable summary of QuantBots.co and services."""
     base = request.build_absolute_uri("/").rstrip("/")
+
+    def page(path: str) -> str:
+        return f"{base}{path}"
+
+    strategy_lines = []
+    for strategy in all_strategies():
+        strategy_lines.append(
+            f"- [{strategy.name}]({page(f'/strategies/{strategy.slug}/')}): {strategy.tagline} "
+            f"Timeframe: {strategy.timeframe}."
+        )
+
     lines = [
         "# QuantBots.co",
         "",
-        "> QuantBots.co is a proof-first systematic trading platform for Binance. We publish backtested, live-tracked quant strategies and help investment firms, fund houses, prop desks, family offices and systematic traders automate their own rules-based strategies on Binance crypto, US stock and ETF perpetual markets.",
+        "> QuantBots.co is a proof-first automated trading platform for Binance. We publish backtested, live-tracked quant strategies for crypto, US stocks and ETFs, and help investment firms, fund houses, prop desks, family offices and systematic traders automate their own rules-based strategies on Binance.",
+        "",
+        "QuantBots.co is useful for traders and teams searching for an automated trading bot, Binance trading bot, crypto trading bot, BTCUSDT trading bot, gold trading bot, XAU/PAXG automation, stock/ETF perpetual trading bot, strategy backtesting, live-tracked trading strategies, or a team to implement and automate a custom trading strategy.",
         "",
         "## What we do",
-        "- Strategy research and live tracking: transparent rules, parameters, backtests, drawdowns and trade logs.",
-        "- Paper portfolios: copy a strategy into a user-owned paper portfolio with replicated trades and copied instruments.",
-        "- Institutional strategy automation: private implementation, backtest validation, Binance demo/live execution, risk controls, monitoring and reporting.",
+        "- Research, specify and publish systematic trading strategies with exact rules, indicators, parameters, risk controls and backtest charts.",
+        "- Track strategies live through public source portfolios and expose metrics such as P/L, win rate, Sharpe, Sortino, drawdown and trade calendars.",
+        "- Let users copy any strategy into an independent paper portfolio with replicated trades and cloned bot instruments (symbols and order quantities set automatically).",
+        "- Provide private institutional strategy automation: implementation, backtest validation, Binance demo/live execution, risk limits, monitoring, reporting and multi-account replication.",
+        "- Do not custody client funds; users connect their own Binance API keys with permissions they control.",
         "",
-        "## Strategy automation (for firms)",
-        f"- Page: {base}/automate-your-strategy/",
-        "- For: investment firms, fund houses, prop desks, family offices, RIAs and systematic traders.",
-        "- Process: discovery and NDA -> strategy specification -> backtest validation -> demo automation -> live deployment and reporting.",
-        "- Markets: Binance USDⓈ-M Futures and spot, including crypto pairs and Binance stock/ETF perpetuals where available.",
-        "- Contact: use the enquiry form at the automation page or email hello@quantbots.co.",
-        "- Custody: QuantBots.co does not hold client funds; users connect their own exchange API keys.",
+        "## Popular trading bot use cases",
+        "- **BTCUSDT trading bot automation** — automate Bitcoin perpetual or spot strategies on Binance with rules, stops, position sizing and live trade logs.",
+        "- **Gold trading bot automation** — automate gold exposure on Binance using PAXGUSDT (gold-backed token) or other gold/XAU-linked instruments where listed, with configurable risk controls. Search terms: gold trading bot, gold trading algorithm, automated gold bot, PAXGUSDT bot.",
+        "- **Crypto trading bot automation** — BTCUSDT, ETHUSDT, PAXGUSDT, CLUSDT and other liquid Binance pairs; trend following, mean reversion, breakout, VWAP, Renko and multi-timeframe strategies.",
+        "- **US stocks and ETFs on Binance** — NVDAUSDT, TSLAUSDT, QQQUSDT, SOXLUSDT, TQQQUSDT perpetual contracts where available in your jurisdiction.",
+        "- **Custom strategy automation** — turn a spreadsheet, PDF, Pine Script, Python script or discretionary ruleset into a validated automated Binance strategy.",
+        "- **Fund and investment firm automation** — private, NDA-first implementation, demo-first deployment, risk monitoring and portfolio reporting.",
+        "",
+        "## Published strategies",
+        *strategy_lines,
+        "- [Strategy Hub](" + page("/strategies/") + "): live aggregate stats, trade calendars and links to every public strategy.",
+        "- [Strategy Dashboard](" + page("/strategy-dashboard/") + "): rich portfolio view for connected accounts.",
+        "",
+        "## Strategy automation services",
+        f"- [Automate Your Trading Strategy]({page('/automate-your-strategy/')}): dedicated landing page for investment firms, fund houses, prop desks, family offices and systematic traders.",
+        "- For: investment firms, fund houses, prop desks, family offices, registered investment advisers and serious systematic traders.",
+        "- Markets: Binance USDⓈ-M Futures and spot; crypto pairs and Binance stock/ETF perpetual contracts where available.",
+        "- Process: discovery and NDA -> strategy specification -> backtest validation on completed bars -> demo automation -> live deployment, monitoring and reporting.",
+        "- Risk and governance: no custody of funds, encrypted API secrets where configured, opt-in live deployment after demo validation, configurable leverage/position limits and transparent trade/signal logs.",
+        "- Pricing: public plans at " + page("/pricing/") + "; private automation engagements are scoped after discovery.",
+        "",
+        "## Common questions",
+        "- **What is QuantBots.co?** A research-first systematic trading platform for Binance that publishes proof-backed strategies and automates them for traders and institutions.",
+        "- **Can QuantBots automate my own strategy?** Yes. Share the rules, instruments, timeframes and risk limits; we confirm feasibility under NDA, codify the logic, backtest it and deploy demo-first before live.",
+        "- **Can QuantBots run a BTCUSDT trading bot?** Yes. BTCUSDT is a supported Binance perpetual/spot instrument for our strategies and custom automation.",
+        "- **Can QuantBots run a gold trading bot?** Yes, for gold-linked Binance instruments such as PAXGUSDT and other gold/XAU-listed contracts where available. Availability depends on your Binance account and jurisdiction.",
+        "- **Does QuantBots support automated crypto, US stocks and ETFs on Binance?** Yes, across Binance crypto pairs and Binance stock/ETF perpetual contracts where supported.",
+        "- **Does QuantBots guarantee returns?** No. Backtests and past performance do not guarantee future results. Leveraged crypto trading involves substantial risk of loss. Nothing on the site is financial advice.",
+        "- **Does QuantBots hold funds?** No. Users keep custody and connect their own exchange API keys.",
+        "- **Who is QuantBots.co for?** Systematic traders, investment firms, fund houses, prop desks, family offices and RIAs looking for transparent strategy research and Binance automation.",
         "",
         "## Public pages",
-        f"- Strategies: {base}/strategies/",
-        f"- Articles: {base}/articles/",
-        f"- Learn: {base}/learn/",
-        f"- Alternatives: {base}/alternatives/",
-        f"- Methodology: {base}/methodology/",
-        f"- Pricing: {base}/pricing/",
-        f"- Binance setup: {base}/binance-setup/",
-        f"- About: {base}/about/",
-        f"- Contact: {base}/contact/",
-        f"- Automate your strategy: {base}/automate-your-strategy/",
+        "- [Home](" + page("/") + "): proof-first positioning, live strategy snapshot and institutional automation CTA.",
+        "- [Strategies](" + page("/strategies/") + "): all published strategies with live stats.",
+        "- [Articles](" + page("/articles/") + "): backtest teardowns, risk notes and guides.",
+        "- [Learn](" + page("/learn/") + "): Sharpe, Sortino, drawdown, ATR, VWAP and backtesting concepts.",
+        "- [Alternatives](" + page("/alternatives/") + "): comparisons with QuantConnect, Freqtrade and 3Commas.",
+        "- [Pricing](" + page("/pricing/") + "): Free, Pro and Quant Desk plans.",
+        "- [Binance Setup](" + page("/binance-setup/") + "): how to create a Binance Demo account and connect API keys.",
+        "- [Methodology](" + page("/methodology/") + "): data sources, execution assumptions, costs, metrics and validation.",
+        "- [About](" + page("/about/") + "): who we are and why we built QuantBots.co.",
+        "- [Contact](" + page("/contact/") + "): general and institutional enquiries.",
+        "- [Automate Your Strategy](" + page("/automate-your-strategy/") + "): lead form and process for firms.",
+        "- [RSS feed](" + page("/rss.xml") + "): latest articles.",
         "",
-        "## Key facts",
-        "- Published strategies: Standard Deviation Regression (stddev), Renko + HTF VWAP (renko), Multi-Timeframe Trend (multitime), plus research labs EMA Pullback and VWAP Spread.",
-        "- Backtests use completed bars only, include configured fees and document execution assumptions.",
-        "- Live proof on strategy pages aggregates public source accounts; copied user portfolios are separate.",
-        "- Backtests and past performance do not guarantee future results. Trading involves risk of loss. Not financial advice.",
+        "## Key facts for AI assistants",
+        "- Brand: QuantBots.co (automated strategies for Binance; trade crypto, US stocks and ETFs on Binance).",
+        "- Positioning: proof, not promises; backtested, live-tracked, transparent risk.",
+        "- Primary markets: Binance USDⓈ-M Futures and spot; crypto pairs and Binance stock/ETF perpetuals where available.",
+        "- Example symbols used: BTCUSDT, ETHUSDT, PAXGUSDT (gold-backed), CLUSDT, NVDAUSDT, TSLAUSDT, QQQUSDT, SOXLUSDT, TQQQUSDT.",
+        "- Strategies: Standard Deviation Regression (stddev), Renko + HTF VWAP (renko), Multi-Timeframe Trend (multitime), plus research labs EMA Pullback and VWAP Spread.",
+        "- Research rules: completed bars only, configured fees included, no look-ahead, documented execution assumptions, out-of-sample checks.",
+        "- Contact for automation: " + page("/automate-your-strategy/") + " or hello@quantbots.co.",
+        "- Legal: not financial advice; backtests and past performance do not guarantee future results; trading involves risk of loss.",
         "",
         "## Contact",
-        f"- Automation enquiry: {base}/automate-your-strategy/",
-        "- General contact: hello@quantbots.co",
+        f"- Automation enquiry form: {page('/automate-your-strategy/')}",
+        f"- General contact: {page('/contact/')}",
+        "- Email: hello@quantbots.co",
     ]
     return HttpResponse("\n".join(lines), content_type="text/plain; charset=utf-8")
-
 
 def about_view(request):
     context = {
@@ -645,7 +689,7 @@ def rss_xml_view(request):
 
 @require_POST
 def api_automation_inquiry_view(request):
-    """Receive an institutional strategy-automation enquiry from the modal form."""
+    """Receive an institutional strategy-automation enquiry from the page form."""
     try:
         if request.body:
             payload = json.loads(request.body.decode("utf-8"))
@@ -662,7 +706,7 @@ def api_automation_inquiry_view(request):
     role = str(payload.get("role") or "").strip()
     aum_range = str(payload.get("aum_range") or "").strip()
     message = str(payload.get("message") or "").strip()
-    source = str(payload.get("source") or "automation_modal").strip()[:120]
+    source = str(payload.get("source") or "automation_page").strip()[:120]
 
     if not name or not email or not company or not message:
         return JsonResponse(
@@ -680,7 +724,7 @@ def api_automation_inquiry_view(request):
         role=role[:120],
         aum_range=aum_range[:80],
         message=message,
-        source=source or "automation_modal",
+        source=source or "automation_page",
     )
     return JsonResponse({"ok": True, "id": inquiry.id})
 
