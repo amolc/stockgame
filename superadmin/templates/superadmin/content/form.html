@@ -1,0 +1,55 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}{% if mode == 'create' %}New {{ config.singular|lower }}{% else %}Edit {{ config.singular|lower }}{% endif %}{% endblock %}
+{% block page_subtitle %}{% if mode == 'edit' %}{{ item.meta.title|default:item.slug }}{% else %}{{ config.label }}{% endif %}{% endblock %}
+
+{% block content %}
+<form method="post" class="max-w-5xl space-y-4">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <div class="px-4 py-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-300 text-xs">
+        {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+            <h2 class="text-sm font-bold text-white"><i class="fa-solid {{ config.icon }} text-orange-400 mr-2"></i>Metadata</h2>
+            {% if mode == 'edit' %}
+            <a href="{{ config.public_prefix }}{{ item.slug }}/" target="_blank" class="text-[11px] font-bold uppercase tracking-wider text-cyan-400 hover:text-cyan-300">
+                Preview <i class="fa-solid fa-arrow-up-right-from-square ml-1"></i>
+            </a>
+            {% endif %}
+        </div>
+        <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            {% if mode == 'edit' %}
+            <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1.5">Slug</label>
+                <div class="w-full rounded-lg border border-slate-800 bg-[#0a0e14] px-3 py-2 text-sm font-mono text-slate-400">{{ item.slug }}</div>
+                <p class="text-[11px] text-slate-500 mt-1.5">content/{{ collection_key }}/{{ item.slug }}.md</p>
+            </div>
+            {% endif %}
+            {% for field in form %}
+                {% if field.name == 'description' or field.name == 'excerpt' or field.name == 'body' or field.name == 'extra' %}
+                <div class="md:col-span-2">
+                    {% include "superadmin/_field.html" with field=field %}
+                </div>
+                {% else %}
+                    {% include "superadmin/_field.html" with field=field %}
+                {% endif %}
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="flex items-center justify-between gap-3">
+        {% if mode == 'edit' %}
+        <a href="{% url 'superadmin:content_delete' collection_key item.slug %}" class="text-xs font-bold uppercase tracking-wider text-rose-400 hover:text-rose-300"><i class="fa-solid fa-trash mr-1"></i> Delete file</a>
+        {% else %}<span></span>{% endif %}
+        <div class="flex items-center gap-2">
+            <a href="{% url 'superadmin:content_list' collection_key %}" class="px-4 py-2 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-white">Cancel</a>
+            <button type="submit" class="px-5 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider">
+                {% if mode == 'create' %}Create file{% else %}Save &amp; publish{% endif %}
+            </button>
+        </div>
+    </div>
+</form>
+{% endblock %}

@@ -1,0 +1,83 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}Inquiry from {{ inquiry.name }}{% endblock %}
+{% block page_subtitle %}{{ inquiry.get_kind_display }} · {{ inquiry.created_at|date:"Y-m-d H:i" }}{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl space-y-4">
+    <div class="flex items-center gap-2">
+        <a href="{% url 'superadmin:inquiries' %}" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-white">
+            <i class="fa-solid fa-arrow-left"></i> Inbox
+        </a>
+        {% if inquiry.is_handled %}
+        <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">Handled</span>
+        {% else %}
+        <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-orange-500/15 text-orange-300 border border-orange-500/30">New</span>
+        {% endif %}
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Message -->
+        <div class="lg:col-span-2 bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-message text-orange-400 mr-2"></i>Message</h2>
+                <span class="text-[11px] text-slate-500">{{ inquiry.created_at|date:"l, d M Y H:i" }}</span>
+            </div>
+            <div class="p-5">
+                <p class="text-sm text-slate-200 leading-relaxed whitespace-pre-line">{{ inquiry.message }}</p>
+            </div>
+        </div>
+
+        <!-- Contact + actions -->
+        <div class="space-y-4">
+            <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-800">
+                    <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-address-card text-orange-400 mr-2"></i>Contact</h2>
+                </div>
+                <dl class="p-5 space-y-3 text-sm">
+                    <div>
+                        <dt class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Name</dt>
+                        <dd class="text-white">{{ inquiry.name }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Email</dt>
+                        <dd><a href="mailto:{{ inquiry.email }}" class="text-cyan-400 hover:text-cyan-300 break-all">{{ inquiry.email }}</a></dd>
+                    </div>
+                    {% if inquiry.company %}
+                    <div><dt class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Company</dt><dd class="text-slate-300">{{ inquiry.company }}</dd></div>
+                    {% endif %}
+                    {% if inquiry.role %}
+                    <div><dt class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Role</dt><dd class="text-slate-300">{{ inquiry.role }}</dd></div>
+                    {% endif %}
+                    {% if inquiry.aum_range %}
+                    <div><dt class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">AUM range</dt><dd class="text-slate-300">{{ inquiry.aum_range }}</dd></div>
+                    {% endif %}
+                    <div><dt class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Form</dt><dd class="text-slate-300">{{ inquiry.get_kind_display }}</dd></div>
+                    {% if inquiry.source %}
+                    <div><dt class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Source</dt><dd class="text-slate-400 text-xs font-mono">{{ inquiry.source }}</dd></div>
+                    {% endif %}
+                </dl>
+            </div>
+
+            <div class="bg-[#0d1117] border border-slate-800 rounded-xl p-5 space-y-3">
+                <a href="mailto:{{ inquiry.email }}?subject=Re: {{ inquiry.get_kind_display|urlencode }}"
+                   class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider">
+                    <i class="fa-solid fa-reply"></i> Reply by email
+                </a>
+                <form method="post" action="{% url 'superadmin:inquiry_toggle' inquiry.id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-300 hover:border-emerald-500/60 hover:text-emerald-300">
+                        {% if inquiry.is_handled %}
+                        <i class="fa-solid fa-rotate-left"></i> Reopen inquiry
+                        {% else %}
+                        <i class="fa-solid fa-check"></i> Mark as handled
+                        {% endif %}
+                    </button>
+                </form>
+                <a href="{% url 'superadmin:inquiry_delete' inquiry.id %}" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-800 text-xs font-bold uppercase tracking-wider text-rose-400 hover:border-rose-500/50 hover:bg-rose-500/5">
+                    <i class="fa-solid fa-trash"></i> Delete
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

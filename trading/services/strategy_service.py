@@ -357,7 +357,7 @@ class StrategyService:
                 cum_pnl += net_pnl
                 peak_pnl = max(peak_pnl, cum_pnl)
                 max_dd = max(max_dd, peak_pnl - cum_pnl)
-                outcome_tag = "WIN" if net_pnl > 0 else "STOPLOSS"
+                outcome_tag = "WIN" if net_pnl > 0 else "LOSS"
                 tagged_exit = f"[{outcome_tag} | ${net_pnl:+,.2f}] {reason}"
                 trades.append({
                     "id": open_pos["id"],

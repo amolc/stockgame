@@ -40,6 +40,13 @@ Run a single trading cycle to verify Binance connection, EMA calculations, and d
 .\venv\Scripts\python.exe manage.py test_cycle
 ```
 
+### 1b. Backtest the Multi-Timeframe Strategy
+Run the audited exit engine over train / out-of-sample / recent windows (public Binance data):
+```bash
+python manage.py backtest_mtf --limit 6000
+python manage.py backtest_mtf --symbols BTCUSDT,ETHUSDT --mode momentum
+```
+
 ### 2. Run the 24/7 Background Trading Worker Daemon
 Runs continuously in the background, checking candles and executing crossover trades:
 ```bash
@@ -51,6 +58,8 @@ Runs continuously in the background, checking candles and executing crossover tr
 .\venv\Scripts\python.exe manage.py runserver 127.0.0.1:8080
 ```
 - **Web Dashboard:** [http://127.0.0.1:8080/](http://127.0.0.1:8080/)
+- **Super Admin panel:** [http://127.0.0.1:8080/superadmin/](http://127.0.0.1:8080/superadmin/)
+  *(Staff/superuser login only — manage users, strategies, trading accounts, contact/automation inquiries and all Markdown content.)*
 - **Django Admin:** [http://127.0.0.1:8080/admin/](http://127.0.0.1:8080/admin/)  
   *(Default Credentials: Username: `admin` | Password: `admin123`)*
 - **JSON API Status:** [http://127.0.0.1:8080/api/status/](http://127.0.0.1:8080/api/status/)

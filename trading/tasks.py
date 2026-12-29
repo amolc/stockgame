@@ -192,6 +192,7 @@ def _run_bot_cycle_locked(
             adx_period=int(params.get('adx_period', 14)),
             entry_buffer_sigma=float(params.get('entry_buffer_sigma', 0.0)),
             band_cross_sigma=float(params.get('band_cross_sigma', 0.0)),
+            state_require_slope=bool(params.get('state_require_slope', False)),
             min_distance=min_dist,
             stop_loss_sigma=float(params.get('stop_loss_sigma', 1.0)),
             trail_sigma=float(params.get('trail_sigma', 1.0)),
@@ -205,8 +206,9 @@ def _run_bot_cycle_locked(
             open_stop_price=float(open_trade.stop_price) if (open_trade and open_trade.stop_price is not None) else None,
             open_target_price=float(open_trade.target_price) if (open_trade and open_trade.target_price is not None) else None,
         )
-        if vol_stop:
-            signal_data["vol_stop_distance"] = vol_stop
+        # Use the same stop the strategy/backtest uses (wider of the sigma stop
+        # and the volatility floor) instead of the floor alone.
+        signal_data["vol_stop_distance"] = signal_data.get("stop_distance") or vol_stop or 0.0
     elif strat == 'renko':
         from trading.services.renko_strategy_service import RenkoStrategyService
         from trading.services import volatility
@@ -248,8 +250,7 @@ def _run_bot_cycle_locked(
             df_1m=df_1m,
             interval=bot.interval,
         )
-        if vol_stop:
-            signal_data["vol_stop_distance"] = vol_stop
+        signal_data["vol_stop_distance"] = signal_data.get("stop_distance") or vol_stop or 0.0
     elif strat == 'multi_timeframe':
         from trading.services.multi_timeframe_strategy_service import MultiTimeframeStrategyService
         signal_data = MultiTimeframeStrategyService.evaluate_latest_signal(

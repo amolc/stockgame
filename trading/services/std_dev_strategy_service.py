@@ -96,6 +96,7 @@ class StdDevStrategyService:
         adx_period: int = 14,
         entry_buffer_sigma: float = 0.0,
         band_cross_sigma: float = 0.0,
+        state_require_slope: bool = False,
     ) -> pd.DataFrame:
         """Compute regression bands, entry/exit VWAPs, and next-candle-confirmed signals."""
         n = len(df)
@@ -268,6 +269,9 @@ class StdDevStrategyService:
             # rolling entry VWAP and the HTF (e.g. 15m) VWAP.
             buy_state = (out["close"] > out["vwap"]) & above_1h & adx_ok
             sell_state = (out["close"] < out["vwap"]) & below_1h & adx_ok
+            if state_require_slope:
+                buy_state = buy_state & (out["slope"] == "positive")
+                sell_state = sell_state & (out["slope"] == "negative")
         else:
             buy_state = pos_trend & buy_confirm & above_1h & adx_ok
             sell_state = neg_trend & sell_confirm & below_1h & adx_ok
@@ -741,6 +745,8 @@ class StdDevStrategyService:
         adx_period: int = 14,
         entry_buffer_sigma: float = 0.0,
         band_cross_sigma: float = 0.0,
+        state_require_slope: bool = False,
+        use_hard_target: bool = False,
         min_distance: float = 0.0,
     ) -> Dict[str, Any]:
         """Evaluate the latest fully closed candle (row -2) for StdDev Regression."""
@@ -765,7 +771,14 @@ class StdDevStrategyService:
             adx_period=adx_period,
             entry_buffer_sigma=entry_buffer_sigma,
             band_cross_sigma=band_cross_sigma,
+            state_require_slope=state_require_slope,
         )
+        # Heikin-Ashi is used only for indicators/signals. Execution, stops and
+        # PnL must use the real traded OHLC, otherwise fills happen at synthetic
+        # prices that do not exist on the exchange.
+        if len(df_calc) == len(df):
+            for _col in ("open", "high", "low", "close"):
+                df_calc[_col] = df[_col].to_numpy(dtype=float)
         row = df_calc.iloc[-2]
         close_p = float(row["close"])
         mid_p = float(row["middle"])
@@ -946,28 +959,32 @@ class StdDevStrategyService:
                 reason = f"{slope_txt} | SELL (VWAP Cross) | {ladder_txt} | {stop_txt}"
 
         target_distance = None
+        hard_stop_dist = None
         if signal in ("BUY", "SELL"):
-            # Zone-aware target: enter in 0-1sigma -> TP at 2sigma; enter 1-2sigma
-            # -> TP at 3sigma; etc. This keeps the TP beyond the entry zone so a
-            # trade that opens already extended is not stopped/targeted by noise.
-            try:
-                midf = float(row["middle"])
-                devf = float(row["deviation"])
-                if devf > 0:
-                    dist_sigma = abs(float(eval_price) - midf) / devf
-                    zone = int(max(0.0, dist_sigma))  # floor of how many sigma out
-                    n_sigma = zone + 2
-                    band = (midf + n_sigma * devf) if signal == "BUY" else (midf - n_sigma * devf)
-                    target_distance = abs(band - float(eval_price))
-            except (TypeError, ValueError, KeyError):
-                target_distance = None
-            if min_distance and float(min_distance) > 0:
-                target_distance = max(target_distance or 0.0, float(min_distance))
+            if use_hard_target:
+                # Optional zone-aware target. Disabled by default: the fixed TP
+                # cut winners short, so the profit guard / VWAP exit manages the
+                # trade instead.
+                try:
+                    midf = float(row["middle"])
+                    devf = float(row["deviation"])
+                    if devf > 0:
+                        dist_sigma = abs(float(eval_price) - midf) / devf
+                        zone = int(max(0.0, dist_sigma))
+                        n_sigma = zone + 2
+                        band = (midf + n_sigma * devf) if signal == "BUY" else (midf - n_sigma * devf)
+                        target_distance = abs(band - float(eval_price))
+                except (TypeError, ValueError, KeyError):
+                    target_distance = None
+                if min_distance and float(min_distance) > 0:
+                    target_distance = max(target_distance or 0.0, float(min_distance))
 
             entry_dev = float(row["deviation"])
-            hard_stop_dist = float(vol_stop_distance or 0.0)
-            if hard_stop_dist <= 0 and stop_loss_sigma and float(stop_loss_sigma) > 0:
-                hard_stop_dist = float(stop_loss_sigma) * entry_dev
+            sigma_stop = float(stop_loss_sigma) * entry_dev if (stop_loss_sigma and float(stop_loss_sigma) > 0) else 0.0
+            # The hard stop is the wider of the strategy's sigma stop and the
+            # volatility floor. Using the floor alone made live stops ~4x tighter
+            # than the backtest and what the signal plan displayed.
+            hard_stop_dist = max(sigma_stop, float(vol_stop_distance or 0.0))
             stop_px = close_p - hard_stop_dist if signal == "BUY" else close_p + hard_stop_dist
             target_px = (close_p + (target_distance or 0.0)) if signal == "BUY" else (close_p - (target_distance or 0.0))
             plan_bits = []
@@ -994,6 +1011,7 @@ class StdDevStrategyService:
             "degree": round(float(row["degree"]), 1),
             "is_intrabar_exit": is_intrabar_exit,
             "trailing_note": trailing_note,
+            "stop_distance": hard_stop_dist if signal in ("BUY", "SELL") else None,
             "target_distance": target_distance,
             "details": details,
         }
@@ -1035,6 +1053,8 @@ class StdDevStrategyService:
         adx_period: int = 14,
         entry_buffer_sigma: float = 0.0,
         band_cross_sigma: float = 0.0,
+        state_require_slope: bool = False,
+        use_hard_target: bool = False,
         min_distance: float = 0.0,
     ) -> Dict[str, Any]:
         """Run a backtest of the StandardDeviation regression channel strategy.
@@ -1067,7 +1087,14 @@ class StdDevStrategyService:
             adx_period=adx_period,
             entry_buffer_sigma=entry_buffer_sigma,
             band_cross_sigma=band_cross_sigma,
+            state_require_slope=state_require_slope,
         )
+        # Heikin-Ashi is used only for indicators/signals. Execution, stops and
+        # PnL must use the real traded OHLC, otherwise fills happen at synthetic
+        # prices that do not exist on the exchange.
+        if len(df_calc) == len(df):
+            for _col in ("open", "high", "low", "close"):
+                df_calc[_col] = df[_col].to_numpy(dtype=float)
 
         open_pos: Optional[Dict[str, Any]] = None
         trades: List[Dict[str, Any]] = []
@@ -1093,6 +1120,19 @@ class StdDevStrategyService:
             long_ok = bias >= 0
             short_ok = bias <= 0
 
+            calc_dev = float(row["deviation"])
+            calc_mid = float(row["middle"])
+            calc_stop_dist = max(float(stop_loss_sigma or 0) * calc_dev, float(min_distance or 0))
+            calc_target_dist = 0.0
+            if use_hard_target and calc_dev > 0:
+                zone = int(max(0.0, abs(close_p - calc_mid) / calc_dev))
+                band = (
+                    calc_mid + (zone + 2) * calc_dev
+                    if close_p >= calc_mid
+                    else calc_mid - (zone + 2) * calc_dev
+                )
+                calc_target_dist = abs(band - close_p)
+
             if open_pos is None:
                 if not pd.isna(row["buy_signal"]) and long_ok:
                     trade_seq += 1
@@ -1107,14 +1147,20 @@ class StdDevStrategyService:
                         "id": trade_seq,
                         "symbol": symbol,
                         "side": "LONG",
-                        "trail_state": {"entry_price": close_p, "entry_dev": float(row["deviation"]), "entry_degree": float(row["degree"])},
+                        "trail_state": {
+                            "entry_price": close_p,
+                            "entry_dev": entry_dev,
+                            "entry_degree": float(row["degree"]),
+                            "hard_stop": close_p - calc_stop_dist,
+                            **({"hard_target": close_p + calc_target_dist} if calc_target_dist > 0 else {}),
+                        },
                         "entry_time": ts.isoformat(),
                         "entry_price": close_p,
                         "quantity": qty,
                         "cost": qty * close_p,
                         "entry_fee": qty * close_p * fee_pct,
-                        "stop_price": round(close_p - max(float(stop_loss_sigma or 0) * entry_dev, float(min_distance or 0)), 6),
-                        "target_price": None,
+                        "stop_price": round(close_p - calc_stop_dist, 6),
+                        "target_price": round(close_p + calc_target_dist, 6) if calc_target_dist > 0 else None,
                         "notes": reason,
                     }
                     signals.append({
@@ -1141,14 +1187,20 @@ class StdDevStrategyService:
                         "id": trade_seq,
                         "symbol": symbol,
                         "side": "SHORT",
-                        "trail_state": {"entry_price": close_p, "entry_dev": float(row["deviation"]), "entry_degree": float(row["degree"])},
+                        "trail_state": {
+                            "entry_price": close_p,
+                            "entry_dev": entry_dev,
+                            "entry_degree": float(row["degree"]),
+                            "hard_stop": close_p + calc_stop_dist,
+                            **({"hard_target": close_p - calc_target_dist} if calc_target_dist > 0 else {}),
+                        },
                         "entry_time": ts.isoformat(),
                         "entry_price": close_p,
                         "quantity": qty,
                         "cost": qty * close_p,
                         "entry_fee": qty * close_p * fee_pct,
-                        "stop_price": round(close_p + max(float(stop_loss_sigma or 0) * entry_dev, float(min_distance or 0)), 6),
-                        "target_price": None,
+                        "stop_price": round(close_p + calc_stop_dist, 6),
+                        "target_price": round(close_p - calc_target_dist, 6) if calc_target_dist > 0 else None,
                         "notes": reason,
                     }
                     signals.append({
@@ -1191,7 +1243,7 @@ class StdDevStrategyService:
                     cum_pnl += net_pnl
                     peak_pnl = max(peak_pnl, cum_pnl)
                     max_dd = max(max_dd, peak_pnl - cum_pnl)
-                    outcome_tag = "WIN" if net_pnl > 0 else "STOPLOSS"
+                    outcome_tag = "WIN" if net_pnl > 0 else "LOSS"
                     tagged_exit = f"[{outcome_tag} | ${net_pnl:+,.2f}] {exit_reason}"
                     trades.append({
                         "id": open_pos["id"],
@@ -1245,14 +1297,16 @@ class StdDevStrategyService:
                                 "entry_price": close_p,
                                 "entry_dev": float(row["deviation"]),
                                 "entry_degree": float(row["degree"]),
+                                "hard_stop": close_p - calc_stop_dist if new_side == "LONG" else close_p + calc_stop_dist,
+                                **({"hard_target": close_p + calc_target_dist if new_side == "LONG" else close_p - calc_target_dist} if calc_target_dist > 0 else {}),
                             },
                             "entry_time": ts.isoformat(),
                             "entry_price": close_p,
                             "quantity": qty,
                             "cost": entry_cost,
                             "entry_fee": entry_cost * fee_pct,
-                            "stop_price": round(close_p - max(float(stop_loss_sigma or 0) * float(row["deviation"]), float(min_distance or 0)), 6) if new_side == "LONG" else round(close_p + max(float(stop_loss_sigma or 0) * float(row["deviation"]), float(min_distance or 0)), 6),
-                            "target_price": None,
+                            "stop_price": round(close_p - calc_stop_dist if new_side == "LONG" else close_p + calc_stop_dist, 6),
+                            "target_price": round(close_p + calc_target_dist if new_side == "LONG" else close_p - calc_target_dist, 6) if calc_target_dist > 0 else None,
                             "notes": flip_note,
                         }
                         signals.append({

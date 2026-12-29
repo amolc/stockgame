@@ -1,0 +1,193 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_subtitle %}Users, strategies and accounts at a glance{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+    <a href="{% url 'superadmin:users' %}" class="group bg-[#0d1117] border border-slate-800 rounded-xl p-5 hover:border-orange-500/60 transition-colors">
+        <div class="flex items-start justify-between">
+            <div>
+                <div class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Users</div>
+                <div class="text-3xl font-black text-white mt-2">{{ stats.users_total }}</div>
+                <div class="text-[11px] text-slate-500 mt-1">{{ stats.users_active }} active · {{ stats.users_staff }} with admin access</div>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-orange-600/10 border border-orange-500/30 text-orange-400 flex items-center justify-center">
+                <i class="fa-solid fa-users"></i>
+            </div>
+        </div>
+    </a>
+
+    <a href="{% url 'superadmin:strategies' %}" class="group bg-[#0d1117] border border-slate-800 rounded-xl p-5 hover:border-orange-500/60 transition-colors">
+        <div class="flex items-start justify-between">
+            <div>
+                <div class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Strategies</div>
+                <div class="text-3xl font-black text-white mt-2">{{ stats.strategies_total }}</div>
+                <div class="text-[11px] text-slate-500 mt-1">{{ stats.strategies_active }} active in the catalogue</div>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-cyan-600/10 border border-cyan-500/30 text-cyan-400 flex items-center justify-center">
+                <i class="fa-solid fa-chart-line"></i>
+            </div>
+        </div>
+    </a>
+
+    <a href="{% url 'superadmin:accounts' %}" class="group bg-[#0d1117] border border-slate-800 rounded-xl p-5 hover:border-orange-500/60 transition-colors">
+        <div class="flex items-start justify-between">
+            <div>
+                <div class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Trading accounts</div>
+                <div class="text-3xl font-black text-white mt-2">{{ stats.accounts_total }}</div>
+                <div class="text-[11px] text-slate-500 mt-1">{{ stats.accounts_active }} active · {{ stats.bots_total }} bots</div>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-emerald-600/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+                <i class="fa-solid fa-wallet"></i>
+            </div>
+        </div>
+    </a>
+
+    <div class="bg-[#0d1117] border border-slate-800 rounded-xl p-5">
+        <div class="flex items-start justify-between">
+            <div>
+                <div class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Closed-trade PnL</div>
+                <div class="text-3xl font-black mt-2 {% if stats.pnl_total >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">
+                    ${{ stats.pnl_total|floatformat:2 }}
+                </div>
+                <div class="text-[11px] text-slate-500 mt-1">{{ stats.trades_open }} open · {{ stats.trades_closed }} closed</div>
+            </div>
+            <div class="w-10 h-10 rounded-lg bg-violet-600/10 border border-violet-500/30 text-violet-400 flex items-center justify-center">
+                <i class="fa-solid fa-chart-pie"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if stats.inquiries_open %}
+<div class="mt-4 flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-4 rounded-xl border border-orange-500/40 bg-orange-500/5">
+    <div class="w-10 h-10 rounded-lg bg-orange-600/15 border border-orange-500/40 text-orange-400 flex items-center justify-center flex-shrink-0">
+        <i class="fa-solid fa-inbox"></i>
+    </div>
+    <div class="flex-1">
+        <div class="text-sm font-bold text-white">{{ stats.inquiries_open }} unhandled inquir{{ stats.inquiries_open|pluralize:"y,ies" }}</div>
+        <div class="text-[11px] text-slate-400">{{ stats.inquiries_open_contact }} contact · {{ stats.inquiries_open_automation }} strategy automation</div>
+    </div>
+    <a href="{% url 'superadmin:inquiries' %}?status=open" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider">
+        Open inbox <i class="fa-solid fa-arrow-right"></i>
+    </a>
+</div>
+{% endif %}
+
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-4 mt-4">
+    <!-- Recent accounts -->
+    <div class="xl:col-span-2 bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+            <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-wallet text-orange-400 mr-2"></i>Recently updated accounts</h2>
+            <a href="{% url 'superadmin:accounts' %}" class="text-[11px] font-bold uppercase tracking-wider text-orange-400 hover:text-white">View all</a>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="data-table w-full text-sm">
+                <thead class="bg-[#0a0e14]">
+                    <tr>
+                        <th class="text-left px-5 py-3">Account</th>
+                        <th class="text-left px-5 py-3">Environment</th>
+                        <th class="text-left px-5 py-3">Owner</th>
+                        <th class="text-right px-5 py-3">Bots</th>
+                        <th class="text-right px-5 py-3">Status</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/80">
+                    {% for account in recent_accounts %}
+                    <tr>
+                        <td class="px-5 py-3">
+                            <a href="{% url 'superadmin:account_edit' account.id %}" class="font-semibold text-white hover:text-orange-400">{{ account.name }}</a>
+                            <div class="text-[11px] text-slate-500 font-mono">{{ account.slug }}</div>
+                        </td>
+                        <td class="px-5 py-3 text-slate-300">{{ account.environment }} <span class="text-slate-600">/ {{ account.market }}</span></td>
+                        <td class="px-5 py-3 text-slate-400">{{ account.user.username|default:"—" }}</td>
+                        <td class="px-5 py-3 text-right font-mono text-slate-300">{{ account.bots_count }}</td>
+                        <td class="px-5 py-3 text-right">
+                            {% if account.is_active %}
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">Active</span>
+                            {% else %}
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-500/10 text-slate-400 border border-slate-600">Paused</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="px-5 py-10 text-center text-slate-500">No accounts yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Recent users / strategies -->
+    <div class="space-y-4">
+        <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+                <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-user-plus text-orange-400 mr-2"></i>New users</h2>
+                <a href="{% url 'superadmin:users' %}" class="text-[11px] font-bold uppercase tracking-wider text-orange-400 hover:text-white">All</a>
+            </div>
+            <ul class="divide-y divide-slate-800/80">
+                {% for u in recent_users %}
+                <li class="flex items-center justify-between px-5 py-3">
+                    <div class="min-w-0">
+                        <div class="text-sm text-white truncate">{{ u.username }}</div>
+                        <div class="text-[11px] text-slate-500 truncate">{{ u.email|default:"no email" }}</div>
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-shrink-0">
+                        {% if u.is_superuser %}<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30">SU</span>{% endif %}
+                        {% if u.is_staff %}<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">STAFF</span>{% endif %}
+                    </div>
+                </li>
+                {% empty %}
+                <li class="px-5 py-8 text-center text-slate-500 text-sm">No users yet.</li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+                <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-inbox text-orange-400 mr-2"></i>Inbox</h2>
+                <a href="{% url 'superadmin:inquiries' %}" class="text-[11px] font-bold uppercase tracking-wider text-orange-400 hover:text-white">All</a>
+            </div>
+            <ul class="divide-y divide-slate-800/80">
+                {% for i in recent_inquiries %}
+                <li class="px-5 py-3">
+                    <a href="{% url 'superadmin:inquiry_detail' i.id %}" class="block group">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-sm text-white truncate group-hover:text-orange-400">{{ i.name }}</span>
+                            {% if i.is_handled %}
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">DONE</span>
+                            {% else %}
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30">NEW</span>
+                            {% endif %}
+                        </div>
+                        <div class="text-[11px] text-slate-500 truncate">{{ i.get_kind_display }} · {{ i.message|truncatechars:50 }}</div>
+                    </a>
+                </li>
+                {% empty %}
+                <li class="px-5 py-8 text-center text-slate-500 text-sm">No inquiries yet.</li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+                <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-chart-line text-orange-400 mr-2"></i>Strategies</h2>
+                <a href="{% url 'superadmin:strategies' %}" class="text-[11px] font-bold uppercase tracking-wider text-orange-400 hover:text-white">All</a>
+            </div>
+            <ul class="divide-y divide-slate-800/80">
+                {% for s in recent_strategies %}
+                <li class="flex items-center justify-between px-5 py-3">
+                    <div class="min-w-0">
+                        <div class="text-sm text-white truncate">{{ s.name }}</div>
+                        <div class="text-[11px] text-slate-500 font-mono truncate">{{ s.slug }}</div>
+                    </div>
+                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:{{ s.accent|default:'#f97316' }}"></span>
+                </li>
+                {% empty %}
+                <li class="px-5 py-8 text-center text-slate-500 text-sm">No strategies yet.</li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}

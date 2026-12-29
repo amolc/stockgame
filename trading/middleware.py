@@ -6,6 +6,7 @@ APP_NOINDEX_PREFIXES = (
     "/compare/",
     "/api/",
     "/strategy-dashboard/",
+    "/superadmin/",
 )
 APP_NOINDEX_EXACT = {"/login/", "/signup/"}
 

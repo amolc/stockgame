@@ -1,0 +1,39 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}{% if mode == 'create' %}New user{% else %}Edit user{% endif %}{% endblock %}
+{% block page_subtitle %}{% if mode == 'create' %}Create a platform user{% else %}{{ object.username }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl">
+    <form method="post" class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+        {% csrf_token %}
+        <div class="px-5 py-4 border-b border-slate-800">
+            <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-user text-orange-400 mr-2"></i>Account details</h2>
+            <p class="text-[11px] text-slate-500 mt-1">Staff and superuser flags grant access to this panel and the internal APIs.</p>
+        </div>
+
+        {% if form.non_field_errors %}
+        <div class="mx-5 mt-4 px-4 py-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-300 text-xs">
+            {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            {% for field in form %}
+                {% include "superadmin/_field.html" with field=field %}
+            {% endfor %}
+        </div>
+
+        <div class="px-5 py-4 border-t border-slate-800 flex items-center justify-between gap-3">
+            {% if mode == 'edit' %}
+            <a href="{% url 'superadmin:user_delete' object.id %}" class="text-xs font-bold uppercase tracking-wider text-rose-400 hover:text-rose-300"><i class="fa-solid fa-trash mr-1"></i> Delete user</a>
+            {% else %}<span></span>{% endif %}
+            <div class="flex items-center gap-2">
+                <a href="{% url 'superadmin:users' %}" class="px-4 py-2 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-white">Cancel</a>
+                <button type="submit" class="px-5 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider">
+                    {% if mode == 'create' %}Create user{% else %}Save changes{% endif %}
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+{% endblock %}

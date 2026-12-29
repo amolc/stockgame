@@ -1,0 +1,107 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}Inbox{% endblock %}
+{% block page_subtitle %}Contact and strategy-automation form submissions{% endblock %}
+
+{% block content %}
+<div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+    <div class="px-5 pt-4 border-b border-slate-800">
+        <div class="flex flex-col lg:flex-row lg:items-center gap-3 pb-4">
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{% url 'superadmin:inquiries' %}{% if q %}?q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider border {% if not kind and not status %}border-orange-500/60 bg-orange-500/10 text-orange-300{% else %}border-slate-700 text-slate-400 hover:text-white{% endif %}">
+                    All <span class="font-mono text-slate-500">{{ counts.all }}</span>
+                </a>
+                <a href="{% url 'superadmin:inquiries' %}?status=open{% if q %}&q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider border {% if status == 'open' %}border-orange-500/60 bg-orange-500/10 text-orange-300{% else %}border-slate-700 text-slate-400 hover:text-white{% endif %}">
+                    Unhandled <span class="font-mono text-slate-500">{{ counts.open }}</span>
+                </a>
+                <a href="{% url 'superadmin:inquiries' %}?kind=contact{% if q %}&q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider border {% if kind == 'contact' %}border-orange-500/60 bg-orange-500/10 text-orange-300{% else %}border-slate-700 text-slate-400 hover:text-white{% endif %}">
+                    Contact <span class="font-mono text-slate-500">{{ counts.contact }}</span>
+                </a>
+                <a href="{% url 'superadmin:inquiries' %}?kind=automation{% if q %}&q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider border {% if kind == 'automation' %}border-orange-500/60 bg-orange-500/10 text-orange-300{% else %}border-slate-700 text-slate-400 hover:text-white{% endif %}">
+                    Automation <span class="font-mono text-slate-500">{{ counts.automation }}</span>
+                </a>
+                <a href="{% url 'superadmin:inquiries' %}?status=handled{% if q %}&q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider border {% if status == 'handled' %}border-orange-500/60 bg-orange-500/10 text-orange-300{% else %}border-slate-700 text-slate-400 hover:text-white{% endif %}">
+                    Handled
+                </a>
+                <span class="hidden xl:inline text-slate-700 px-1">|</span>
+                <a href="/contact/" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:text-cyan-300">Contact form <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i></a>
+                <a href="/automate-your-strategy/" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:text-cyan-300">Automation form <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i></a>
+            </div>
+            <form method="get" class="flex items-center gap-2 ml-auto">
+                {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+                {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+                    <input type="search" name="q" value="{{ q }}" placeholder="Search name, email or message…"
+                           class="w-64 rounded-lg border border-slate-700 bg-[#0a0e14] pl-9 pr-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-orange-500 focus:outline-none">
+                </div>
+                <button type="submit" class="px-3 py-2 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-300 hover:border-orange-500 hover:text-white">Go</button>
+                {% if q %}<a href="{% url 'superadmin:inquiries' %}" class="text-xs text-slate-500 hover:text-orange-400">Clear</a>{% endif %}
+            </form>
+        </div>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="data-table w-full text-sm">
+            <thead class="bg-[#0a0e14]">
+                <tr>
+                    <th class="text-left px-5 py-3">From</th>
+                    <th class="text-left px-5 py-3">Type</th>
+                    <th class="text-left px-5 py-3">Context</th>
+                    <th class="text-left px-5 py-3">Message</th>
+                    <th class="text-left px-5 py-3">Received</th>
+                    <th class="text-left px-5 py-3">Status</th>
+                    <th class="text-right px-5 py-3">Open</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/80">
+                {% for i in page_obj %}
+                <tr class="{% if not i.is_handled %}bg-orange-500/[0.03]{% endif %}">
+                    <td class="px-5 py-3">
+                        <div class="font-semibold text-white">{{ i.name }}</div>
+                        <a href="mailto:{{ i.email }}" class="text-[11px] text-cyan-400 hover:text-cyan-300">{{ i.email }}</a>
+                    </td>
+                    <td class="px-5 py-3">
+                        {% if i.kind == 'automation' %}
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-violet-500/15 text-violet-300 border border-violet-500/30">Automation</span>
+                        {% else %}
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">Contact</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-5 py-3 text-xs text-slate-400">
+                        {% if i.company %}<div>{{ i.company }}</div>{% endif %}
+                        {% if i.role %}<div class="text-slate-500">{{ i.role }}</div>{% endif %}
+                        {% if i.aum_range %}<div class="text-slate-500">AUM: {{ i.aum_range }}</div>{% endif %}
+                        {% if not i.company and not i.role and not i.aum_range %}—{% endif %}
+                    </td>
+                    <td class="px-5 py-3 text-xs text-slate-400 max-w-xs">
+                        <div class="truncate">{{ i.message|truncatechars:80 }}</div>
+                        {% if i.source %}<div class="text-[10px] text-slate-600 mt-0.5">{{ i.source }}</div>{% endif %}
+                    </td>
+                    <td class="px-5 py-3 text-xs text-slate-500 whitespace-nowrap">{{ i.created_at|date:"Y-m-d H:i" }}</td>
+                    <td class="px-5 py-3">
+                        {% if i.is_handled %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">Handled</span>
+                        {% else %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-500/15 text-orange-300 border border-orange-500/30">New</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-5 py-3 text-right">
+                        <a href="{% url 'superadmin:inquiry_detail' i.id %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300 hover:text-orange-400 hover:border-orange-500/60">
+                            View <i class="fa-solid fa-arrow-right text-[10px]"></i>
+                        </a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="px-5 py-14 text-center">
+                        <i class="fa-solid fa-inbox text-3xl text-slate-700"></i>
+                        <p class="mt-3 text-sm text-slate-500">No inquiries match this view.</p>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "superadmin/_pagination.html" %}
+</div>
+{% endblock %}

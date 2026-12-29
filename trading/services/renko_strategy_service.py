@@ -460,6 +460,11 @@ class RenkoStrategyService:
             df_1m=df_1m,
             max_entry_dist_bricks=max_entry_dist_bricks,
         )
+        # Renko/VWAP/ATR indicators are built from Heikin-Ashi candles, but the
+        # actual entry, exit and stop checks must use the real traded OHLC.
+        if len(df_calc) == len(df):
+            for _col in ("open", "high", "low", "close"):
+                df_calc[_col] = df[_col].to_numpy(dtype=float)
         brick = float(df_calc.attrs.get("renko_brick_size") or 1.0)
         row = df_calc.iloc[-1]
         close_p = float(row["close"])
@@ -467,16 +472,6 @@ class RenkoStrategyService:
         # at the real market price. Record/execute at the raw close, not the HA
         # close ((O+H+L+C)/4), so paper/demo entries and PnL match the market.
         raw_close = close_p
-        if isinstance(df.index, pd.DatetimeIndex):
-            try:
-                raw_close = float(df.loc[row.name, "close"])
-            except Exception:
-                raw_close = float(df["close"].iloc[-1])
-        else:
-            try:
-                raw_close = float(df["close"].iloc[-1])
-            except Exception:
-                raw_close = close_p
         v_htf = float(row["vwap_1h"])
         rd = int(row["renko_dir"])
         st = int(row["renko_streak"])
@@ -547,16 +542,24 @@ class RenkoStrategyService:
                 signal = "SELL"
                 reason = f"Renko SELL ({renko_timeframe} {st}b red < {htf_vwap_timeframe} VWAP ${v_htf:,.2f}) @ ${close_p:,.2f}"
 
+        # The Renko exit engine manages profit with the brick profit-lock, not a
+        # fixed TP, so do not store a hard target that is never enforced.
         target_distance = None
-        if signal in ("BUY", "SELL") and brick > 0:
-            target_distance = float(profit_arm_bricks or 0.0) * brick
-            if target_distance <= 0:
-                target_distance = None
+        stop_distance = None
+        if signal in ("BUY", "SELL"):
+            candidates = [float(vol_stop_distance or 0.0)]
+            entry_atr = float(row.get("atr") or 0.0)
+            if float(sl_atr_mult or 0.0) > 0 and entry_atr > 0:
+                candidates.append(float(sl_atr_mult) * entry_atr)
+            if float(stop_loss_bricks or 0.0) > 0 and brick > 0:
+                candidates.append(float(stop_loss_bricks) * brick)
+            stop_distance = max(candidates) or None
 
         return {
             "signal": signal,
             "reason": reason,
             "price": raw_close,
+            "stop_distance": stop_distance,
             "target_distance": target_distance,
             "fast_ema": None,
             "slow_ema": None,
@@ -626,6 +629,11 @@ class RenkoStrategyService:
             df_1m=df_1m,
             max_entry_dist_bricks=max_entry_dist_bricks,
         )
+        # Keep Heikin-Ashi indicators but use real OHLC for fills and PnL,
+        # matching the live execution path.
+        if len(df_calc) == len(df):
+            for _col in ("open", "high", "low", "close"):
+                df_calc[_col] = df[_col].to_numpy(dtype=float)
         brick = float(df_calc.attrs.get("renko_brick_size") or 1.0)
 
         open_pos: Optional[Dict[str, Any]] = None

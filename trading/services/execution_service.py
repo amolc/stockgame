@@ -635,6 +635,7 @@ class ExecutionService:
         price: Decimal,
         mirror: bool = False,
         execute_live: bool = False,
+        reason: str = "",
     ) -> tuple[bool, str]:
         is_live = bot_config.mode == "LIVE"
         fee_pct = bot_config.fee_pct
@@ -728,7 +729,8 @@ class ExecutionService:
             mode_tag = "Paper"
 
         strat_lbl = ExecutionService._strategy_label(bot_config)
-        outcome_tag = "WIN" if pnl > 0 else "STOPLOSS"
+        outcome_tag = "WIN" if pnl > 0 else "LOSS"
+        reason_bit = f" | {reason}" if reason else ""
         with transaction.atomic():
             open_trade.status = 'CLOSED'
             open_trade.exit_time = candle_time
@@ -739,7 +741,7 @@ class ExecutionService:
             open_trade.is_win = pnl > 0
             close_note = (
                 f"[{outcome_tag} | ${pnl:+,.2f}] Auto {open_trade.side} CLOSE "
-                f"({mode_tag} @ ${exit_price:,.2f}) [{strat_lbl}]"
+                f"({mode_tag} @ ${exit_price:,.2f}) [{strat_lbl}]{reason_bit}"
             )
             open_trade.notes = f"{open_trade.notes}\n{close_note}" if open_trade.notes else close_note
             open_trade.save()
@@ -885,7 +887,8 @@ class ExecutionService:
                     )
                 else:
                     closed, close_msg = cls._close_position(
-                        bot_config, open_trade, binance, candle_time, price, mirror=mirror, execute_live=execute_live
+                        bot_config, open_trade, binance, candle_time, price, mirror=mirror,
+                        execute_live=execute_live, reason=signal_reason or "",
                     )
                     messages.append(close_msg)
                     executed = closed
@@ -904,7 +907,9 @@ class ExecutionService:
             else:
                 if open_trade is not None:
                     closed, close_msg = cls._close_position(
-                        bot_config, open_trade, binance, candle_time, price, mirror=mirror, execute_live=execute_live
+                        bot_config, open_trade, binance, candle_time, price, mirror=mirror,
+                        execute_live=execute_live,
+                        reason=f"Reversal to {target_side}",
                     )
                     messages.append(close_msg)
                     executed = closed

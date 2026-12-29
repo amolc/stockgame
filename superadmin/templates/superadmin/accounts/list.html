@@ -1,0 +1,88 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}Trading accounts{% endblock %}
+{% block page_subtitle %}Binance credentials, environments and bot ownership{% endblock %}
+
+{% block content %}
+<div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+    <div class="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-4 border-b border-slate-800">
+        <form method="get" class="flex-1 flex items-center gap-2">
+            <div class="relative flex-1 max-w-sm">
+                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+                <input type="search" name="q" value="{{ q }}" placeholder="Search account name or owner…"
+                       class="w-full rounded-lg border border-slate-700 bg-[#0a0e14] pl-9 pr-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-orange-500 focus:outline-none">
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-300 hover:border-orange-500 hover:text-white">Search</button>
+            {% if q %}<a href="{% url 'superadmin:accounts' %}" class="text-xs text-slate-500 hover:text-orange-400">Clear</a>{% endif %}
+        </form>
+        <a href="{% url 'superadmin:account_create' %}" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider">
+            <i class="fa-solid fa-plus"></i> New account
+        </a>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="data-table w-full text-sm">
+            <thead class="bg-[#0a0e14]">
+                <tr>
+                    <th class="text-left px-5 py-3">Account</th>
+                    <th class="text-left px-5 py-3">Owner</th>
+                    <th class="text-left px-5 py-3">Environment</th>
+                    <th class="text-left px-5 py-3">Credentials</th>
+                    <th class="text-right px-5 py-3">Bots</th>
+                    <th class="text-left px-5 py-3">Health</th>
+                    <th class="text-right px-5 py-3">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/80">
+                {% for a in page_obj %}
+                <tr>
+                    <td class="px-5 py-3">
+                        <div class="min-w-0">
+                            <div class="font-semibold text-white truncate">{{ a.name }}</div>
+                            <div class="text-[11px] text-slate-500 font-mono truncate">{{ a.slug }}</div>
+                        </div>
+                    </td>
+                    <td class="px-5 py-3 text-slate-400 text-xs">{{ a.user.username|default:"—" }}</td>
+                    <td class="px-5 py-3">
+                        <div class="text-slate-200 text-xs font-semibold">{{ a.environment }}</div>
+                        <div class="text-[10px] text-slate-500">{{ a.market }} · {{ a.leverage }}x</div>
+                    </td>
+                    <td class="px-5 py-3">
+                        <div class="font-mono text-[11px] text-slate-400">{{ a.masked_api_key }}</div>
+                        <div class="flex gap-1.5 mt-1">
+                            {% if a.has_demo_credentials %}<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">DEMO</span>{% endif %}
+                            {% if a.has_live_credentials %}<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/30">LIVE</span>{% endif %}
+                            {% if not a.has_credentials %}<span class="text-[10px] text-slate-600">not configured</span>{% endif %}
+                        </div>
+                    </td>
+                    <td class="px-5 py-3 text-right font-mono text-slate-300">{{ a.bots_count }}</td>
+                    <td class="px-5 py-3">
+                        {% if a.last_health_status == 'OK' %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">OK</span>
+                        {% elif a.last_health_status %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-500/10 text-rose-400 border border-rose-500/30">{{ a.last_health_status }}</span>
+                        {% else %}
+                        <span class="text-[11px] text-slate-600">untested</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-5 py-3">
+                        <div class="flex items-center justify-end gap-2">
+                            <a href="/accounts/{{ a.id }}/" title="Open account" class="w-8 h-8 rounded-lg border border-slate-700 text-slate-300 hover:text-cyan-400 hover:border-cyan-500/60 inline-flex items-center justify-center"><i class="fa-solid fa-arrow-up-right-from-square text-xs"></i></a>
+                            <a href="{% url 'superadmin:account_edit' a.id %}" title="Edit" class="w-8 h-8 rounded-lg border border-slate-700 text-slate-300 hover:text-orange-400 hover:border-orange-500/60 inline-flex items-center justify-center"><i class="fa-solid fa-pen text-xs"></i></a>
+                            <a href="{% url 'superadmin:account_delete' a.id %}" title="Delete" class="w-8 h-8 rounded-lg border border-slate-700 text-slate-400 hover:text-rose-400 hover:border-rose-500/60 inline-flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></a>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="px-5 py-14 text-center">
+                        <i class="fa-solid fa-wallet text-3xl text-slate-700"></i>
+                        <p class="mt-3 text-sm text-slate-500">No trading accounts match this view.</p>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "superadmin/_pagination.html" %}
+</div>
+{% endblock %}

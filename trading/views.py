@@ -3094,6 +3094,11 @@ def api_bot_simulate_view(request, bot_id: int):
 
         if strat == 'renko':
             from trading.services.renko_strategy_service import RenkoStrategyService
+            from trading.services import volatility as _vol
+            try:
+                _vs = _vol.vol_stop_distance(bot.symbol, binance=client) or 0.0
+            except Exception:
+                _vs = 0.0
             df_1m = None
             try:
                 df_1m = client.fetch_klines_history(symbol=bot.symbol, interval='1m', limit=1500)
@@ -3117,6 +3122,7 @@ def api_bot_simulate_view(request, bot_id: int):
                 profit_arm_bricks=max(0.0, pick_float('profit_arm_bricks', float(params.get('profit_arm_bricks', 2.0)))),
                 profit_giveback_bricks=max(0.0, pick_float('profit_giveback_bricks', float(params.get('profit_giveback_bricks', 1.0)))),
                 max_entry_dist_bricks=max(0.0, pick_float('max_entry_dist_bricks', float(params.get('max_entry_dist_bricks', 0.0)))),
+                vol_stop_distance=_vs,
                 qty=qty,
                 fee_pct=fee_pct,
                 chart_tail_n=chart_len,

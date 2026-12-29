@@ -1,0 +1,63 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}{% if mode == 'create' %}New trading account{% else %}Edit trading account{% endif %}{% endblock %}
+{% block page_subtitle %}{% if mode == 'create' %}Connect a Binance account{% else %}{{ object.name }}{% endif %}{% endblock %}
+
+{% block content %}
+<form method="post" class="max-w-5xl space-y-4">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <div class="px-4 py-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-300 text-xs">
+        {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800">
+            <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-wallet text-orange-400 mr-2"></i>Account</h2>
+        </div>
+        <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            {% include "superadmin/_field.html" with field=form.name %}
+            {% include "superadmin/_field.html" with field=form.user %}
+            {% include "superadmin/_field.html" with field=form.environment %}
+            {% include "superadmin/_field.html" with field=form.market %}
+            {% include "superadmin/_field.html" with field=form.leverage %}
+            {% include "superadmin/_field.html" with field=form.portfolio_margin %}
+            {% include "superadmin/_field.html" with field=form.is_strategy_source %}
+            {% include "superadmin/_field.html" with field=form.is_active %}
+        </div>
+    </div>
+
+    <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800">
+            <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-key text-orange-400 mr-2"></i>Binance credentials</h2>
+            <p class="text-[11px] text-slate-500 mt-1">Secrets are encrypted at rest.{% if mode == 'edit' %} Current key: <span class="font-mono text-slate-400">{{ object.masked_api_key }}</span>.{% endif %} Leave a secret blank to keep the existing value.</p>
+        </div>
+        <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            {% include "superadmin/_field.html" with field=form.api_key %}
+            {% include "superadmin/_field.html" with field=form.api_secret %}
+            {% include "superadmin/_field.html" with field=form.demo_api_key %}
+            {% include "superadmin/_field.html" with field=form.demo_api_secret %}
+            {% include "superadmin/_field.html" with field=form.live_api_key %}
+            {% include "superadmin/_field.html" with field=form.live_api_secret %}
+        </div>
+    </div>
+
+    {% if mode == 'create' %}
+    <div class="bg-[#0d1117] border border-slate-800 rounded-xl p-5">
+        {% include "superadmin/_field.html" with field=form.seed_symbols %}
+    </div>
+    {% endif %}
+
+    <div class="flex items-center justify-between gap-3">
+        {% if mode == 'edit' %}
+        <a href="{% url 'superadmin:account_delete' object.id %}" class="text-xs font-bold uppercase tracking-wider text-rose-400 hover:text-rose-300"><i class="fa-solid fa-trash mr-1"></i> Delete account</a>
+        {% else %}<span></span>{% endif %}
+        <div class="flex items-center gap-2">
+            <a href="{% url 'superadmin:accounts' %}" class="px-4 py-2 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-white">Cancel</a>
+            <button type="submit" class="px-5 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider">
+                {% if mode == 'create' %}Create account{% else %}Save changes{% endif %}
+            </button>
+        </div>
+    </div>
+</form>
+{% endblock %}

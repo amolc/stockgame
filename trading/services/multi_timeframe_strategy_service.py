@@ -29,12 +29,14 @@ DEFAULTS: Dict[str, Any] = {
     "mtf_mode": "auto",
     "ema_fast": 9, "ema_medium": 21, "ema_slow": 50,
     "adx_period": 14, "adx_trend": 20.0, "adx_range": 20.0, "adx_min": 18.0,
+    "adx_max_entry": 32.0, "adx_min_entry": 16.0,
     "rsi_period": 14, "rsi7_period": 7,
-    "rsi_long_low": 52.0, "rsi_long_high": 70.0, "rsi_short_low": 30.0, "rsi_short_high": 48.0,
+    "rsi_long_low": 52.0, "rsi_long_high": 68.0, "rsi_short_low": 32.0, "rsi_short_high": 48.0,
     "rsi7_long": 30.0, "rsi7_short": 70.0,
-    "atr_period": 14, "sl_atr_mult": 1.5, "trail_atr_mult": 2.0, "max_hold_bars": 24,
+    "atr_period": 14, "sl_atr_mult": 3.0, "trail_atr_mult": 5.0, "max_hold_bars": 24,
+    "trail_arm_r": 1.0, "breakeven_r": 1.0, "use_ema_exit": False,
     "htf_timeframe": "1h", "htf_ema_fast": 21, "htf_ema_slow": 50,
-    "tp_r": 0.0, "use_htf_filter": False,
+    "tp_r": 3.0, "use_htf_filter": False,
     "bb_len": 20, "bb_std": 2.0, "kc_mult": 1.5, "donchian_len": 20,
     "squeeze_bars": 3, "squeeze_lookback": 10,
     "vwap_window": 20, "vwap_dev": 2.0,
@@ -226,6 +228,16 @@ class MultiTimeframeStrategyService:
         if bool(p.get("use_htf_filter", False)):
             L = L & above_htf
             S = S & below_htf
+        raw_adx_max = p.get("adx_max_entry", 100.0)
+        raw_adx_min = p.get("adx_min_entry", 0.0)
+        adx_max = 100.0 if raw_adx_max is None else float(raw_adx_max)
+        adx_min = 0.0 if raw_adx_min is None else float(raw_adx_min)
+        if adx_max < 100:
+            L = L & (o["adx"] <= adx_max)
+            S = S & (o["adx"] <= adx_max)
+        if adx_min > 0:
+            L = L & (o["adx"] >= adx_min)
+            S = S & (o["adx"] >= adx_min)
         o["long_entry"] = L.fillna(False)
         o["short_entry"] = S.fillna(False)
         return o
@@ -241,31 +253,54 @@ class MultiTimeframeStrategyService:
         best = state.get("best") or entry
         best = max(best, close_p) if is_long else min(best, close_p)
         state["best"] = best
-        if "risk" not in state:
+
+        if state.get("risk") is None:
             state["risk"] = (float(p["sl_atr_mult"]) * atr) if atr > 0 else None
+        risk = state.get("risk")
+
         tp_r = float(p.get("tp_r", 0.0) or 0.0)
-        if tp_r > 0 and state.get("risk"):
-            tgt = entry + tp_r * state["risk"] if is_long else entry - tp_r * state["risk"]
+        if tp_r > 0 and risk:
+            tgt = entry + tp_r * risk if is_long else entry - tp_r * risk
             if (is_long and close_p >= tgt) or ((not is_long) and close_p <= tgt):
                 return (("BUYCLOSE" if is_long else "SELLCLOSE"), f"R-target {tp_r:.1f}R hit @ ${tgt:,.2f}", tgt)
+
         stop = state.get("stop")
         if stop is None and atr > 0:
             stop = entry - float(p["sl_atr_mult"]) * atr if is_long else entry + float(p["sl_atr_mult"]) * atr
             state["stop"] = stop
-        if atr > 0:
-            trail = best - float(p["trail_atr_mult"]) * atr if is_long else best + float(p["trail_atr_mult"]) * atr
-            stop = max(stop, trail) if is_long else min(stop, trail)
+
+        # Excursion in R multiples, used to arm the breakeven and trailing stops.
+        fav = (best - entry) if is_long else (entry - best)
+        fav_r = (fav / risk) if risk else 0.0
+
+        breakeven_r = float(p.get("breakeven_r", 0.0) or 0.0)
+        if stop is not None and breakeven_r > 0 and fav_r >= breakeven_r:
+            stop = max(stop, entry) if is_long else min(stop, entry)
             state["stop"] = stop
+
+        # Only start trailing once the trade has proven itself by arm_r * risk.
+        trail_arm_r = float(p.get("trail_arm_r", 0.0) or 0.0)
+        if atr > 0 and (trail_arm_r <= 0 or fav_r >= trail_arm_r):
+            trail = best - float(p["trail_atr_mult"]) * atr if is_long else best + float(p["trail_atr_mult"]) * atr
+            if stop is not None:
+                stop = max(stop, trail) if is_long else min(stop, trail)
+            else:
+                stop = trail
+            state["stop"] = stop
+
         if stop is not None:
             if is_long and close_p <= stop:
                 return ("BUYCLOSE", f"stop/trail hit @ ${close_p:,.2f}", close_p)
             if (not is_long) and close_p >= stop:
                 return ("SELLCLOSE", f"stop/trail hit @ ${close_p:,.2f}", close_p)
-        ef, em = float(row["ema_fast"]), float(row["ema_medium"])
-        if is_long and ef < em:
-            return ("BUYCLOSE", f"EMA cross down @ ${close_p:,.2f}", close_p)
-        if (not is_long) and ef > em:
-            return ("SELLCLOSE", f"EMA cross up @ ${close_p:,.2f}", close_p)
+
+        if bool(p.get("use_ema_exit", False)):
+            ef, em = float(row["ema_fast"]), float(row["ema_medium"])
+            if is_long and ef < em:
+                return ("BUYCLOSE", f"EMA cross down @ ${close_p:,.2f}", close_p)
+            if (not is_long) and ef > em:
+                return ("SELLCLOSE", f"EMA cross up @ ${close_p:,.2f}", close_p)
+
         if state["bars"] >= int(p["max_hold_bars"]):
             return ("BUYCLOSE" if is_long else "SELLCLOSE", f"max hold {p['max_hold_bars']} bars", close_p)
         return (None, "", None)
@@ -280,7 +315,11 @@ class MultiTimeframeStrategyService:
         row = calc.iloc[-2] if len(calc) >= 2 else calc.iloc[-1]
         close_p = float(row["close"])
         if open_side in ("LONG", "SHORT"):
+            open_risk = None
+            if open_entry_price is not None and open_stop_price is not None:
+                open_risk = abs(float(open_entry_price) - float(open_stop_price)) or None
             state = {"entry": open_entry_price, "stop": open_stop_price,
+                     "risk": open_risk,
                      "best": open_best_price or open_entry_price, "bars": 0}
             hist = calc[calc.index > open_entry_time] if (open_entry_time is not None and isinstance(calc.index, pd.DatetimeIndex)) else calc.iloc[-1:]
             for _, hrow in hist.iterrows():

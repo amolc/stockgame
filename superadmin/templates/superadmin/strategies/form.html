@@ -1,0 +1,63 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}{% if mode == 'create' %}New strategy{% else %}Edit strategy{% endif %}{% endblock %}
+{% block page_subtitle %}{% if mode == 'create' %}Add a strategy to the public catalogue{% else %}{{ object.name }}{% endif %}{% endblock %}
+
+{% block content %}
+<form method="post" class="max-w-5xl space-y-4">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <div class="px-4 py-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-300 text-xs">
+        {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800">
+            <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-circle-info text-orange-400 mr-2"></i>Identity</h2>
+        </div>
+        <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            {% include "superadmin/_field.html" with field=form.slug %}
+            {% include "superadmin/_field.html" with field=form.name %}
+            {% include "superadmin/_field.html" with field=form.short_name %}
+            {% include "superadmin/_field.html" with field=form.tagline %}
+            {% include "superadmin/_field.html" with field=form.timeframe %}
+            {% include "superadmin/_field.html" with field=form.icon %}
+            {% include "superadmin/_field.html" with field=form.accent %}
+            {% include "superadmin/_field.html" with field=form.is_active %}
+            <div class="md:col-span-2">
+                {% include "superadmin/_field.html" with field=form.description %}
+            </div>
+        </div>
+    </div>
+
+    <div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800">
+            <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-list-check text-orange-400 mr-2"></i>Rules &amp; documentation</h2>
+            <p class="text-[11px] text-slate-500 mt-1">Each field is a JSON list. Long text is shown on the public strategy page.</p>
+        </div>
+        <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            {% include "superadmin/_field.html" with field=form.strategy_types %}
+            {% include "superadmin/_field.html" with field=form.indicators %}
+            {% include "superadmin/_field.html" with field=form.entry_long %}
+            {% include "superadmin/_field.html" with field=form.entry_short %}
+            {% include "superadmin/_field.html" with field=form.exits %}
+            {% include "superadmin/_field.html" with field=form.risk %}
+            <div class="md:col-span-2">
+                {% include "superadmin/_field.html" with field=form.params %}
+            </div>
+        </div>
+    </div>
+
+    <div class="flex items-center justify-between gap-3">
+        {% if mode == 'edit' %}
+        <a href="{% url 'superadmin:strategy_delete' object.id %}" class="text-xs font-bold uppercase tracking-wider text-rose-400 hover:text-rose-300"><i class="fa-solid fa-trash mr-1"></i> Delete strategy</a>
+        {% else %}<span></span>{% endif %}
+        <div class="flex items-center gap-2">
+            <a href="{% url 'superadmin:strategies' %}" class="px-4 py-2 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-white">Cancel</a>
+            <button type="submit" class="px-5 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider">
+                {% if mode == 'create' %}Create strategy{% else %}Save changes{% endif %}
+            </button>
+        </div>
+    </div>
+</form>
+{% endblock %}
