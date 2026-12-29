@@ -1357,6 +1357,8 @@ class ContentSiteTests(TestCase):
         self.assertContains(resp, "Account Value")
         self.assertContains(resp, "Realised P/L")
         self.assertContains(resp, "ROI")
+        self.assertContains(resp, "Today P/L")
+        self.assertContains(resp, "Today %")
         self.assertContains(resp, "/articles/")
         self.assertContains(resp, "/learn/")
         self.assertContains(resp, "/pricing/")

@@ -472,6 +472,19 @@ def _collect_strategy_stats(strategies=None):
             )
         )
     }
+    today = timezone.localdate()
+    today_closed_by_type = {
+        row['bot_config__strategy_type']: Decimal(row.get('net') or 0)
+        for row in (
+            Trade.objects.filter(
+                status='CLOSED',
+                pnl__isnull=False,
+                exit_time__date=today,
+            )
+            .values('bot_config__strategy_type')
+            .annotate(net=Sum('pnl'))
+        )
+    }
     bot_closed = {
         row['bot_config_id']: row
         for row in (
@@ -656,6 +669,14 @@ def _collect_strategy_stats(strategies=None):
             'losses': losses,
             'win_rate': round((wins / trades * 100.0), 1) if trades else 0.0,
             'profit_factor': round(float(gross_profit) / abs(float(gross_loss)), 2) if gross_loss and float(gross_loss) != 0 else None,
+            'today_pnl': sum(
+                (today_closed_by_type.get(stype, Decimal('0')) for stype in strategy.strategy_types),
+                Decimal('0'),
+            ),
+            'today_pct': (
+                float(sum((today_closed_by_type.get(stype, Decimal('0')) for stype in strategy.strategy_types), Decimal('0')))
+                / float(capital) * 100.0
+            ) if capital and float(capital) != 0 else 0.0,
             'open_positions': open_bucket['count'],
             'open_positions_list': sorted(
                 open_list_by_slug.get(strategy.slug, []),
