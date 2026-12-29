@@ -103,7 +103,8 @@ def _strategy_context(snapshot: Dict[str, Any], key: str) -> str:
     return "\n".join(lines)
 
 
-def _build_prompt(key: str, snapshot: Dict[str, Any], ai_row: Dict[str, Any]) -> str:
+def _build_prompt(key: str, snapshot: Dict[str, Any], ai_row: Dict[str, Any], feedback: str = "") -> str:
+    feedback_block = f"\nPrevious attempt feedback (fix this): {feedback}\n" if feedback else ""
     return f"""You are a senior quantitative developer. Write a complete replacement Python module
 for the live strategy below. This runs automatically after validation, so be careful.
 
@@ -111,6 +112,7 @@ Strategy key: {key}
 Logic: {STRATEGY_DESCRIPTIONS.get(key, key)}
 AI diagnosis: {ai_row.get('diagnosis', '')}
 Better-trade counterfactual: {ai_row.get('counterfactual', '')}
+{feedback_block}
 Report context:
 {_strategy_context(snapshot, key)}
 
@@ -177,12 +179,12 @@ def _safe_code(code: str) -> Optional[str]:
 
 
 def generate_logic(
-    key: str, snapshot: Dict[str, Any], ai_row: Dict[str, Any], model: str
+    key: str, snapshot: Dict[str, Any], ai_row: Dict[str, Any], model: str, feedback: str = ""
 ) -> Optional[Dict[str, str]]:
     try:
         from trading.services.ai_coach import _call_gemini
 
-        prompt = _build_prompt(key, snapshot, ai_row)
+        prompt = _build_prompt(key, snapshot, ai_row, feedback=feedback)
         models = (
             "gemini-3.1-pro-preview",
             "gemini-3.8-flash",
@@ -364,6 +366,18 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
             )
             continue
         after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
+        for _attempt in range(2):
+            if after is not None and after["trades"] >= 3:
+                break
+            feedback = (
+                f"Your previous module produced {0 if after is None else after['trades']} trades "
+                "on the 6000-candle holdout. Loosen entry filters so it produces at least 10 "
+                "trades while keeping the logic sound. Do not abstain."
+            )
+            generated = generate_logic(key, snapshot, row, ai.get("model") or "", feedback=feedback)
+            if not generated:
+                break
+            after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
         if after is None:
             applied.append(
                 {"strategy": key, "applied": False, "reason": generated["reason"] + " (candidate failed to run)", "before": before, "after": None, "version": None}
