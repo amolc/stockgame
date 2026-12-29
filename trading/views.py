@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import sys
 import time as _time
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -521,6 +522,27 @@ def _collect_strategy_stats(strategies=None):
     open_trades = list(Trade.objects.filter(status='OPEN').select_related('bot_config'))
     for tr in open_trades:
         tr.bias_summary = _strategy_bias_summary(tr)
+        tr.live_price = None
+        tr.unrealized_pnl = None
+        tr.unrealized_pnl_pct = None
+        if 'test' not in sys.argv:
+            try:
+                market = tr.bot_config.account.market if tr.bot_config.account_id else 'futures'
+                quote = _watchlist_quote(tr.symbol, market=market)
+                if quote.get('ok'):
+                    live_price = float(quote['price'])
+                    entry = float(tr.entry_price or 0)
+                    qty = float(tr.quantity or 0)
+                    tr.live_price = live_price
+                    if entry > 0:
+                        if tr.side == 'SHORT':
+                            tr.unrealized_pnl = (entry - live_price) * qty
+                            tr.unrealized_pnl_pct = (entry - live_price) / entry * 100.0
+                        else:
+                            tr.unrealized_pnl = (live_price - entry) * qty
+                            tr.unrealized_pnl_pct = (live_price - entry) / entry * 100.0
+            except Exception as exc:
+                logger.debug("Live quote unavailable for %s: %s", tr.symbol, exc)
     open_by_slug = {}
     open_list_by_slug = {}
     open_by_bot = {}

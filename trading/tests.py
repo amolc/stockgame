@@ -1037,6 +1037,7 @@ class StrategyPagesTests(TestCase):
         self.assertContains(resp, "Last 3 closed")
         body = resp.content.decode("utf-8")
         self.assertIn("Latest:", body)
+        self.assertIn(">Last<", body)
         self.assertLess(body.index("Last 3 closed"), body.index("Open positions"))
 
         cards = {card["slug"]: card for card in resp.context["strategies"]}

@@ -32,15 +32,24 @@
         <i class="fa-solid fa-arrow-trend-up text-cyan-400"></i> Open positions
     </div>
     {% if c.open_positions_list %}
-    <div class="grid grid-cols-[1.3fr_0.7fr_0.9fr_0.9fr] gap-x-2 font-mono text-[10px]">
+    <div class="grid grid-cols-[1.15fr_0.6fr_0.75fr_0.75fr_1fr_0.65fr] gap-x-1.5 font-mono text-[10px]">
         <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1">Symbol</div>
         <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-center">Side</div>
         <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Entry</div>
+        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Last</div>
+        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">P/L</div>
         <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Held</div>
         {% for p in c.open_positions_list %}
         <div class="text-slate-300 truncate">{{ p.symbol }}</div>
         <div class="text-center {% if p.side == 'LONG' %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ p.side }}</div>
         <div class="text-right text-slate-300 whitespace-nowrap">${{ p.entry_price|floatformat:2 }}</div>
+        <div class="text-right text-slate-300 whitespace-nowrap">{% if p.live_price is not None %}${{ p.live_price|floatformat:2 }}{% else %}--{% endif %}</div>
+        <div class="text-right whitespace-nowrap {% if p.unrealized_pnl is not None and p.unrealized_pnl >= 0 %}text-emerald-400{% elif p.unrealized_pnl is not None %}text-rose-400{% else %}text-slate-500{% endif %}">
+            {% if p.unrealized_pnl is not None %}
+            {% if p.unrealized_pnl >= 0 %}+{% endif %}${{ p.unrealized_pnl|floatformat:2 }}
+            <span class="text-[9px] opacity-80">({{ p.unrealized_pnl_pct|floatformat:1 }}%)</span>
+            {% else %}--{% endif %}
+        </div>
         <div class="text-right text-slate-500 whitespace-nowrap">{{ p.duration_display }}</div>
         {% endfor %}
     </div>

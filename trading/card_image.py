@@ -151,16 +151,29 @@ def render_strategy_card_svg(strategy, stats: Dict[str, Any]) -> str:
 
     section(f"Open positions ({len(stats.get('open_positions_list') or [])})", CYAN)
     text(28, y, "SYMBOL", 8, DIM)
-    text(196, y, "SIDE", 8, DIM, "middle")
-    text(336, y, "ENTRY", 8, DIM, "end")
+    text(112, y, "SIDE", 8, DIM, "middle")
+    text(198, y, "ENTRY", 8, DIM, "end")
+    text(286, y, "LAST", 8, DIM, "end")
+    text(384, y, "P/L", 8, DIM, "end")
     text(492, y, "HELD", 8, DIM, "end")
     y += 15
     open_rows = stats.get("open_positions_list") or []
     if open_rows:
         for tr in open_rows[:3]:
             text(28, y, tr.symbol, 10, TEXT, family="'Courier New', monospace")
-            text(196, y, tr.side, 10, GREEN if tr.side == "LONG" else RED, "middle", family="'Courier New', monospace")
-            text(336, y, _money(tr.entry_price), 10, MUTED, "end", family="'Courier New', monospace")
+            text(112, y, tr.side, 10, GREEN if tr.side == "LONG" else RED, "middle", family="'Courier New', monospace")
+            text(198, y, _money(tr.entry_price), 10, MUTED, "end", family="'Courier New', monospace")
+            live = getattr(tr, "live_price", None)
+            text(286, y, _money(live) if live is not None else "--", 10, MUTED, "end", family="'Courier New', monospace")
+            pnl = getattr(tr, "unrealized_pnl", None)
+            if pnl is None:
+                pl_text = "--"
+                pl_color = DIM
+            else:
+                pct = getattr(tr, "unrealized_pnl_pct", 0.0) or 0.0
+                pl_text = f"{'+' if pnl >= 0 else ''}{_money(pnl)} ({pct:+.1f}%)"
+                pl_color = GREEN if pnl >= 0 else RED
+            text(384, y, pl_text, 9, pl_color, "end", family="'Courier New', monospace")
             text(492, y, tr.duration_display, 10, DIM, "end", family="'Courier New', monospace")
             y += 19
     else:
