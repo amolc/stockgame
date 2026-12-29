@@ -183,9 +183,14 @@ def generate_logic(
         from trading.services.ai_coach import _call_gemini
 
         prompt = _build_prompt(key, snapshot, ai_row)
-        models = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest")
+        models = (
+            "gemini-3.1-pro-preview",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash",
+            "gemini-flash-lite-latest",
+        )
         text, _model = _call_gemini(
-            [{"text": prompt}], max_output_tokens=8192, models=models
+            [{"text": prompt}], max_output_tokens=16384, models=models
         )
         parsed = _parse_generation(text)
         if not parsed:
@@ -200,7 +205,7 @@ def generate_logic(
             )
             text, _model = _call_gemini(
                 [{"text": repair}, {"text": parsed["code"][:14000]}],
-                max_output_tokens=8192,
+                max_output_tokens=16384,
                 models=models,
             )
             parsed = _parse_generation(text)
