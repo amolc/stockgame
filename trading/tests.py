@@ -1061,6 +1061,16 @@ class StrategyPagesTests(TestCase):
         self.assertEqual(renko["realized"], Decimal("200.00"))
         self.assertEqual(renko["trades"], 1)
 
+    def test_strategy_symbol_url_opens_that_instrument(self):
+        resp = self.client.get(reverse("trading:strategy_symbol", args=["renko", "SOLUSDT"]))
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(f"bot_id={self.bot_renko.id}", resp.url)
+        self.assertEqual(self.client.get(resp.url).status_code, 200)
+        self.assertEqual(
+            self.client.get(reverse("trading:strategy_symbol", args=["renko", "NOPE"])).status_code,
+            404,
+        )
+
     def test_strategy_card_image_returns_svg(self):
         resp = self.client.get(reverse("trading:strategy_card_image", args=["stddev"]))
         self.assertEqual(resp.status_code, 200)

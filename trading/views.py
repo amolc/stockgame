@@ -1031,6 +1031,28 @@ def _vwap_both_mode(request, strategy, selected_bot) -> bool:
     return bool(selected_bot and selected_bot.strategy_type == 'vwap_both')
 
 
+def strategy_symbol_redirect_view(request, strategy_slug: str, symbol: str):
+    """Open a strategy's chart for a specific instrument, e.g. /strategies/renko/SOXLUSDT/."""
+    strategy = get_strategy(strategy_slug)
+    if strategy is None:
+        raise Http404("Strategy not found")
+    sym = re.sub(r"[^A-Za-z0-9]", "", str(symbol or "")).upper()
+    if not sym:
+        raise Http404("Instrument not found")
+    bot = (
+        BotConfig.objects.filter(
+            strategy_type__in=strategy.strategy_types,
+            symbol__iexact=sym,
+        )
+        .order_by("-is_active", "id")
+        .first()
+    )
+    if bot is None:
+        raise Http404(f"No {sym} bot is configured for this strategy")
+    target = reverse("trading:strategy_detail", args=[strategy.slug])
+    return redirect(f"{target}?bot_id={bot.id}")
+
+
 def strategy_legacy_redirect_view(request, strategy_slug: str):
     """301 the old /strategy/<slug>/ URLs to /strategies/<slug>/."""
     from urllib.parse import parse_qsl, urlencode
