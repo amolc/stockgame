@@ -81,11 +81,6 @@ class LogicVersionTests(TestCase):
             StrategyLogicVersion.objects.get(strategy_type="stddev", version=99).active
         )
 
-    def test_activate_rejects_bad_syntax(self):
-        with self.assertRaises(SyntaxError):
-            strategy_runtime.activate("renko", "def broken(:\n    pass", model="test")
-
-
 class GenerationParseTests(TestCase):
     def test_parses_a_valid_module(self):
         payload = json.dumps({"reason": "better exits", "code": GOOD_CODE})

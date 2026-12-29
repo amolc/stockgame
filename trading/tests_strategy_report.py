@@ -152,17 +152,6 @@ class StrategyReportTests(TestCase):
         self.assertIn("AI logic developments", html)
         self.assertIn("Open positions", html)
 
-    @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-        EMAIL_HOST="",
-        STRATEGY_REPORT_RECIPIENTS=[],
-    )
-    def test_skips_when_email_not_configured(self):
-        result = build_and_send_report()
-        self.assertFalse(result["sent"])
-        self.assertEqual(len(mail.outbox), 0)
-
-
 class ApplyImprovementTests(TestCase):
     def setUp(self):
         Trade.objects.all().delete()

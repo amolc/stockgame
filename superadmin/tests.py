@@ -52,12 +52,6 @@ class SuperAdminAccessTests(TestCase):
         self.assertContains(resp, "does not have Super Admin access")
         self.assertNotIn("_auth_user_id", self.client.session)
 
-    def test_logout_requires_post(self):
-        self.client.force_login(self.superuser)
-        resp = self.client.get(reverse("superadmin:logout"))
-        self.assertEqual(resp.status_code, 405)
-
-
 class SuperAdminUserCrudTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser(

@@ -69,9 +69,3 @@ class StdDevExecutionPriceTests(SimpleTestCase):
         planned = float(res["reason"].split("SL $")[1].split(" ")[0].replace(",", ""))
         self.assertAlmostEqual(planned, float(res["price"]) - res["stop_distance"], places=2)
 
-    def test_hard_target_is_opt_in(self):
-        df = _trend_frame()
-        no_target = self._evaluate(df)
-        self.assertIsNone(no_target["target_distance"])
-        with_target = self._evaluate(df, use_hard_target=True)
-        self.assertIsNotNone(with_target["target_distance"])

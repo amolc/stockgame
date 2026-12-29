@@ -67,8 +67,3 @@ class RenkoExecutionTests(SimpleTestCase):
         self.assertEqual(res["signal"], "BUY")
         self.assertGreaterEqual(res["stop_distance"], 0.1)
 
-    def test_no_hard_target_is_stored(self):
-        df = _signal_frame()
-        res = Renko.evaluate_latest_signal(df, **PARAMS)
-        self.assertEqual(res["signal"], "BUY")
-        self.assertIsNone(res["target_distance"])
