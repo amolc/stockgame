@@ -189,34 +189,46 @@ def generate_logic(
             "gemini-3.5-flash",
             "gemini-flash-lite-latest",
         )
-        text, _model = _call_gemini(
-            [{"text": prompt}], max_output_tokens=16384, models=models
-        )
-        parsed = _parse_generation(text)
-        if not parsed:
-            return None
-        problem = _safe_code(parsed["code"])
-        if problem:
-            # One repair pass: give the model its own code and the exact error.
-            repair = (
-                f"{prompt}\n\nYour previous module was rejected: {problem}. "
-                "Return the corrected complete JSON now. The code MUST be valid Python "
-                "and implement both functions."
-            )
-            text, _model = _call_gemini(
-                [{"text": repair}, {"text": parsed["code"][:14000]}],
-                max_output_tokens=16384,
-                models=models,
-            )
+        for candidate_model in models:
+            try:
+                text, used_model = _call_gemini(
+                    [{"text": prompt}],
+                    max_output_tokens=16384,
+                    models=(candidate_model,),
+                )
+            except Exception as exc:
+                logger.debug("Logic model %s failed for %s: %s", candidate_model, key, exc)
+                continue
             parsed = _parse_generation(text)
             if not parsed:
-                return None
+                logger.debug("Logic model %s returned unparseable code for %s", candidate_model, key)
+                continue
             problem = _safe_code(parsed["code"])
             if problem:
-                logger.warning("AI logic for %s still invalid: %s", key, problem)
-                return None
-        parsed["model"] = _model
-        return parsed
+                # One repair pass with the same model.
+                repair = (
+                    f"{prompt}\n\nYour previous module was rejected: {problem}. "
+                    "Return the corrected complete JSON now. The code MUST be valid Python "
+                    "and implement both functions."
+                )
+                try:
+                    text, used_model = _call_gemini(
+                        [{"text": repair}, {"text": parsed["code"][:14000]}],
+                        max_output_tokens=16384,
+                        models=(candidate_model,),
+                    )
+                    parsed = _parse_generation(text)
+                    if not parsed:
+                        continue
+                    problem = _safe_code(parsed["code"])
+                except Exception:
+                    problem = "repair failed"
+                if problem:
+                    logger.warning("AI logic for %s still invalid with %s: %s", key, candidate_model, problem)
+                    continue
+            parsed["model"] = used_model
+            return parsed
+        return None
     except Exception as exc:
         logger.warning("AI logic generation failed for %s: %s", key, exc)
         return None
