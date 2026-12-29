@@ -1056,6 +1056,15 @@ class StrategyPagesTests(TestCase):
         self.assertEqual(renko["realized"], Decimal("200.00"))
         self.assertEqual(renko["trades"], 1)
 
+    def test_strategy_card_image_returns_svg(self):
+        resp = self.client.get(reverse("trading:strategy_card_image", args=["stddev"]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "image/svg+xml")
+        body = resp.content.decode("utf-8")
+        self.assertIn("<svg", body)
+        self.assertIn("Ai Standard Deviation Regression", body)
+        self.assertIn("Open positions", body)
+
     def test_live_strategy_detail_pages_show_full_portfolio_charts_and_data(self):
         std = self.client.get(reverse("trading:strategy_detail", args=["stddev"]))
         self.assertEqual(std.status_code, 200)

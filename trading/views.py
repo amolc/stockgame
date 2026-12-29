@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from functools import wraps
 from zoneinfo import ZoneInfo
 from django.contrib.auth import authenticate, login, logout
-from django.http import Http404, HttpResponsePermanentRedirect, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponsePermanentRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -18,6 +18,7 @@ from trading.models import (
     DEFAULT_BOT_SYMBOLS, AIAnalysisLog, AccountStrategy, AccountTrade, BotConfig, PortfolioSnapshot,
     SignalLog, Strategy, Trade, TradingAccount, WatchlistItem,
 )
+from trading.card_image import render_strategy_card_svg
 from trading.presentation import renko_signal_detail_html, stddev_band_ladder_html
 from trading.services.binance_service import BinanceService
 from trading.services.heikin_ashi import to_heikin_ashi
@@ -847,6 +848,21 @@ def strategies_view(request):
         'strategies_json_ld': json.dumps(structured_data),
     }
     return render(request, 'trading/strategies.html', context)
+
+
+def strategy_card_image_view(request, strategy_slug: str):
+    """Return the live strategy card as a downloadable SVG image."""
+    strategy = get_strategy(strategy_slug)
+    if strategy is None:
+        raise Http404("Strategy not found")
+    stats = _collect_strategy_stats([strategy])[strategy.slug]
+    response = HttpResponse(
+        render_strategy_card_svg(strategy, stats),
+        content_type="image/svg+xml",
+    )
+    response["Cache-Control"] = "public, max-age=300"
+    response["Content-Disposition"] = f'inline; filename="{strategy.slug}-card.svg"'
+    return response
 
 
 def strategy_detail_view(request, strategy_slug: str):
