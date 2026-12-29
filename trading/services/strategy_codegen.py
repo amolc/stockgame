@@ -78,6 +78,35 @@ def run_backtest(df, symbol="", qty=1.0, fee_pct=0.0005, **params):
 '''
 
 
+CORE_SOURCE_PATHS = {
+    "stddev": "trading/services/std_dev_strategy_service.py",
+    "renko": "trading/services/renko_strategy_service.py",
+    "multi_timeframe": "trading/services/multi_timeframe_strategy_service.py",
+}
+
+
+def _core_source(key: str) -> str:
+    path = Path(settings.BASE_DIR) / CORE_SOURCE_PATHS[key]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except Exception:
+        return ""
+    if key == "stddev":
+        blocks = []
+        for start_marker, end_marker in (
+            ("def _step_reversal_exit", "def _flip_if_confirmed"),
+            ("def evaluate_latest_signal", "def run_backtest"),
+        ):
+            a = text.find(start_marker)
+            b = text.find(end_marker, a + 1) if a >= 0 else -1
+            if a >= 0:
+                blocks.append(text[a : b if b > a else a + 24000])
+        return "\n\n".join(blocks)
+    if len(text) > 45000:
+        return text[:45000]
+    return text
+
+
 def _strategy_context(snapshot: Dict[str, Any], key: str) -> str:
     strat = next((s for s in snapshot["strategies"] if s["key"] == key), None)
     if strat is None:
@@ -115,6 +144,10 @@ Better-trade counterfactual: {ai_row.get('counterfactual', '')}
 {feedback_block}
 Report context:
 {_strategy_context(snapshot, key)}
+
+Current core implementation (use this as the base and make the smallest coherent change;
+keep everything else unchanged):
+{_core_source(key)}
 
 Interface (must implement both functions exactly):
 {MODULE_TEMPLATE}
