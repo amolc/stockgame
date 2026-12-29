@@ -1063,9 +1063,9 @@ class StrategyPagesTests(TestCase):
 
     def test_strategy_symbol_url_opens_that_instrument(self):
         resp = self.client.get(reverse("trading:strategy_symbol", args=["renko", "SOLUSDT"]))
-        self.assertEqual(resp.status_code, 302)
-        self.assertIn(f"bot_id={self.bot_renko.id}", resp.url)
-        self.assertEqual(self.client.get(resp.url).status_code, 200)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["bots"][0].id, self.bot_renko.id)
+        self.assertEqual(resp.context.get("symbol"), "SOLUSDT")
         self.assertEqual(
             self.client.get(reverse("trading:strategy_symbol", args=["renko", "NOPE"])).status_code,
             404,

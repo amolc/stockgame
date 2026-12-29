@@ -929,24 +929,38 @@ def strategy_card_image_view(request, strategy_slug: str):
     return response
 
 
-def strategy_detail_view(request, strategy_slug: str):
+def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
     """Public strategy detail: spec, live results and (where available) the analysis lab."""
     strategy = get_strategy(strategy_slug)
     if strategy is None:
         raise Http404("Strategy not found")
 
+    path_symbol = str(symbol or "").strip().upper()
     selected_bot = None
-    raw_bot_id = request.GET.get('bot_id')
-    if raw_bot_id:
-        try:
-            selected_bot = BotConfig.objects.filter(
-                id=int(raw_bot_id),
+    if path_symbol:
+        selected_bot = (
+            BotConfig.objects.filter(
                 strategy_type__in=strategy.strategy_types,
-            ).first()
-        except (ValueError, TypeError):
-            selected_bot = None
+                symbol__iexact=path_symbol,
+            )
+            .select_related("account")
+            .order_by("-is_active", "id")
+            .first()
+        )
+        if selected_bot is None:
+            raise Http404(f"No {path_symbol} bot is configured for this strategy")
+    else:
+        raw_bot_id = request.GET.get('bot_id')
+        if raw_bot_id:
+            try:
+                selected_bot = BotConfig.objects.filter(
+                    id=int(raw_bot_id),
+                    strategy_type__in=strategy.strategy_types,
+                ).first()
+            except (ValueError, TypeError):
+                selected_bot = None
 
-    symbol = str(request.GET.get('symbol') or (selected_bot.symbol if selected_bot else 'BTCUSDT')).strip().upper()
+    symbol = path_symbol or str(request.GET.get('symbol') or (selected_bot.symbol if selected_bot else 'BTCUSDT')).strip().upper()
     interval = str(request.GET.get('interval') or (selected_bot.interval if selected_bot else '5m')).strip()
     if interval not in {k for k, _ in BotConfig.INTERVAL_CHOICES}:
         interval = '5m'
@@ -972,7 +986,9 @@ def strategy_detail_view(request, strategy_slug: str):
     }
     detail_account = None
     strategy_accounts = (strategy_stats or {}).get('accounts') or []
-    if strategy_accounts:
+    if selected_bot is not None and selected_bot.account_id:
+        detail_account = selected_bot.account
+    elif strategy_accounts:
         user = getattr(request, 'user', None)
         user_accounts = []
         if user is not None and getattr(user, 'is_authenticated', False):
@@ -991,6 +1007,13 @@ def strategy_detail_view(request, strategy_slug: str):
         )
     if detail_account is not None:
         portfolio_context = _account_detail_context(request, detail_account)
+        if selected_bot is not None:
+            portfolio_context['bots'] = [selected_bot] + [
+                b for b in portfolio_context.get('bots', []) if b.id != selected_bot.id
+            ]
+            portfolio_context['selected_bot'] = selected_bot
+            portfolio_context['symbol'] = symbol
+            portfolio_context['interval'] = interval
         portfolio_context.update({
             'strategy': strategy,
             'strategy_stats': strategy_stats,
@@ -1029,28 +1052,6 @@ def _vwap_both_mode(request, strategy, selected_bot) -> bool:
     if (request.GET.get('mode') or '').strip().lower() == 'vwap_both':
         return True
     return bool(selected_bot and selected_bot.strategy_type == 'vwap_both')
-
-
-def strategy_symbol_redirect_view(request, strategy_slug: str, symbol: str):
-    """Open a strategy's chart for a specific instrument, e.g. /strategies/renko/SOXLUSDT/."""
-    strategy = get_strategy(strategy_slug)
-    if strategy is None:
-        raise Http404("Strategy not found")
-    sym = re.sub(r"[^A-Za-z0-9]", "", str(symbol or "")).upper()
-    if not sym:
-        raise Http404("Instrument not found")
-    bot = (
-        BotConfig.objects.filter(
-            strategy_type__in=strategy.strategy_types,
-            symbol__iexact=sym,
-        )
-        .order_by("-is_active", "id")
-        .first()
-    )
-    if bot is None:
-        raise Http404(f"No {sym} bot is configured for this strategy")
-    target = reverse("trading:strategy_detail", args=[strategy.slug])
-    return redirect(f"{target}?bot_id={bot.id}")
 
 
 def strategy_legacy_redirect_view(request, strategy_slug: str):
