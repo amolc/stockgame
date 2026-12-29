@@ -13,16 +13,15 @@ TITLES = {
 
 HOOKS = {
     "stddev": (
-        "Mean reversion without the guesswork. Price snaps back to VWAP and "
-        "the regression channel does the rest."
+        "Mean reversion, no guesswork. Price snaps back to VWAP; the channel "
+        "does the rest."
     ),
     "renko": (
         "Noise is the enemy. Renko bricks filter it out; the HTF VWAP keeps "
         "the trend honest."
     ),
     "multitime": (
-        "One bot, seven playbooks. The regime router flips between trend, "
-        "squeeze, mean reversion and momentum."
+        "One bot, seven playbooks. Router flips trend, squeeze, reversion and momentum."
     ),
 }
 
