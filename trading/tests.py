@@ -950,7 +950,7 @@ class AccountsPageTests(TestCase):
         self.assertContains(resp, "Realised P/L")
         self.assertContains(resp, "Open Positions")
         self.assertContains(resp, "BTCUSDT")
-        self.assertContains(resp, "StdDev Regression")
+        self.assertContains(resp, "Ai Standard Deviation Regression")
         self.assertNotContains(resp, "amol-live")
 
     def test_account_detail_page_shows_only_that_accounts_bots(self):
@@ -1133,9 +1133,9 @@ class StrategyPagesTests(TestCase):
         resp = self.client.get(reverse("trading:strategies"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Strategy Hub")
-        self.assertContains(resp, "Standard Deviation Regression")
-        self.assertContains(resp, "Renko + HTF VWAP")
-        self.assertContains(resp, "Multi-Timeframe Trend")
+        self.assertContains(resp, "Ai Standard Deviation Regression")
+        self.assertContains(resp, "Ai Renko + HTF VWAP")
+        self.assertContains(resp, "Ai Multi-Timeframe Trend")
         self.assertContains(resp, "EMA Pullback")
         self.assertContains(resp, "VWAP Spread")
         self.assertContains(resp, "/strategies/stddev/")
@@ -1165,7 +1165,7 @@ class StrategyPagesTests(TestCase):
     def test_live_strategy_detail_pages_show_full_portfolio_charts_and_data(self):
         std = self.client.get(reverse("trading:strategy_detail", args=["stddev"]))
         self.assertEqual(std.status_code, 200)
-        self.assertContains(std, "Standard Deviation Regression")
+        self.assertContains(std, "Ai Standard Deviation Regression")
         self.assertContains(std, "VWAP-anchored regression")
         self.assertContains(std, "Long entry")
         self.assertNotContains(std, "Accounts &amp; bots running this strategy")
@@ -1197,13 +1197,13 @@ class StrategyPagesTests(TestCase):
 
         renko = self.client.get(reverse("trading:strategy_detail", args=["renko"]))
         self.assertEqual(renko.status_code, 200)
-        self.assertContains(renko, "Renko + HTF VWAP")
+        self.assertContains(renko, "Ai Renko + HTF VWAP")
         self.assertContains(renko, "renko-desk")
         self.assertContains(renko, "Account Value")
 
         mtf = self.client.get(reverse("trading:strategy_detail", args=["multitime"]))
         self.assertEqual(mtf.status_code, 200)
-        self.assertContains(mtf, "Multi-Timeframe Trend")
+        self.assertContains(mtf, "Ai Multi-Timeframe Trend")
         self.assertContains(mtf, "mtf-desk")
         self.assertContains(mtf, "Account Value")
 
@@ -1602,7 +1602,7 @@ class ContentSiteTests(TestCase):
     def test_article_hub_filter_and_detail_jsonld(self):
         hub = self.client.get("/articles/")
         self.assertEqual(hub.status_code, 200)
-        self.assertContains(hub, "Backtest teardown: Standard Deviation Regression")
+        self.assertContains(hub, "Backtest teardown: Ai Standard Deviation Regression")
         self.assertContains(hub, "Risk")
         filtered = self.client.get("/articles/?category=Risk")
         self.assertContains(filtered, "Leverage, funding and liquidation")

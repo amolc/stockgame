@@ -1,5 +1,5 @@
 ---
-title: "Backtest teardown: Standard Deviation Regression"
+title: "Backtest teardown: Ai Standard Deviation Regression"
 description: "How the StdDev Regression strategy works, what its backtest assumes, and where it can break in live markets."
 excerpt: "A transparent look under the hood of our StdDev Regression channel: entries, exits, costs and the assumptions that matter."
 date: 2026-12-20
@@ -10,7 +10,7 @@ author: QuantBots Research
 
 ## The idea in one paragraph
 
-Standard Deviation Regression trades a VWAP-anchored linear regression channel. When price is stretched away from the rolling VWAP and the channel slope confirms direction, the strategy waits for a candle to close back through the entry VWAP. The hypothesis is that intraday moves tend to mean-revert toward the volume-weighted centre, while the slope filter keeps us out of the wrong side of a strong trend.
+Ai Standard Deviation Regression trades a VWAP-anchored linear regression channel. When price is stretched away from the rolling VWAP and the channel slope confirms direction, the strategy waits for a candle to close back through the entry VWAP. The hypothesis is that intraday moves tend to mean-revert toward the volume-weighted centre, while the slope filter keeps us out of the wrong side of a strong trend.
 
 ## What the engine actually does
 

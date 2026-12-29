@@ -11,7 +11,7 @@ read_time: 5 min read
 
 **Freqtrade** is a popular open-source crypto trading bot written in Python. You run it yourself, write or download strategies, configure exchange keys and manage dry-run or live trading. It is a great fit if you want full control and can operate infrastructure.
 
-**QuantBots.co** focuses on transparent strategy research and live-tracked portfolios. Strategies such as Standard Deviation Regression, Renko + HTF VWAP and Multi-Timeframe Trend come with specs, parameters, backtest charts and live proof aggregated from connected accounts.
+**QuantBots.co** focuses on transparent strategy research and live-tracked portfolios. Strategies such as Ai Standard Deviation Regression, Ai Renko + HTF VWAP and Ai Multi-Timeframe Trend come with specs, parameters, backtest charts and live proof aggregated from connected accounts.
 
 ## Side-by-side
 

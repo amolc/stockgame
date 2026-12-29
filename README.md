@@ -89,7 +89,7 @@ pm2 stop all
 ## 📧 3-Hour Strategy Report (Email)
 
 Celery Beat sends a report every 3 hours (minute 20) covering the three public
-strategies: **StdDev Regression**, **Renko + HTF VWAP** and **Multi-Timeframe
+strategies: **StdDev Regression**, **Ai Renko + HTF VWAP** and **Multi-Timeframe
 Trend**. Each email contains:
 
 - open positions with entry notes, unrealized PnL and an A–D grade

@@ -36,7 +36,7 @@ class Strategy:
 STRATEGIES: tuple[Strategy, ...] = (
     Strategy(
         slug="stddev",
-        name="Standard Deviation Regression",
+        name="Ai Standard Deviation Regression",
         short_name="StdDev Regression",
         tagline="VWAP-anchored regression channel mean reversion with slope and volatility guards.",
         description=(
@@ -100,7 +100,7 @@ STRATEGIES: tuple[Strategy, ...] = (
     ),
     Strategy(
         slug="renko",
-        name="Renko + HTF VWAP",
+        name="Ai Renko + HTF VWAP",
         short_name="Renko",
         tagline="Brick-based trend following, filtered by higher-timeframe VWAP.",
         description=(
@@ -160,7 +160,7 @@ STRATEGIES: tuple[Strategy, ...] = (
     ),
     Strategy(
         slug="multitime",
-        name="Multi-Timeframe Trend",
+        name="Ai Multi-Timeframe Trend",
         short_name="Multi-Timeframe",
         tagline="Seven research ideas (A–G) routed by market regime.",
         description=(

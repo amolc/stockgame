@@ -137,9 +137,9 @@ class StrategyReportTests(TestCase):
         message = mail.outbox[0]
         self.assertIn("3-hour strategy report", message.subject)
         self.assertEqual(message.to, ["ops@test.local"])
-        self.assertIn("Standard Deviation Regression", message.body)
-        self.assertIn("Renko + HTF VWAP", message.body)
-        self.assertIn("Multi-Timeframe Trend", message.body)
+        self.assertIn("Ai Standard Deviation Regression", message.body)
+        self.assertIn("Ai Renko + HTF VWAP", message.body)
+        self.assertIn("Ai Multi-Timeframe Trend", message.body)
         self.assertIn("AI review", message.body)
         self.assertIn("mistake", message.body)
         self.assertIn("AI improvements applied", message.body)

@@ -32,19 +32,19 @@ logger = logging.getLogger(__name__)
 
 STRATEGY_DESCRIPTIONS = {
     "stddev": (
-        "Standard Deviation Regression: VWAP-anchored linear regression channel. "
+        "Ai Standard Deviation Regression: VWAP-anchored linear regression channel. "
         "Long entries on a confirmed close above the rolling entry VWAP in a positive "
         "slope/channel; short entries mirror it. Exits use an exit VWAP cross, slope "
         "trend gates, a profit guard and a wide sigma stop. Heikin-Ashi is used for "
         "indicators, real OHLC for fills."
     ),
     "renko": (
-        "Renko + HTF VWAP: causal Renko bricks sized from median true range. Enter on "
+        "Ai Renko + HTF VWAP: causal Renko bricks sized from median true range. Enter on "
         "a brick flip or HTF VWAP cross aligned with the brick direction; exit on a "
         "brick flip, a hard brick stop, profit lock, or HTF VWAP gate."
     ),
     "multi_timeframe": (
-        "Multi-Timeframe Trend: regime router over several ideas (trend continuation, "
+        "Ai Multi-Timeframe Trend: regime router over several ideas (trend continuation, "
         "Bollinger reversion, squeeze breakout, VWAP reversion, MACD momentum, "
         "Donchian breakout, Stoch-RSI reversal). Entries are gated by ADX/RSI/HTF; "
         "exits use ATR stops, a trailing stop armed after +1R, breakeven, an optional "

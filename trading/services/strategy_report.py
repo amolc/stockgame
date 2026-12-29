@@ -21,9 +21,9 @@ from trading.services.strategy_runtime import _summary
 logger = logging.getLogger(__name__)
 
 STRATEGY_DEFS = (
-    ("stddev", "Standard Deviation Regression", "stddev", "[StdDev]"),
-    ("renko", "Renko + HTF VWAP", "renko", "[Renko]"),
-    ("multi_timeframe", "Multi-Timeframe Trend", "multitime", "[MTF"),
+    ("stddev", "Ai Standard Deviation Regression", "stddev", "[StdDev]"),
+    ("renko", "Ai Renko + HTF VWAP", "renko", "[Renko]"),
+    ("multi_timeframe", "Ai Multi-Timeframe Trend", "multitime", "[MTF"),
 )
 STRATEGY_KEYS = tuple(key for key, _, _, _ in STRATEGY_DEFS)
 GRADE_ORDER = ("A", "B", "C", "D")

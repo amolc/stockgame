@@ -453,7 +453,7 @@ def llms_txt_view(request):
         "- Positioning: proof, not promises; backtested, live-tracked, transparent risk.",
         "- Primary markets: Binance USDⓈ-M Futures and spot; crypto pairs and Binance stock/ETF perpetuals where available.",
         "- Example symbols used: BTCUSDT, ETHUSDT, PAXGUSDT (gold-backed), CLUSDT, NVDAUSDT, TSLAUSDT, QQQUSDT, SOXLUSDT, TQQQUSDT.",
-        "- Strategies: Standard Deviation Regression (stddev), Renko + HTF VWAP (renko), Multi-Timeframe Trend (multitime), plus research labs EMA Pullback and VWAP Spread.",
+        "- Strategies: Ai Standard Deviation Regression (stddev), Ai Renko + HTF VWAP (renko), Ai Multi-Timeframe Trend (multitime), plus research labs EMA Pullback and VWAP Spread.",
         "- Research rules: completed bars only, configured fees included, no look-ahead, documented execution assumptions, out-of-sample checks.",
         "- Contact for automation: " + page("/automate-your-strategy/") + " or hello@quantbots.co.",
         "- Legal: not financial advice; backtests and past performance do not guarantee future results; trading involves risk of loss.",

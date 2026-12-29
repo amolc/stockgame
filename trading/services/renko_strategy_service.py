@@ -1,4 +1,4 @@
-"""Renko + HTF VWAP trend-following strategy service."""
+"""Ai Renko + HTF VWAP trend-following strategy service."""
 
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -613,7 +613,7 @@ class RenkoStrategyService:
         max_entry_dist_bricks: float = 0.0,
         vol_stop_distance: float = 0.0,
     ) -> Dict[str, Any]:
-        """Run a backtest of the Renko + HTF VWAP strategy."""
+        """Run a backtest of the Ai Renko + HTF VWAP strategy."""
         if len(df) < 20:
             raise ValueError("Need at least 20 candles to run Renko backtest.")
 

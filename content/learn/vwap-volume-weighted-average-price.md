@@ -20,7 +20,7 @@ Typical price is usually `(high + low + close + open) / 4`. Large-volume trades 
 ## How our strategies use it
 
 - **StdDev Regression:** the middle of the standard-deviation channel is a rolling VWAP. Entries require a close through the entry VWAP in the slope direction.
-- **Renko + HTF VWAP:** higher-timeframe VWAP acts as a trend filter; longs need price above it.
+- **Ai Renko + HTF VWAP:** higher-timeframe VWAP acts as a trend filter; longs need price above it.
 - **VWAP Spread:** measures price minus VWAP, smooths the spread with a Gaussian filter, and looks for local extrema.
 
 ## Rolling vs session

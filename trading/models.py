@@ -276,9 +276,9 @@ class BotConfig(models.Model):
         ('ema', 'EMA Pullback'),
         ('vwap', 'VWAP Spread (Long)'),
         ('vwap_both', 'VWAP Spread (L+S)'),
-        ('stddev', 'StdDev Regression'),
-        ('renko', 'Renko + HTF VWAP'),
-        ('multi_timeframe', 'Multi-Timeframe Trend'),
+        ('stddev', 'Ai Standard Deviation Regression'),
+        ('renko', 'Ai Renko + HTF VWAP'),
+        ('multi_timeframe', 'Ai Multi-Timeframe Trend'),
     )
 
     account = models.ForeignKey(

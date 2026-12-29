@@ -826,7 +826,7 @@ def strategies_view(request):
         'canonical_url': canonical_url,
         'meta_description': (
             "Live, backtested quant trading strategies with transparent risk metrics: "
-            "Standard Deviation Regression, Renko + HTF VWAP, Multi-Timeframe Trend and more."
+            "Ai Standard Deviation Regression, Ai Renko + HTF VWAP, Ai Multi-Timeframe Trend and more."
         ),
         'strategies_json_ld': json.dumps(structured_data),
     }
