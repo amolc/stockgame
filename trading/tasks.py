@@ -580,3 +580,17 @@ def strategy_report_task(self) -> dict:
     except Exception as exc:
         logger.exception("Strategy report failed: %s", exc)
         raise self.retry(exc=exc)
+
+
+@shared_task(bind=True, max_retries=2, default_retry_delay=120)
+def post_strategy_cards_task(self) -> dict:
+    """Post the live strategy cards to X once a day."""
+    from trading.services.x_poster import is_configured, post_strategy_cards
+
+    if not is_configured():
+        return {"posted": False, "reason": "X API credentials are not configured"}
+    try:
+        return post_strategy_cards()
+    except Exception as exc:
+        logger.exception("X card post failed: %s", exc)
+        raise self.retry(exc=exc)

@@ -31,4 +31,8 @@ app.conf.beat_schedule = {
         "task": "trading.tasks.strategy_report_task",
         "schedule": crontab(minute=20, hour="*/3"),
     },
+    "post-strategy-cards-daily": {
+        "task": "trading.tasks.post_strategy_cards_task",
+        "schedule": crontab(minute=15, hour=9),
+    },
 }
