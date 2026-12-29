@@ -107,11 +107,14 @@
                                 <div class="mt-1 text-[11px] font-mono text-slate-500">{{ c.strategy.timeframe }}</div>
                             </div>
                         </div>
-                        {% if c.bot_count %}
-                        <span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">Live</span>
-                        {% else %}
-                        <span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-slate-700/40 text-slate-300 border border-slate-600 whitespace-nowrap">Lab</span>
-                        {% endif %}
+                        <div class="flex flex-col items-end gap-1">
+                            <span class="text-[11px] font-black tracking-tighter leading-none text-slate-300">Quant<span class="text-orange-500">bots</span><span class="text-slate-600">.co</span></span>
+                            {% if c.bot_count %}
+                            <span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">Live</span>
+                            {% else %}
+                            <span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-slate-700/40 text-slate-300 border border-slate-600 whitespace-nowrap">Lab</span>
+                            {% endif %}
+                        </div>
                     </div>
 
                     <p class="text-xs text-slate-400 leading-relaxed mb-4">{{ c.strategy.tagline }}</p>

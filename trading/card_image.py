@@ -73,12 +73,18 @@ def render_strategy_card_svg(strategy, stats: Dict[str, Any]) -> str:
     text(78, 48, strategy.name, 18, "#ffffff", weight="bold")
     text(78, 66, strategy.timeframe, 10, MUTED, family="'Courier New', monospace")
 
+    add(
+        '<text x="492" y="24" font-size="11" text-anchor="end" '
+        'font-family="Arial, Helvetica, sans-serif" font-weight="bold">'
+        '<tspan fill="#cbd5e1">Quant</tspan><tspan fill="#f97316">bots</tspan>'
+        '<tspan fill="#64748b">.co</tspan></text>'
+    )
     badge_text = "LIVE" if stats.get("bot_count") else "LAB"
     badge_fill = "#052e16" if stats.get("bot_count") else "#1e293b"
     badge_stroke = "#16a34a" if stats.get("bot_count") else "#475569"
     badge_color = "#4ade80" if stats.get("bot_count") else "#cbd5e1"
-    rect(438, 30, 52, 20, badge_fill, rx=10, stroke=badge_stroke)
-    text(464, 44, badge_text, 9, badge_color, "middle", weight="bold")
+    rect(438, 34, 52, 18, badge_fill, rx=9, stroke=badge_stroke)
+    text(464, 47, badge_text, 9, badge_color, "middle", weight="bold")
 
     y = 96
     for row in textwrap.wrap(strategy.tagline or "", width=68)[:2]:
