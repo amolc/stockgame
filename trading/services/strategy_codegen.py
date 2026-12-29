@@ -124,6 +124,10 @@ Rules:
 - evaluate_latest_signal must evaluate the latest CLOSED candle and return the keys above.
 - run_backtest must simulate with fees on real OHLC and return the summary/trades shape above.
 - Keep the new logic coherent with the strategy concept; do not simply hard-code trades.
+- Do NOT abstain: the module must generate at least 8 trades on a 6,000-candle sample.
+  If your filter would produce fewer, loosen it.
+- run_backtest summary must report win_rate as a percentage (0-100) and net_pnl in
+  quote currency (not a fraction).
 - If no logic change is justified, return {{"reason": "no change", "code": ""}}.
 
 Return JSON ONLY:
@@ -355,7 +359,8 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
             and after["net"] >= before["net"] * 0.6
         )
         improved = (
-            (positive or loss_cut)
+            after["trades"] >= 3
+            and (positive or loss_cut)
             and after["net"] > before["net"]
             and after["win_rate"] >= before["win_rate"] - 2.0
             and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
