@@ -23,11 +23,10 @@ app.conf.beat_schedule = {
         "task": "trading.tasks.log_portfolio_snapshots_task",
         "schedule": crontab(minute=5, hour=0),
     },
-    "ai-optimize-active-bots-every-3h": {
-        "task": "trading.tasks.auto_optimize_bots_task",
-        "schedule": crontab(minute=0, hour="*/3"),
-    },
-    # Offset from the optimizer so the report includes its latest changes.
+    # The 3-hour report now owns strategy optimization: it feeds the report
+    # context to the AI coach, validates changes on a holdout, applies the
+    # winners and emails the improvement log. The legacy blanket optimizer is
+    # left available as a manual command but removed from Beat to avoid churn.
     "strategy-report-every-3h": {
         "task": "trading.tasks.strategy_report_task",
         "schedule": crontab(minute=20, hour="*/3"),

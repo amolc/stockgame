@@ -95,7 +95,11 @@ Trend**. Each email contains:
 - open positions with entry notes, unrealized PnL and an A–D grade
 - closed trades from the last 3 hours with an A–D grade and exit reason
 - a 7-day form summary per strategy
-- an AI review (Gemini) with diagnosis, mistakes and improvements per strategy
+- an AI review (Gemini) with diagnosis, mistakes, a better-trade counterfactual and improvements per strategy
+- **AI improvements applied**: the report context is fed to the AI coach, its
+  parameter proposals are validated on a 3,000-candle holdout, and only changes
+  that improve holdout net PnL (without hurting win rate) are applied. Every
+  applied change is logged in `AIAnalysisLog` and shown in the email.
 
 Configure SMTP + recipients in `.env` (see `.env.example`), then restart the
 worker and beat:

@@ -123,6 +123,14 @@ def _simulate(bot, df, interval: str) -> Dict[str, Any]:
             fee_pct=fee_pct,
             chart_tail_n=len(df),
         )
+    elif strat == "multi_timeframe":
+        from trading.services.multi_timeframe_strategy_service import MultiTimeframeStrategyService
+
+        allowed = set(MultiTimeframeStrategyService.DEFAULT_PARAMS)
+        mtf = {k: v for k, v in (params or {}).items() if k in allowed}
+        result = MultiTimeframeStrategyService.run_backtest(
+            df, symbol=bot.symbol, qty=qty, fee_pct=fee_pct, **mtf
+        )
     elif strat in ("vwap", "vwap_both"):
         from trading.services.vwap_strategy_service import VwapStrategyService
 

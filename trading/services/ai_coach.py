@@ -66,6 +66,48 @@ PARAM_SPECS: Dict[str, Dict[str, Tuple[Any, Optional[float], Optional[float]]]] 
         "vslow_ema_period": (int, 10, 400),
     },
 }
+PARAM_SPECS["multi_timeframe"] = {
+    "ema_fast": (int, 2, 50),
+    "ema_medium": (int, 5, 100),
+    "ema_slow": (int, 10, 300),
+    "adx_period": (int, 5, 50),
+    "adx_trend": (float, 5.0, 60.0),
+    "adx_range": (float, 5.0, 60.0),
+    "adx_min": (float, 5.0, 50.0),
+    "adx_min_entry": (float, 0.0, 50.0),
+    "adx_max_entry": (float, 10.0, 100.0),
+    "rsi_period": (int, 2, 50),
+    "rsi7_period": (int, 2, 50),
+    "rsi_long_low": (float, 10.0, 90.0),
+    "rsi_long_high": (float, 10.0, 90.0),
+    "rsi_short_low": (float, 10.0, 90.0),
+    "rsi_short_high": (float, 10.0, 90.0),
+    "atr_period": (int, 2, 50),
+    "sl_atr_mult": (float, 0.5, 10.0),
+    "trail_atr_mult": (float, 0.5, 10.0),
+    "max_hold_bars": (int, 2, 200),
+    "trail_arm_r": (float, 0.0, 5.0),
+    "breakeven_r": (float, 0.0, 5.0),
+    "tp_r": (float, 0.0, 10.0),
+    "htf_ema_fast": (int, 2, 200),
+    "htf_ema_slow": (int, 2, 400),
+    "bb_len": (int, 5, 100),
+    "bb_std": (float, 0.5, 4.0),
+    "kc_mult": (float, 0.5, 5.0),
+    "donchian_len": (int, 5, 200),
+    "squeeze_bars": (int, 1, 20),
+    "squeeze_lookback": (int, 2, 50),
+    "vwap_window": (int, 2, 200),
+    "vwap_dev": (float, 0.5, 5.0),
+    "roc_window": (int, 1, 50),
+    "roc_threshold": (float, 0.0, 5.0),
+    "macd_fast": (int, 2, 50),
+    "macd_slow": (int, 2, 100),
+    "macd_signal": (int, 2, 50),
+    "stoch_rsi_len": (int, 2, 50),
+    "stoch_k": (int, 1, 10),
+    "stoch_d": (int, 1, 10),
+}
 PARAM_SPECS["vwap_both"] = PARAM_SPECS["vwap"]
 
 REMOVABLE_KEYS = {"profit_lock_sigma", "profit_lock_gap_sigma", "trail_sigma", "slope_exit_mid_confirm"}
@@ -540,6 +582,14 @@ def _merged_params(bot, overrides: Dict[str, Any]) -> Dict[str, Any]:
     return merged
 
 
+def _run_mtf(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: float):
+    from trading.services.multi_timeframe_strategy_service import MultiTimeframeStrategyService
+
+    allowed = set(MultiTimeframeStrategyService.DEFAULT_PARAMS)
+    mtf = {k: v for k, v in (params or {}).items() if k in allowed}
+    return MultiTimeframeStrategyService.run_backtest(df, symbol=symbol, qty=qty, fee_pct=fee_pct, **mtf)
+
+
 def _run_vwap(df, symbol: str, params: Dict[str, Any], qty: float, fee_pct: float):
     from trading.services.vwap_strategy_service import VwapStrategyService
 
@@ -670,6 +720,7 @@ def validate_suggestions(
     runners = {
         "stddev": _run_stddev,
         "renko": _run_renko,
+        "multi_timeframe": _run_mtf,
         "vwap": _run_vwap,
         "vwap_both": _run_vwap,
         "ema": _run_ema,

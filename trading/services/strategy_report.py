@@ -14,7 +14,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.html import escape
 
-from trading.models import BotConfig, SignalLog, Trade
+from trading.models import AIAnalysisLog, BotConfig, SignalLog, Trade
 from trading.services.binance_service import BinanceService
 
 logger = logging.getLogger(__name__)
@@ -267,9 +267,27 @@ def _build_ai_prompt(snapshot: Dict[str, Any]) -> str:
         "C > 0%, D <= 0% (realized for closed trades, unrealized for open trades)."
     )
     lines.append(
+        "For each strategy, do a forward-looking review: identify the trades that were entered or "
+        "exited poorly and describe what a better trade would have looked like (counterfactual). "
+        "Then propose modest parameter changes that would have improved the RECENT trades, using "
+        "only the allowed keys for that strategy."
+    )
+    lines.append(
+        "Allowed keys: stddev = deviation_factor, chunk_size, rolling, min_degree, use_slope, "
+        "slope_lookback, entry_vwap_window, exit_vwap_window, entry_confirm_bars, exit_confirm_bars, "
+        "exit_body_multiplier, stop_loss_sigma, profit_arm_sigma, profit_giveback_sigma, "
+        "slope_decay_deg, exit_trend_gate. "
+        "renko = brick_multiplier, entry_bricks, exit_bricks, htf_vwap_window, entry_vwap_window, "
+        "stop_loss_bricks, profit_arm_bricks, profit_giveback_bricks, breakeven_wait_min, "
+        "breakeven_min_bricks, max_entry_dist_bricks. "
+        "multi_timeframe = sl_atr_mult, trail_atr_mult, trail_arm_r, breakeven_r, tp_r, "
+        "max_hold_bars, rsi_long_high, rsi_short_low, adx_min_entry, adx_max_entry."
+    )
+    lines.append(
         "Return JSON ONLY with one entry per strategy key and this shape:\n"
-        '{"stddev":{"diagnosis":"2-4 sentences","mistakes":["..."],"improvements":["..."]},'
-        '"renko":{...},"multi_timeframe":{...}}'
+        '{"stddev":{"diagnosis":"2-4 sentences","mistakes":["..."],"improvements":["..."],'
+        '"counterfactual":"what a better recent trade would have looked like",'
+        '"suggested_changes":{"param": value}},"renko":{...},"multi_timeframe":{...}}'
     )
     lines.append(
         "Be specific and evidence-based. Focus on entry timing, exit quality, stop placement, "
@@ -340,6 +358,130 @@ def analyze_with_ai(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         return {"error": str(exc), "model": None, "analysis": {}}
 
 
+_HISTORY_CACHE: Dict[tuple, Any] = {}
+
+
+def _history(symbol: str, interval: str, limit: int = 8000):
+    """Fetch and cache history for holdout validation (one fetch per symbol/interval)."""
+    key = (symbol.upper(), interval)
+    if key not in _HISTORY_CACHE:
+        client = _public_client()
+        _HISTORY_CACHE[key] = client.fetch_klines_history(symbol, interval, limit=limit)
+    return _HISTORY_CACHE[key]
+
+
+def _run_strategy(key: str, df, bot: BotConfig, params: Dict[str, Any]) -> Dict[str, Any]:
+    from trading.services.ai_coach import _run_mtf, _run_renko, _run_stddev
+
+    fee = float(bot.fee_pct or 0.0005)
+    if key == "stddev":
+        return _run_stddev(df, bot.symbol, params, 1.0, fee)
+    if key == "renko":
+        return _run_renko(df, bot.symbol, params, 1.0, fee)
+    return _run_mtf(df, bot.symbol, params, 1.0, fee)
+
+
+def _summary(result: Dict[str, Any]) -> Dict[str, Any]:
+    summary = result.get("summary") or {}
+    return {
+        "trades": int(summary.get("total_trades") or 0),
+        "win_rate": float(summary.get("win_rate") or 0.0),
+        "net": float(summary.get("net_pnl") or 0.0),
+        "drawdown": float(summary.get("max_drawdown") or 0.0),
+    }
+
+
+def apply_improvements(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Validate AI parameter changes on a holdout and apply the winners.
+
+    The last 3,000 candles are treated as out-of-sample. A change is applied to a
+    bot only when the holdout net PnL improves without a materially worse win
+    rate or drawdown. Every applied change is written to AIAnalysisLog.
+    """
+    from trading.services.ai_coach import sanitize_param_suggestions
+    from trading.services.ai_optimizer import _apply_params
+
+    analysis = ai.get("analysis") or {}
+    model = ai.get("model") or ""
+    applied: List[Dict[str, Any]] = []
+    for strat in snapshot["strategies"]:
+        key = strat["key"]
+        row = analysis.get(key) or {}
+        raw_changes = row.get("suggested_changes") or {}
+        if not isinstance(raw_changes, dict) or not raw_changes:
+            continue
+        bots = BotConfig.objects.filter(strategy_type=key, is_active=True).order_by("id")
+        for bot in bots:
+            changes = sanitize_param_suggestions(bot, raw_changes)
+            current = dict(bot.strategy_params or {})
+            changes = {k: v for k, v in changes.items() if current.get(k) != v}
+            if not changes:
+                continue
+            try:
+                df = _history(bot.symbol, bot.interval)
+            except Exception as exc:
+                logger.debug("History unavailable for %s: %s", bot.symbol, exc)
+                continue
+            holdout = df.tail(3000)
+            if len(holdout) < 300:
+                continue
+            try:
+                before = _summary(_run_strategy(key, holdout, bot, current))
+                after = _summary(_run_strategy(key, holdout, bot, {**current, **changes}))
+            except Exception as exc:
+                logger.warning("Holdout validation failed for %s: %s", bot.symbol, exc)
+                continue
+            if before["trades"] < 3 or after["trades"] < 3:
+                continue
+            improved = (
+                after["net"] >= 1.0
+                and after["net"] > before["net"]
+                and after["win_rate"] >= before["win_rate"] - 2.0
+                and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
+            )
+            if not improved:
+                continue
+            try:
+                _apply_params(bot, changes, {}, [])
+            except Exception as exc:
+                logger.warning("Could not apply AI params to %s: %s", bot.symbol, exc)
+                continue
+            try:
+                AIAnalysisLog.objects.create(
+                    bot_config=bot,
+                    symbol=bot.symbol,
+                    interval=bot.interval,
+                    strategy_type=key,
+                    params=dict(bot.strategy_params or {}),
+                    suggestions=changes,
+                    additions={},
+                    removals=[],
+                    diagnosis=row.get("diagnosis") or "",
+                    mistakes=row.get("mistakes") or [],
+                    exit_analysis=row.get("counterfactual") or row.get("exit_analysis") or "",
+                    expected_effect=row.get("expected_effect") or "",
+                    model=model,
+                    before_summary=before,
+                    after_summary=after,
+                    improved=True,
+                    validated_tested=len(holdout),
+                )
+            except Exception as exc:
+                logger.warning("Could not store AI improvement log for %s: %s", bot.symbol, exc)
+            applied.append(
+                {
+                    "strategy": key,
+                    "symbol": bot.symbol,
+                    "changes": changes,
+                    "old_params": {k: current.get(k) for k in changes},
+                    "before": before,
+                    "after": after,
+                    "reason": row.get("counterfactual") or row.get("diagnosis") or "",
+                }
+            )
+    return applied
+
+
 def _grade_class(grade: str) -> str:
     return {
         "A": "background:#052e16;color:#4ade80;border:1px solid #16a34a",
@@ -356,7 +498,8 @@ def _grade_badge(grade: str) -> str:
     )
 
 
-def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> str:
+def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Optional[List[Dict[str, Any]]] = None) -> str:
+    improvements = improvements or []
     lines = [
         "QuantBots.co — 3-Hour Strategy Report",
         f"Generated: {snapshot['generated_at']:%Y-%m-%d %H:%M} UTC",
@@ -403,16 +546,31 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> str:
             lines.append("AI review:")
             if ai_row.get("diagnosis"):
                 lines.append(f"  Diagnosis: {ai_row['diagnosis']}")
+            if ai_row.get("counterfactual"):
+                lines.append(f"  Better trade: {ai_row['counterfactual']}")
             for item in ai_row.get("mistakes") or []:
                 lines.append(f"  - Mistake: {item}")
             for item in ai_row.get("improvements") or []:
                 lines.append(f"  + Improve: {item}")
+        applied_here = [x for x in improvements if x["strategy"] == strat["key"]]
+        if applied_here:
+            lines.append("AI improvements applied (holdout-validated):")
+            for imp in applied_here:
+                changes = ", ".join(f"{k} {imp.get('old_params', {}).get(k, '?')}->{v}" for k, v in imp["changes"].items())
+                lines.append(
+                    f"  {imp['symbol']}: {changes} | net ${imp['before']['net']:+.2f} -> "
+                    f"${imp['after']['net']:+.2f} | win {imp['before']['win_rate']:.1f}% -> "
+                    f"{imp['after']['win_rate']:.1f}%"
+                )
+        else:
+            lines.append("AI improvements applied: none validated this cycle")
         lines.append("")
     return "\n".join(lines)
 
 
-def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> str:
+def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Optional[List[Dict[str, Any]]] = None) -> str:
     analysis = ai.get("analysis") or {}
+    improvements = improvements or []
     parts = [
         '<div style="font-family:Roboto,Arial,sans-serif;background:#0a0e14;color:#e2e8f0;'
         'padding:24px;max-width:920px;margin:0 auto">',
@@ -523,6 +681,12 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> str:
                     f'<div style="font-size:12px;color:#cbd5e1;line-height:1.6;margin-bottom:8px">'
                     f'{escape(str(ai_row["diagnosis"]))}</div>'
                 )
+            if ai_row.get("counterfactual"):
+                parts.append(
+                    f'<div style="font-size:12px;color:#cbd5e1;line-height:1.6;margin-bottom:6px">'
+                    f'<span style="color:#94a3b8;font-weight:700">Better trade:</span> '
+                    f'{escape(str(ai_row["counterfactual"]))}</div>'
+                )
             for label, key in (("Mistakes", "mistakes"), ("Improvements", "improvements")):
                 items = ai_row.get(key) or []
                 if items:
@@ -535,6 +699,28 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> str:
                         parts.append(f"<li style='margin:2px 0'>{escape(str(item))}</li>")
                     parts.append("</ul>")
             parts.append("</div>")
+        applied_here = [x for x in improvements if x["strategy"] == strat["key"]]
+        parts.append(
+            '<div style="padding:12px 16px;border-top:1px solid #1e293b">'
+            '<div style="font-size:12px;font-weight:700;color:#34d399;text-transform:uppercase;'
+            'letter-spacing:.08em;margin-bottom:6px">AI improvements applied</div>'
+        )
+        if applied_here:
+            parts.append('<table style="width:100%;border-collapse:collapse;font-size:12px">')
+            for imp in applied_here:
+                changes = escape(", ".join(f"{k} {imp.get('old_params', {}).get(k, '?')}->{v}" for k, v in imp["changes"].items()))
+                parts.append(
+                    f'<tr><td style="padding:4px;color:#fff">{escape(imp["symbol"])}</td>'
+                    f'<td style="padding:4px;color:#cbd5e1">{changes}</td>'
+                    f'<td style="padding:4px;color:#4ade80">net ${imp["before"]["net"]:+.2f} → '
+                    f'${imp["after"]["net"]:+.2f}</td>'
+                    f'<td style="padding:4px;color:#94a3b8">win {imp["before"]["win_rate"]:.1f}% → '
+                    f'{imp["after"]["win_rate"]:.1f}%</td></tr>'
+                )
+            parts.append("</table>")
+        else:
+            parts.append('<div style="font-size:12px;color:#64748b">No validated parameter change this cycle.</div>')
+        parts.append("</div>")
         parts.append("</div>")
     parts.append(
         '<div style="font-size:10px;color:#475569;text-align:center;margin-top:14px">'
@@ -550,9 +736,10 @@ def build_and_send_report() -> Dict[str, Any]:
         return {"sent": False, "reason": "email is not configured"}
     snapshot = collect_snapshot()
     ai = analyze_with_ai(snapshot)
+    improvements = apply_improvements(snapshot, ai)
     subject = f"QuantBots 3-hour strategy report — {snapshot['generated_at']:%Y-%m-%d %H:%M} UTC"
-    text_body = render_text(snapshot, ai)
-    html_body = render_html(snapshot, ai)
+    text_body = render_text(snapshot, ai, improvements)
+    html_body = render_html(snapshot, ai, improvements)
     message = EmailMultiAlternatives(
         subject,
         text_body,
@@ -568,4 +755,5 @@ def build_and_send_report() -> Dict[str, Any]:
         "strategies": [s["key"] for s in snapshot["strategies"]],
         "ai_model": ai.get("model"),
         "ai_error": ai.get("error"),
+        "improvements": len(improvements),
     }
