@@ -143,11 +143,18 @@ def post_strategy_cards_buffer(
         for slug in slugs:
             png = _render_png(slug, out_dir)
             asset_ids.append(_upload_asset(png, organization_id))
-        tweet_text = text or (
-            "Live strategy snapshot — Ai Standard Deviation Regression, Ai Renko + HTF VWAP "
-            "and Ai Multi-Timeframe Trend.\n\nhttps://www.quantbots.co/strategies/\n\n"
-            "#crypto #trading #quant"
-        )
+        if text:
+            tweet_text = text
+        elif len(slugs) == 1:
+            from trading.social_copy import caption_for
+
+            tweet_text = caption_for(slugs[0])
+        else:
+            tweet_text = (
+                "Live strategy snapshot — Ai Standard Deviation Regression, Ai Renko + HTF VWAP "
+                "and Ai Multi-Timeframe Trend.\n\nhttps://www.quantbots.co/strategies/\n\n"
+                "#crypto #trading #quant"
+            )
         result = _create_post(channel_id, tweet_text, asset_ids)
         logger.info("Queued strategy cards via Buffer: %s", result)
         return {

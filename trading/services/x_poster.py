@@ -118,11 +118,18 @@ def post_strategy_cards(
             resource_owner_secret=os.getenv("X_ACCESS_SECRET", "").strip(),
         )
         media_ids = [_upload_media(oauth, path) for path in pngs]
-        tweet_text = text or (
-            "Live strategy snapshot — Ai Standard Deviation Regression, Ai Renko + HTF VWAP "
-            "and Ai Multi-Timeframe Trend.\n\nhttps://www.quantbots.co/strategies/\n\n"
-            "#crypto #trading #quant"
-        )
+        if text:
+            tweet_text = text
+        elif len(slugs) == 1:
+            from trading.social_copy import caption_for
+
+            tweet_text = caption_for(slugs[0])
+        else:
+            tweet_text = (
+                "Live strategy snapshot — Ai Standard Deviation Regression, Ai Renko + HTF VWAP "
+                "and Ai Multi-Timeframe Trend.\n\nhttps://www.quantbots.co/strategies/\n\n"
+                "#crypto #trading #quant"
+            )
         response = oauth.post(
             "https://api.twitter.com/2/tweets",
             json={"text": tweet_text, "media": {"media_ids": media_ids}},
