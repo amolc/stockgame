@@ -1032,6 +1032,8 @@ class StrategyPagesTests(TestCase):
         self.assertContains(resp, "/strategies/multitime/")
         self.assertContains(resp, 'rel="canonical"')
         self.assertContains(resp, "application/ld+json")
+        self.assertContains(resp, "Open positions")
+        self.assertContains(resp, "Last 3 closed")
 
         cards = {card["slug"]: card for card in resp.context["strategies"]}
         std = cards["stddev"]
@@ -1043,6 +1045,8 @@ class StrategyPagesTests(TestCase):
         self.assertEqual(std["win_rate"], 50.0)
         self.assertEqual(std["realized"], Decimal("80.00"))
         self.assertEqual(std["open_positions"], 1)
+        self.assertEqual(len(std["open_positions_list"]), 1)
+        self.assertEqual(len(std["recent_closed"]), 2)
         self.assertEqual(std["account_value"], Decimal("1450.00"))
         self.assertEqual(std["sharpe"], 1.0)
         self.assertEqual(std["sortino"], 1.5)

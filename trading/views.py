@@ -487,6 +487,7 @@ def _collect_strategy_stats(strategies=None):
 
     open_trades = list(Trade.objects.filter(status='OPEN').select_related('bot_config'))
     open_by_slug = {}
+    open_list_by_slug = {}
     open_by_bot = {}
     for tr in open_trades:
         open_by_bot[tr.bot_config_id] = tr
@@ -496,6 +497,7 @@ def _collect_strategy_stats(strategies=None):
         bucket = open_by_slug.setdefault(slug, {'cost': Decimal('0'), 'count': 0})
         bucket['cost'] += Decimal(tr.cost or 0)
         bucket['count'] += 1
+        open_list_by_slug.setdefault(slug, []).append(tr)
 
     today_local = timezone.localtime().date()
     cal_start, cal_end, cal_label = _calendar_window(today_local)
@@ -654,6 +656,20 @@ def _collect_strategy_stats(strategies=None):
             'win_rate': round((wins / trades * 100.0), 1) if trades else 0.0,
             'profit_factor': round(float(gross_profit) / abs(float(gross_loss)), 2) if gross_loss and float(gross_loss) != 0 else None,
             'open_positions': open_bucket['count'],
+            'open_positions_list': sorted(
+                open_list_by_slug.get(strategy.slug, []),
+                key=lambda tr: tr.entry_time,
+                reverse=True,
+            )[:3],
+            'recent_closed': list(
+                Trade.objects.filter(
+                    status='CLOSED',
+                    pnl__isnull=False,
+                    bot_config__strategy_type__in=list(strategy.strategy_types),
+                )
+                .select_related('bot_config')
+                .order_by('-exit_time')[:3]
+            ),
             'sharpe': round(sum(sharpe_values) / len(sharpe_values), 2) if sharpe_values else None,
             'sortino': round(sum(sortino_values) / len(sortino_values), 2) if sortino_values else None,
             'calmar': round(sum(calmar_values) / len(calmar_values), 2) if calmar_values else None,
