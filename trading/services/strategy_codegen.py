@@ -163,6 +163,8 @@ Rules:
   If your filter would produce fewer, loosen it.
 - run_backtest summary must report win_rate as a percentage (0-100) and net_pnl in
   quote currency (not a fraction).
+- The reason must be a concise plain-English summary of the new development.
+  Do NOT paste code, function names or diffs into the reason.
 - If no logic change is justified, return {{"reason": "no change", "code": ""}}.
 
 Return JSON ONLY:

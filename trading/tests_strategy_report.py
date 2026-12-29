@@ -144,12 +144,12 @@ class StrategyReportTests(TestCase):
         self.assertIn("mistake", message.body)
         self.assertIn("AI improvements applied", message.body)
         self.assertIn("sl_atr_mult 2.0->3.0", message.body)
-        self.assertIn("AI logic changes", message.body)
+        self.assertIn("AI logic developments", message.body)
         self.assertIn("allow a second entry", message.body)
         html = message.alternatives[0][0]
         self.assertIn("AI review", html)
         self.assertIn("AI improvements applied", html)
-        self.assertIn("AI logic changes", html)
+        self.assertIn("AI logic developments", html)
         self.assertIn("Open positions", html)
 
     @override_settings(
@@ -232,3 +232,58 @@ class ApplyImprovementTests(TestCase):
         self.bot.refresh_from_db()
         self.assertEqual(float(self.bot.strategy_params["sl_atr_mult"]), 3.0)
         self.assertEqual(AIAnalysisLog.objects.filter(bot_config=self.bot, improved=True).count(), 1)
+
+
+class CodePrivacyTests(TestCase):
+    def test_public_summary_strips_code_fences_and_definitions(self):
+        from trading.services.strategy_report import public_summary
+
+        text = "```python\ndef secret_logic(x):\n    return x\n```\nAdded a volatility filter and widened the trail."
+        summary = public_summary(text)
+        self.assertNotIn("def ", summary)
+        self.assertNotIn("```", summary)
+        self.assertIn("Added a volatility filter", summary)
+
+    def test_render_text_never_contains_generated_code(self):
+        from trading.services.strategy_report import render_text
+
+        snapshot = {
+            "generated_at": timezone.now(),
+            "window_hours": 3,
+            "context_days": 7,
+            "strategies": [
+                {
+                    "key": "renko",
+                    "label": "Renko",
+                    "open": [],
+                    "closed": [],
+                    "closed_stats": {"count": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0, "grades": {}},
+                    "recent": [],
+                    "recent_stats": {"count": 0, "win_rate": 0.0, "net_pnl": 0.0, "profit_factor": 0.0, "grades": {}},
+                }
+            ],
+        }
+        ai = {
+            "error": None,
+            "analysis": {
+                "renko": {
+                    "diagnosis": "```python\ndef bad(): pass\n```The filter was too strict.",
+                    "improvements": ["import os\nAdd an ADX gate"],
+                }
+            },
+        }
+        logic = [
+            {
+                "strategy": "renko",
+                "applied": True,
+                "version": 1,
+                "reason": "```python\ndef secret(): pass\n```Tightened the brick entry rule.",
+                "before": {"net": -10.0, "win_rate": 30.0},
+                "after": {"net": 5.0, "win_rate": 40.0},
+            }
+        ]
+        body = render_text(snapshot, ai, [], logic)
+        self.assertNotIn("def secret", body)
+        self.assertNotIn("def bad", body)
+        self.assertNotIn("import os", body)
+        self.assertIn("Tightened the brick entry rule", body)

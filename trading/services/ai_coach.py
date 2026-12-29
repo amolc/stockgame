@@ -437,7 +437,7 @@ def _call_gemini(parts: List[Dict[str, Any]], max_output_tokens: int = 4096, mod
     last_error = "AI request failed."
     for model in (models or MODEL_CANDIDATES):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        for attempt in range(3):
+        for attempt in range(4):
             req = urllib.request.Request(
                 url,
                 data=data,
@@ -454,6 +454,9 @@ def _call_gemini(parts: List[Dict[str, Any]], max_output_tokens: int = 4096, mod
                             text += part["text"]
                 if not text:
                     last_error = "AI returned an empty response."
+                    if attempt < 3:
+                        time.sleep(5 * (attempt + 1))
+                        continue
                     break
                 return text, model
             except urllib.error.HTTPError as exc:
@@ -462,12 +465,16 @@ def _call_gemini(parts: List[Dict[str, Any]], max_output_tokens: int = 4096, mod
                 except Exception:
                     detail = ""
                 last_error = f"AI HTTP {exc.code}: {detail}"
-                if exc.code in (429, 503) and attempt < 2:
-                    time.sleep(1.5 + attempt)
+                if exc.code in (429, 500, 502, 503, 504) and attempt < 3:
+                    # The coach is busy; wait for capacity instead of dropping the run.
+                    time.sleep(5 * (attempt + 1))
                     continue
                 break
             except Exception as exc:
                 last_error = f"AI request error: {exc}"
+                if attempt < 3:
+                    time.sleep(5 * (attempt + 1))
+                    continue
                 break
     raise RuntimeError(last_error)
 

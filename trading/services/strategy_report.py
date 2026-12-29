@@ -490,6 +490,24 @@ def _grade_badge(grade: str) -> str:
     )
 
 
+def public_summary(text: Any, limit: int = 320) -> str:
+    """Strip code fences/snippets so the email only contains plain-English developments."""
+    raw = str(text or "")
+    raw = re.sub(r"```.*?```", "", raw, flags=re.S)
+    kept = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith(("def ", "class ", "import ", "from ", "return ", "async def ")):
+            continue
+        if "`" in stripped:
+            stripped = stripped.replace("`", "")
+        kept.append(stripped)
+    summary = re.sub(r"\s+", " ", " ".join(kept)).strip()
+    return summary[:limit]
+
+
 def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Optional[List[Dict[str, Any]]] = None, logic_changes: Optional[List[Dict[str, Any]]] = None) -> str:
     improvements = improvements or []
     logic_changes = logic_changes or []
@@ -538,13 +556,13 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
         if ai_row:
             lines.append("AI review:")
             if ai_row.get("diagnosis"):
-                lines.append(f"  Diagnosis: {ai_row['diagnosis']}")
+                lines.append(f"  Diagnosis: {public_summary(ai_row['diagnosis'])}")
             if ai_row.get("counterfactual"):
-                lines.append(f"  Better trade: {ai_row['counterfactual']}")
+                lines.append(f"  Better trade: {public_summary(ai_row['counterfactual'])}")
             for item in ai_row.get("mistakes") or []:
-                lines.append(f"  - Mistake: {item}")
+                lines.append(f"  - Mistake: {public_summary(item)}")
             for item in ai_row.get("improvements") or []:
-                lines.append(f"  + Improve: {item}")
+                lines.append(f"  + Improve: {public_summary(item)}")
         applied_here = [x for x in improvements if x["strategy"] == strat["key"]]
         if applied_here:
             lines.append("AI improvements applied (holdout-validated):")
@@ -561,12 +579,12 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
         applied_logic = [x for x in logic_here if x.get("applied", True)]
         rejected_logic = [x for x in logic_here if not x.get("applied", True)]
         if applied_logic:
-            lines.append("AI logic changes applied (holdout-validated):")
+            lines.append("AI logic developments applied (holdout-validated):")
             for ch in applied_logic:
                 lines.append(
-                    f"  v{ch['version']}: {ch['reason']} | net ${ch['before']['net']:+.2f} -> "
-                    f"${ch['after']['net']:+.2f} | win {ch['before']['win_rate']:.1f}% -> "
-                    f"{ch['after']['win_rate']:.1f}%"
+                    f"  New development v{ch['version']}: {public_summary(ch['reason'])} | "
+                    f"holdout net ${ch['before']['net']:+.2f} -> ${ch['after']['net']:+.2f} | "
+                    f"win {ch['before']['win_rate']:.1f}% -> {ch['after']['win_rate']:.1f}%"
                 )
         if rejected_logic:
             for ch in rejected_logic:
@@ -575,9 +593,9 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                     if ch.get("after")
                     else ""
                 )
-                lines.append(f"AI logic change rejected: {ch['reason']}{after_txt}")
+                lines.append(f"AI logic development rejected: {public_summary(ch['reason'])}{after_txt}")
         if not logic_here:
-            lines.append("AI logic changes: none attempted this cycle")
+            lines.append("AI logic developments: none attempted this cycle")
         lines.append("")
     return "\n".join(lines)
 
@@ -694,13 +712,13 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
             if ai_row.get("diagnosis"):
                 parts.append(
                     f'<div style="font-size:12px;color:#cbd5e1;line-height:1.6;margin-bottom:8px">'
-                    f'{escape(str(ai_row["diagnosis"]))}</div>'
+                    f'{escape(public_summary(ai_row["diagnosis"]))}</div>'
                 )
             if ai_row.get("counterfactual"):
                 parts.append(
                     f'<div style="font-size:12px;color:#cbd5e1;line-height:1.6;margin-bottom:6px">'
                     f'<span style="color:#94a3b8;font-weight:700">Better trade:</span> '
-                    f'{escape(str(ai_row["counterfactual"]))}</div>'
+                    f'{escape(public_summary(ai_row["counterfactual"]))}</div>'
                 )
             for label, key in (("Mistakes", "mistakes"), ("Improvements", "improvements")):
                 items = ai_row.get(key) or []
@@ -711,7 +729,7 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                     )
                     parts.append('<ul style="margin:0 0 4px 18px;padding:0;font-size:12px;color:#cbd5e1">')
                     for item in items:
-                        parts.append(f"<li style='margin:2px 0'>{escape(str(item))}</li>")
+                        parts.append(f"<li style='margin:2px 0'>{escape(public_summary(item))}</li>")
                     parts.append("</ul>")
             parts.append("</div>")
         applied_here = [x for x in improvements if x["strategy"] == strat["key"]]
@@ -742,14 +760,14 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
         parts.append(
             '<div style="padding:12px 16px;border-top:1px solid #1e293b">'
             '<div style="font-size:12px;font-weight:700;color:#38bdf8;text-transform:uppercase;'
-            'letter-spacing:.08em;margin-bottom:6px">AI logic changes</div>'
+            'letter-spacing:.08em;margin-bottom:6px">AI logic developments</div>'
         )
         if applied_logic:
             for ch in applied_logic:
                 parts.append(
                     f'<div style="font-size:12px;color:#cbd5e1;margin-bottom:5px">'
-                    f'<span style="color:#38bdf8;font-weight:700">v{ch["version"]}</span> '
-                    f'{escape(str(ch["reason"]))}<br>'
+                    f'<span style="color:#38bdf8;font-weight:700">New development v{ch["version"]}</span> '
+                    f'{escape(public_summary(ch["reason"]))}<br>'
                     f'<span style="color:#94a3b8">holdout net ${ch["before"]["net"]:+.2f} → '
                     f'${ch["after"]["net"]:+.2f} · win {ch["before"]["win_rate"]:.1f}% → '
                     f'{ch["after"]["win_rate"]:.1f}%</span></div>'
@@ -763,7 +781,7 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                 )
                 parts.append(
                     f'<div style="font-size:12px;color:#fbbf24;margin-bottom:5px">Rejected: '
-                    f'{escape(str(ch["reason"]))}<span style="color:#94a3b8">{after_txt}</span></div>'
+                    f'{escape(public_summary(ch["reason"]))}<span style="color:#94a3b8">{after_txt}</span></div>'
                 )
         if not logic_here:
             parts.append('<div style="font-size:12px;color:#64748b">No logic change attempted.</div>')
