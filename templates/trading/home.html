@@ -96,10 +96,31 @@
                     {% if c.bot_count %}<span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Live</span>{% else %}<span class="px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest rounded bg-slate-700/40 text-slate-300 border border-slate-600">Lab</span>{% endif %}
                 </div>
                 <p class="text-xs text-slate-400 mt-3 leading-relaxed flex-1">{{ c.strategy.tagline }}</p>
-                <div class="grid grid-cols-3 gap-2 text-right mt-4 pt-4 border-t border-slate-800">
-                    <div><div class="text-[9px] uppercase tracking-wide text-orange-400/90">Realised</div><div class="text-sm font-bold font-mono {% if c.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ c.realized|floatformat:2 }}</div></div>
-                    <div><div class="text-[9px] uppercase tracking-wide text-orange-400/90">Sharpe</div><div class="text-sm font-bold font-mono text-white">{% if c.sharpe is not None %}{{ c.sharpe|floatformat:2 }}{% else %}--{% endif %}</div></div>
-                    <div><div class="text-[9px] uppercase tracking-wide text-orange-400/90">Win rate</div><div class="text-sm font-bold font-mono text-white">{{ c.win_rate|floatformat:1 }}%</div></div>
+                <div class="grid grid-cols-3 gap-x-2 gap-y-3 text-right mt-4 pt-4 border-t border-slate-800">
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Account Value</div>
+                        <div class="text-sm font-bold font-mono text-white">${{ c.account_value|floatformat:2 }}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Realised P/L</div>
+                        <div class="text-sm font-bold font-mono {% if c.realized >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">${{ c.realized|floatformat:2 }}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">ROI</div>
+                        <div class="text-sm font-bold font-mono {% if c.roi >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ c.roi|floatformat:2 }}%</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Sharpe</div>
+                        <div class="text-sm font-bold font-mono text-white">{% if c.sharpe is not None %}{{ c.sharpe|floatformat:2 }}{% else %}--{% endif %}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Sortino</div>
+                        <div class="text-sm font-bold font-mono text-white">{% if c.sortino is not None %}{{ c.sortino|floatformat:2 }}{% else %}--{% endif %}</div>
+                    </div>
+                    <div>
+                        <div class="text-[9px] uppercase tracking-wide text-orange-400/90">Win rate</div>
+                        <div class="text-sm font-bold font-mono text-white">{{ c.win_rate|floatformat:1 }}%</div>
+                    </div>
                 </div>
                 <div class="mt-4 pt-3 border-t border-slate-800">
                     <div class="text-[10px] font-semibold text-gray-300 mb-2 flex items-center gap-2">
