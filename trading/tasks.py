@@ -567,3 +567,15 @@ def log_portfolio_snapshots_task() -> dict:
             'calmar': float(snap.calmar),
         }
     return {'accounts': results}
+
+
+@shared_task(bind=True, max_retries=2, default_retry_delay=60)
+def strategy_report_task(self) -> dict:
+    """Email the 3-hour strategy report (positions, graded trades, AI review)."""
+    from trading.services.strategy_report import build_and_send_report
+
+    try:
+        return build_and_send_report()
+    except Exception as exc:
+        logger.exception("Strategy report failed: %s", exc)
+        raise self.retry(exc=exc)

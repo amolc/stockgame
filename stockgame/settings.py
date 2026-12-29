@@ -174,3 +174,27 @@ CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_ALWAYS_EAGER = 'test' in sys.argv
 CELERY_TASK_EAGER_PROPAGATES = 'test' in sys.argv
+
+
+# --------------------------------------------------------------------------- #
+# Email (3-hour strategy reports)
+# --------------------------------------------------------------------------- #
+def _env_flag(name: str, default: str = "false") -> bool:
+    return os.getenv(name, default).lower() in ("true", "1", "yes", "on")
+
+
+EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
+EMAIL_HOST = os.getenv("EMAIL_HOST", "")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = _env_flag("EMAIL_USE_TLS", "true")
+EMAIL_USE_SSL = _env_flag("EMAIL_USE_SSL", "false")
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "noreply@localhost")
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "30"))
+
+STRATEGY_REPORT_RECIPIENTS = [
+    address.strip()
+    for address in os.getenv("STRATEGY_REPORT_TO", EMAIL_HOST_USER).split(",")
+    if address.strip()
+]

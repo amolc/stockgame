@@ -86,6 +86,28 @@ pm2 stop all
 
 ---
 
+## 📧 3-Hour Strategy Report (Email)
+
+Celery Beat sends a report every 3 hours (minute 20) covering the three public
+strategies: **StdDev Regression**, **Renko + HTF VWAP** and **Multi-Timeframe
+Trend**. Each email contains:
+
+- open positions with entry notes, unrealized PnL and an A–D grade
+- closed trades from the last 3 hours with an A–D grade and exit reason
+- a 7-day form summary per strategy
+- an AI review (Gemini) with diagnosis, mistakes and improvements per strategy
+
+Configure SMTP + recipients in `.env` (see `.env.example`), then restart the
+worker and beat:
+
+```bash
+python manage.py send_strategy_report --dry-run   # preview without AI/email
+python manage.py send_strategy_report             # send now
+pm2 restart stockgame-worker stockgame-celerybeat
+```
+
+---
+
 ## 🔑 Plug-and-Play API Keys (Optional)
 The system runs in **Free Public Mode** by default (pulls real Binance data, executes paper trades).  
 To enable Binance **USDⓈ-M Futures** execution (Demo Trading, Testnet, or Live):

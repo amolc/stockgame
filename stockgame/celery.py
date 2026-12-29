@@ -27,4 +27,9 @@ app.conf.beat_schedule = {
         "task": "trading.tasks.auto_optimize_bots_task",
         "schedule": crontab(minute=0, hour="*/3"),
     },
+    # Offset from the optimizer so the report includes its latest changes.
+    "strategy-report-every-3h": {
+        "task": "trading.tasks.strategy_report_task",
+        "schedule": crontab(minute=20, hour="*/3"),
+    },
 }
