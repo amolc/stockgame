@@ -6,6 +6,7 @@ from celery import shared_task
 from django.utils import timezone
 from trading.models import BotConfig, Trade, TradingAccount
 from trading.services.binance_service import BinanceService
+from trading.services import strategy_runtime
 from trading.services.strategy_service import StrategyService
 from trading.services.execution_service import ExecutionService
 
@@ -167,8 +168,8 @@ def _run_bot_cycle_locked(
         else:
             vol_stop = volatility.vol_stop_distance(bot.symbol, binance=binance) or 0.0
         min_dist = vol_stop
-        signal_data = StdDevStrategyService.evaluate_latest_signal(
-            df,
+        signal_data = strategy_runtime.evaluate(
+            'stddev', df,
             deviation_factor=float(params.get('deviation_factor', 1.4)),
             chunk_size=int(params.get('chunk_size', 500)),
             rolling=bool(params.get('rolling', True)),
@@ -225,8 +226,8 @@ def _run_bot_cycle_locked(
                         ).fetch_klines_history(symbol=bot.symbol, interval='1m', limit=100)
                 except Exception:
                     df_1m = None
-        signal_data = RenkoStrategyService.evaluate_latest_signal(
-            df,
+        signal_data = strategy_runtime.evaluate(
+            'renko', df,
             renko_timeframe=str(params.get('renko_timeframe', '3min')),
             brick_multiplier=float(params.get('brick_multiplier', 2.0)),
             entry_bricks=int(params.get('entry_bricks', 2)),
@@ -253,8 +254,8 @@ def _run_bot_cycle_locked(
         signal_data["vol_stop_distance"] = signal_data.get("stop_distance") or vol_stop or 0.0
     elif strat == 'multi_timeframe':
         from trading.services.multi_timeframe_strategy_service import MultiTimeframeStrategyService
-        signal_data = MultiTimeframeStrategyService.evaluate_latest_signal(
-            df,
+        signal_data = strategy_runtime.evaluate(
+            'multi_timeframe', df,
             open_side=open_trade.side if open_trade else None,
             open_entry_price=float(open_trade.entry_price) if open_trade else None,
             open_entry_time=open_trade.entry_time if open_trade else None,

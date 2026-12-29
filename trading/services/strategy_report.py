@@ -16,6 +16,7 @@ from django.utils.html import escape
 
 from trading.models import AIAnalysisLog, BotConfig, SignalLog, Trade
 from trading.services.binance_service import BinanceService
+from trading.services.strategy_runtime import _summary
 
 logger = logging.getLogger(__name__)
 
@@ -270,7 +271,9 @@ def _build_ai_prompt(snapshot: Dict[str, Any]) -> str:
         "For each strategy, do a forward-looking review: identify the trades that were entered or "
         "exited poorly and describe what a better trade would have looked like (counterfactual). "
         "Then propose modest parameter changes that would have improved the RECENT trades, using "
-        "only the allowed keys for that strategy."
+        "only the allowed keys for that strategy. If the same structural entry/exit mistake keeps "
+        "repeating and parameters alone cannot fix it, set logic_change_needed=true and explain "
+        "the required logic change in logic_reason; otherwise set it false."
     )
     lines.append(
         "Allowed keys: stddev = deviation_factor, chunk_size, rolling, min_degree, use_slope, "
@@ -287,7 +290,10 @@ def _build_ai_prompt(snapshot: Dict[str, Any]) -> str:
         "Return JSON ONLY with one entry per strategy key and this shape:\n"
         '{"stddev":{"diagnosis":"2-4 sentences","mistakes":["..."],"improvements":["..."],'
         '"counterfactual":"what a better recent trade would have looked like",'
-        '"suggested_changes":{"param": value}},"renko":{...},"multi_timeframe":{...}}'
+        '"suggested_changes":{"param": value},'
+        '"logic_change_needed":false,'
+        '"logic_reason":"why the entry/exit logic itself needs to change (or empty)"},'
+        '"renko":{...},"multi_timeframe":{...}}'
     )
     lines.append(
         "Be specific and evidence-based. Focus on entry timing, exit quality, stop placement, "
@@ -371,24 +377,10 @@ def _history(symbol: str, interval: str, limit: int = 8000):
 
 
 def _run_strategy(key: str, df, bot: BotConfig, params: Dict[str, Any]) -> Dict[str, Any]:
-    from trading.services.ai_coach import _run_mtf, _run_renko, _run_stddev
+    from trading.services.strategy_runtime import run_backtest
 
     fee = float(bot.fee_pct or 0.0005)
-    if key == "stddev":
-        return _run_stddev(df, bot.symbol, params, 1.0, fee)
-    if key == "renko":
-        return _run_renko(df, bot.symbol, params, 1.0, fee)
-    return _run_mtf(df, bot.symbol, params, 1.0, fee)
-
-
-def _summary(result: Dict[str, Any]) -> Dict[str, Any]:
-    summary = result.get("summary") or {}
-    return {
-        "trades": int(summary.get("total_trades") or 0),
-        "win_rate": float(summary.get("win_rate") or 0.0),
-        "net": float(summary.get("net_pnl") or 0.0),
-        "drawdown": float(summary.get("max_drawdown") or 0.0),
-    }
+    return run_backtest(key, df, bot.symbol, params, 1.0, fee)
 
 
 def apply_improvements(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -498,8 +490,9 @@ def _grade_badge(grade: str) -> str:
     )
 
 
-def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Optional[List[Dict[str, Any]]] = None) -> str:
+def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Optional[List[Dict[str, Any]]] = None, logic_changes: Optional[List[Dict[str, Any]]] = None) -> str:
     improvements = improvements or []
+    logic_changes = logic_changes or []
     lines = [
         "QuantBots.co — 3-Hour Strategy Report",
         f"Generated: {snapshot['generated_at']:%Y-%m-%d %H:%M} UTC",
@@ -564,13 +557,25 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                 )
         else:
             lines.append("AI improvements applied: none validated this cycle")
+        logic_here = [x for x in logic_changes if x["strategy"] == strat["key"]]
+        if logic_here:
+            lines.append("AI logic changes applied (holdout-validated):")
+            for ch in logic_here:
+                lines.append(
+                    f"  v{ch['version']}: {ch['reason']} | net ${ch['before']['net']:+.2f} -> "
+                    f"${ch['after']['net']:+.2f} | win {ch['before']['win_rate']:.1f}% -> "
+                    f"{ch['after']['win_rate']:.1f}%"
+                )
+        else:
+            lines.append("AI logic changes applied: none validated this cycle")
         lines.append("")
     return "\n".join(lines)
 
 
-def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Optional[List[Dict[str, Any]]] = None) -> str:
+def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Optional[List[Dict[str, Any]]] = None, logic_changes: Optional[List[Dict[str, Any]]] = None) -> str:
     analysis = ai.get("analysis") or {}
     improvements = improvements or []
+    logic_changes = logic_changes or []
     parts = [
         '<div style="font-family:Roboto,Arial,sans-serif;background:#0a0e14;color:#e2e8f0;'
         'padding:24px;max-width:920px;margin:0 auto">',
@@ -721,6 +726,25 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
         else:
             parts.append('<div style="font-size:12px;color:#64748b">No validated parameter change this cycle.</div>')
         parts.append("</div>")
+        logic_here = [x for x in logic_changes if x["strategy"] == strat["key"]]
+        parts.append(
+            '<div style="padding:12px 16px;border-top:1px solid #1e293b">'
+            '<div style="font-size:12px;font-weight:700;color:#38bdf8;text-transform:uppercase;'
+            'letter-spacing:.08em;margin-bottom:6px">AI logic changes applied</div>'
+        )
+        if logic_here:
+            for ch in logic_here:
+                parts.append(
+                    f'<div style="font-size:12px;color:#cbd5e1;margin-bottom:5px">'
+                    f'<span style="color:#38bdf8;font-weight:700">v{ch["version"]}</span> '
+                    f'{escape(str(ch["reason"]))}<br>'
+                    f'<span style="color:#94a3b8">holdout net ${ch["before"]["net"]:+.2f} → '
+                    f'${ch["after"]["net"]:+.2f} · win {ch["before"]["win_rate"]:.1f}% → '
+                    f'{ch["after"]["win_rate"]:.1f}%</span></div>'
+                )
+        else:
+            parts.append('<div style="font-size:12px;color:#64748b">No validated logic change this cycle.</div>')
+        parts.append("</div>")
         parts.append("</div>")
     parts.append(
         '<div style="font-size:10px;color:#475569;text-align:center;margin-top:14px">'
@@ -737,9 +761,12 @@ def build_and_send_report() -> Dict[str, Any]:
     snapshot = collect_snapshot()
     ai = analyze_with_ai(snapshot)
     improvements = apply_improvements(snapshot, ai)
+    from trading.services.strategy_codegen import evolve_logic
+
+    logic_changes = evolve_logic(snapshot, ai)
     subject = f"QuantBots 3-hour strategy report — {snapshot['generated_at']:%Y-%m-%d %H:%M} UTC"
-    text_body = render_text(snapshot, ai, improvements)
-    html_body = render_html(snapshot, ai, improvements)
+    text_body = render_text(snapshot, ai, improvements, logic_changes)
+    html_body = render_html(snapshot, ai, improvements, logic_changes)
     message = EmailMultiAlternatives(
         subject,
         text_body,
@@ -756,4 +783,5 @@ def build_and_send_report() -> Dict[str, Any]:
         "ai_model": ai.get("model"),
         "ai_error": ai.get("error"),
         "improvements": len(improvements),
+        "logic_changes": len(logic_changes),
     }

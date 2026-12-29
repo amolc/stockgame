@@ -421,7 +421,7 @@ def image_part(data_url: Any) -> Optional[Dict[str, Any]]:
     return {"inline_data": {"mime_type": mime, "data": b64}}
 
 
-def _call_gemini(parts: List[Dict[str, Any]]) -> Tuple[str, str]:
+def _call_gemini(parts: List[Dict[str, Any]], max_output_tokens: int = 4096) -> Tuple[str, str]:
     key = os.getenv("GEMINI_KEY", "").strip()
     if not key:
         raise RuntimeError("GEMINI_KEY is not configured.")
@@ -430,7 +430,7 @@ def _call_gemini(parts: List[Dict[str, Any]]) -> Tuple[str, str]:
         "generationConfig": {
             "temperature": 0.2,
             "responseMimeType": "application/json",
-            "maxOutputTokens": 4096,
+            "maxOutputTokens": int(max_output_tokens),
         },
     }
     data = json.dumps(payload).encode("utf-8")

@@ -100,6 +100,11 @@ Trend**. Each email contains:
   parameter proposals are validated on a 6,000-candle holdout, and only changes
   that improve holdout net PnL (without hurting win rate) are applied. Every
   applied change is logged in `AIAnalysisLog` and shown in the email.
+- **AI logic changes**: when the AI decides the entry/exit logic itself must
+  change, it writes a full replacement strategy module. The candidate runs in an
+  isolated subprocess on a 6,000-candle holdout and is activated only if it
+  improves. Versions are stored in `StrategyLogicVersion`; a failing live module
+  is automatically deactivated and the core strategy is used again.
 
 Configure SMTP + recipients in `.env` (see `.env.example`), then restart the
 worker and beat:

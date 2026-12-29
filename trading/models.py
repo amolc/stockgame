@@ -705,6 +705,29 @@ class AIAnalysisLog(models.Model):
         verbose_name_plural = "AI Analysis Logs"
 
 
+class StrategyLogicVersion(models.Model):
+    """AI-generated strategy logic, versioned with holdout metrics for rollback."""
+
+    strategy_type = models.CharField(max_length=20)
+    version = models.PositiveIntegerField()
+    code = models.TextField()
+    active = models.BooleanField(default=False)
+    model = models.CharField(max_length=80, blank=True, default="")
+    reason = models.TextField(blank=True, default="")
+    before_summary = models.JSONField(default=dict, blank=True)
+    after_summary = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        unique_together = [("strategy_type", "version")]
+        verbose_name = "Strategy Logic Version"
+        verbose_name_plural = "Strategy Logic Versions"
+
+    def __str__(self):
+        return f"{self.strategy_type} v{self.version} ({'active' if self.active else 'retired'})"
+
+
 class WatchlistItem(models.Model):
     """Symbols a user tracks below the bots on an account page."""
 

@@ -1,0 +1,324 @@
+"""Fully automated AI logic evolution for the three live strategies.
+
+The AI writes a replacement Python module implementing the same interface as the
+core strategy services. Candidates run in a subprocess on a 6,000-candle
+holdout; only modules that improve net PnL, keep a positive result, do not lose
+more than 2 win-rate points and keep drawdown controlled are activated.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import pickle
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from django.conf import settings
+
+from trading.services.strategy_runtime import (
+    GENERATED_DIR,
+    _summary,
+    activate,
+    run_backtest,
+)
+
+logger = logging.getLogger(__name__)
+
+STRATEGY_DESCRIPTIONS = {
+    "stddev": (
+        "Standard Deviation Regression: VWAP-anchored linear regression channel. "
+        "Long entries on a confirmed close above the rolling entry VWAP in a positive "
+        "slope/channel; short entries mirror it. Exits use an exit VWAP cross, slope "
+        "trend gates, a profit guard and a wide sigma stop. Heikin-Ashi is used for "
+        "indicators, real OHLC for fills."
+    ),
+    "renko": (
+        "Renko + HTF VWAP: causal Renko bricks sized from median true range. Enter on "
+        "a brick flip or HTF VWAP cross aligned with the brick direction; exit on a "
+        "brick flip, a hard brick stop, profit lock, or HTF VWAP gate."
+    ),
+    "multi_timeframe": (
+        "Multi-Timeframe Trend: regime router over several ideas (trend continuation, "
+        "Bollinger reversion, squeeze breakout, VWAP reversion, MACD momentum, "
+        "Donchian breakout, Stoch-RSI reversal). Entries are gated by ADX/RSI/HTF; "
+        "exits use ATR stops, a trailing stop armed after +1R, breakeven, an optional "
+        "R-target and a max holding period."
+    ),
+}
+
+MODULE_TEMPLATE = '''"""AI-generated strategy logic. Replace this module as a whole."""
+
+import numpy as np
+import pandas as pd
+
+
+def evaluate_latest_signal(df, **kwargs):
+    """Return a signal dict for the latest closed candle.
+
+    Required keys: signal ("BUY"/"SELL"/"BUYCLOSE"/"SELLCLOSE"/"NONE"),
+    reason, timestamp, price, active_price, fast_ema, slow_ema,
+    target_distance, stop_distance, details.
+    """
+    raise NotImplementedError
+
+
+def run_backtest(df, symbol="", qty=1.0, fee_pct=0.0005, **params):
+    """Return {"summary": {...}, "recent_trades": [...], "recent_signals": [...]}.
+
+    summary must include total_trades, open_trades, wins, losses, win_rate,
+    net_pnl, max_drawdown, signals_generated, qty.
+    """
+    raise NotImplementedError
+'''
+
+
+def _strategy_context(snapshot: Dict[str, Any], key: str) -> str:
+    strat = next((s for s in snapshot["strategies"] if s["key"] == key), None)
+    if strat is None:
+        return ""
+    lines = []
+    rs = strat["recent_stats"]
+    lines.append(
+        f"7-day form: {rs['count']} closed, win {rs['win_rate']}%, net {rs['net_pnl']}, "
+        f"PF {rs['profit_factor']}, grades {rs['grades']}"
+    )
+    for row in strat["open"]:
+        lines.append(
+            f"OPEN {row['symbol']} {row['side']} {row['unrealized_pct']:+.2f}% grade {row['grade']} "
+            f"opened: {row['entry_reason']}"
+        )
+    for row in strat["closed"]:
+        lines.append(
+            f"CLOSED {row['symbol']} {row['side']} {row['pnl_pct']:+.2f}% grade {row['grade']} "
+            f"exit: {row['exit_reason']}"
+        )
+    for row in strat["recent"][-12:]:
+        lines.append(f"RECENT {row['symbol']} {row['side']} {row['pnl_pct']:+.2f}% grade {row['grade']}")
+    return "\n".join(lines)
+
+
+def _build_prompt(key: str, snapshot: Dict[str, Any], ai_row: Dict[str, Any]) -> str:
+    return f"""You are a senior quantitative developer. Write a complete replacement Python module
+for the live strategy below. This runs automatically after validation, so be careful.
+
+Strategy key: {key}
+Logic: {STRATEGY_DESCRIPTIONS.get(key, key)}
+AI diagnosis: {ai_row.get('diagnosis', '')}
+Better-trade counterfactual: {ai_row.get('counterfactual', '')}
+Report context:
+{_strategy_context(snapshot, key)}
+
+Interface (must implement both functions exactly):
+{MODULE_TEMPLATE}
+
+Rules:
+- Use only numpy, pandas and these repo helpers if useful:
+  from trading.services.heikin_ashi import to_heikin_ashi
+- No network, filesystem, os, sys, subprocess, eval, exec, importlib or Django ORM.
+- evaluate_latest_signal must evaluate the latest CLOSED candle and return the keys above.
+- run_backtest must simulate with fees on real OHLC and return the summary/trades shape above.
+- Keep the new logic coherent with the strategy concept; do not simply hard-code trades.
+- If no logic change is justified, return {{"reason": "no change", "code": ""}}.
+
+Return JSON ONLY:
+{{"reason": "what logic changed and why", "code": "complete python module"}}
+"""
+
+
+def _strip_code(text: str) -> str:
+    cleaned = (text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return cleaned.strip()
+
+
+def _parse_generation(text: str) -> Optional[Dict[str, str]]:
+    cleaned = (text or "").strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(cleaned[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    code = _strip_code(data.get("code") or "")
+    if not code:
+        return None
+    if "def evaluate_latest_signal" not in code or "def run_backtest" not in code:
+        return None
+    return {"reason": str(data.get("reason") or "AI logic update"), "code": code}
+
+
+def generate_logic(
+    key: str, snapshot: Dict[str, Any], ai_row: Dict[str, Any], model: str
+) -> Optional[Dict[str, str]]:
+    try:
+        from trading.services.ai_coach import _call_gemini
+
+        text, _model = _call_gemini(
+            [{"text": _build_prompt(key, snapshot, ai_row)}], max_output_tokens=8192
+        )
+        parsed = _parse_generation(text)
+        if parsed:
+            parsed["model"] = _model
+        return parsed
+    except Exception as exc:
+        logger.warning("AI logic generation failed for %s: %s", key, exc)
+        return None
+
+
+def _candidate_metrics(
+    key: str, code: str, holdout, symbol: str, params: Dict[str, Any], fee_pct: float
+) -> Optional[Dict[str, Any]]:
+    """Run the candidate module in a subprocess so bad code cannot kill the worker."""
+    tmpdir = Path(tempfile.mkdtemp(prefix="ai_logic_"))
+    code_path = tmpdir / "candidate.py"
+    df_path = tmpdir / "holdout.pkl"
+    params_path = tmpdir / "params.json"
+    out_path = tmpdir / "result.json"
+    try:
+        code_path.write_text(code, encoding="utf-8")
+        with df_path.open("wb") as fh:
+            pickle.dump(holdout, fh)
+        params_path.write_text(json.dumps(params, default=str), encoding="utf-8")
+        script = """
+import importlib.util, json, pickle, sys
+code_path, df_path, params_path, out_path, symbol, fee = sys.argv[1:7]
+spec = importlib.util.spec_from_file_location("_ai_candidate", code_path)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["_ai_candidate"] = mod
+spec.loader.exec_module(mod)
+with open(df_path, "rb") as fh:
+    df = pickle.load(fh)
+with open(params_path) as fh:
+    params = json.load(fh)
+res = mod.run_backtest(df, symbol=symbol, qty=1.0, fee_pct=float(fee), **params)
+summary = res.get("summary") or {}
+with open(out_path, "w") as fh:
+    json.dump(summary, fh)
+"""
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONPATH": str(settings.BASE_DIR),
+            "DJANGO_SETTINGS_MODULE": "stockgame.settings",
+            "HOME": os.environ.get("HOME", ""),
+            "LANG": os.environ.get("LANG", "C.UTF-8"),
+        }
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script,
+                str(code_path),
+                str(df_path),
+                str(params_path),
+                str(out_path),
+                symbol,
+                str(fee_pct),
+            ],
+            cwd=str(settings.BASE_DIR),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        if proc.returncode != 0 or not out_path.exists():
+            logger.warning("AI logic candidate failed for %s: %s", key, (proc.stderr or "")[-500:])
+            return None
+        summary = json.loads(out_path.read_text(encoding="utf-8"))
+        return _summary({"summary": summary})
+    except Exception as exc:
+        logger.warning("AI logic candidate error for %s: %s", key, exc)
+        return None
+    finally:
+        for path in (code_path, df_path, params_path, out_path):
+            try:
+                path.unlink(missing_ok=True)
+            except Exception:
+                pass
+        try:
+            tmpdir.rmdir()
+        except Exception:
+            pass
+
+
+def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Generate, validate and activate AI logic modules for flagged strategies."""
+    from trading.models import BotConfig
+
+    analysis = ai.get("analysis") or {}
+    applied: List[Dict[str, Any]] = []
+    for strat in snapshot["strategies"]:
+        key = strat["key"]
+        row = analysis.get(key) or {}
+        flag = row.get("logic_change_needed")
+        if isinstance(flag, str):
+            flag = flag.strip().lower() in ("true", "1", "yes", "on")
+        if not flag:
+            continue
+        bot = BotConfig.objects.filter(strategy_type=key, is_active=True).order_by("id").first()
+        if bot is None:
+            continue
+        try:
+            from trading.services.strategy_report import _history
+
+            df = _history(bot.symbol, bot.interval)
+        except Exception as exc:
+            logger.debug("Holdout history unavailable for %s: %s", key, exc)
+            continue
+        holdout = df.tail(6000)
+        if len(holdout) < 500:
+            continue
+        params = dict(bot.strategy_params or {})
+        fee = float(bot.fee_pct or 0.0005)
+        try:
+            before = _summary(run_backtest(key, holdout, bot.symbol, params, 1.0, fee))
+        except Exception as exc:
+            logger.warning("Baseline logic backtest failed for %s: %s", key, exc)
+            continue
+        generated = generate_logic(key, snapshot, row, ai.get("model") or "")
+        if not generated:
+            continue
+        after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
+        if after is None:
+            continue
+        improved = (
+            after["net"] >= 1.0
+            and after["net"] > before["net"]
+            and after["win_rate"] >= before["win_rate"] - 2.0
+            and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
+        )
+        if not improved:
+            continue
+        try:
+            version = activate(
+                key,
+                generated["code"],
+                model=generated.get("model") or ai.get("model") or "",
+                reason=generated["reason"],
+                before=before,
+                after=after,
+            )
+        except Exception as exc:
+            logger.warning("Could not activate AI logic for %s: %s", key, exc)
+            continue
+        applied.append(
+            {
+                "strategy": key,
+                "version": version.version,
+                "reason": generated["reason"],
+                "before": before,
+                "after": after,
+            }
+        )
+    return applied

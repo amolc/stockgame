@@ -31,3 +31,7 @@ staticfiles/
 
 # Local Virtual Environment
 .venv/
+
+# AI-generated strategy logic (versioned in DB)
+trading/services/generated/*.py
+!trading/services/generated/__init__.py

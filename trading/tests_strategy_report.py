@@ -92,10 +92,20 @@ class StrategyReportTests(TestCase):
         DEFAULT_FROM_EMAIL="reports@test.local",
         STRATEGY_REPORT_RECIPIENTS=["ops@test.local"],
     )
+    @patch("trading.services.strategy_codegen.evolve_logic")
     @patch("trading.services.strategy_report.apply_improvements")
     @patch("trading.services.strategy_report.analyze_with_ai")
     @patch("trading.services.strategy_report._current_price", return_value=101.0)
-    def test_email_contains_report_and_ai_review(self, _price, analyze, apply_improvements):
+    def test_email_contains_report_and_ai_review(self, _price, analyze, apply_improvements, evolve_logic):
+        evolve_logic.return_value = [
+            {
+                "strategy": "renko",
+                "version": 2,
+                "reason": "allow a second entry after a brick flip",
+                "before": {"trades": 5, "win_rate": 40.0, "net": 1.0, "drawdown": 0.5},
+                "after": {"trades": 6, "win_rate": 50.0, "net": 4.0, "drawdown": 0.5},
+            }
+        ]
         apply_improvements.return_value = [
             {
                 "strategy": "multi_timeframe",
@@ -116,6 +126,7 @@ class StrategyReportTests(TestCase):
                     "mistakes": ["mistake"],
                     "improvements": ["improvement"],
                     "counterfactual": "a better entry",
+                    "logic_change_needed": False,
                 }
                 for key, _label, _slug, _marker in STRATEGY_DEFS
             },
@@ -133,9 +144,12 @@ class StrategyReportTests(TestCase):
         self.assertIn("mistake", message.body)
         self.assertIn("AI improvements applied", message.body)
         self.assertIn("sl_atr_mult 2.0->3.0", message.body)
+        self.assertIn("AI logic changes applied", message.body)
+        self.assertIn("allow a second entry", message.body)
         html = message.alternatives[0][0]
         self.assertIn("AI review", html)
         self.assertIn("AI improvements applied", html)
+        self.assertIn("AI logic changes applied", html)
         self.assertIn("Open positions", html)
 
     @override_settings(
