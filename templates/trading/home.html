@@ -82,14 +82,14 @@
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {% for c in strategy_cards %}
-        <a href="{% url 'trading:strategy_detail' c.slug %}" class="card-hover group bg-[#1a202c] rounded-lg overflow-hidden border border-slate-800 transition-all hover:border-orange-500 flex flex-col">
+        <div class="card-hover group bg-[#1a202c] rounded-lg overflow-hidden border border-slate-800 transition-all hover:border-orange-500 flex flex-col">
             <div class="h-1.5 w-full" style="background:{{ c.strategy.accent }}"></div>
             <div class="p-5 flex-1 flex flex-col">
                 <div class="flex items-start justify-between gap-3">
                     <div class="flex items-start gap-3">
                         <div class="w-9 h-9 rounded-lg flex items-center justify-center bg-slate-900 border border-slate-800" style="color:{{ c.strategy.accent }}"><i class="fa-solid {{ c.strategy.icon }}"></i></div>
                         <div>
-                            <h3 class="text-lg font-bold text-white leading-tight">{{ c.strategy.short_name }}</h3>
+                            <a href="{% url 'trading:strategy_detail' c.slug %}" class="block"><h3 class="text-lg font-bold text-white leading-tight hover:text-orange-300">{{ c.strategy.short_name }}</h3></a>
                             <div class="text-[10px] font-mono text-slate-500 mt-1">{{ c.strategy.timeframe }}</div>
                         </div>
                     </div>
@@ -148,9 +148,9 @@
                 </div>
 
                 {% include 'trading/_strategy_positions.html' with c=c %}
-                <div class="mt-4 text-[10px] font-bold uppercase tracking-widest text-orange-400 group-hover:text-white flex items-center gap-1.5">Open strategy <i class="fa-solid fa-arrow-right group-hover:translate-x-1 transition-transform"></i></div>
+                <a href="{% url 'trading:strategy_detail' c.slug %}" class="mt-4 text-[10px] font-bold uppercase tracking-widest text-orange-400 group-hover:text-white flex items-center gap-1.5">Open strategy <i class="fa-solid fa-arrow-right group-hover:translate-x-1 transition-transform"></i></a>
             </div>
-        </a>
+        </div>
         {% endfor %}
     </div>
 </section>

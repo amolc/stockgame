@@ -11,7 +11,7 @@
         <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">P/L</div>
         <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Held</div>
         {% for t in c.recent_closed %}
-        <div class="text-slate-300 truncate">{{ t.symbol }}</div>
+        <a href="{% url 'trading:strategy_symbol' c.slug t.symbol %}" class="text-slate-300 truncate hover:text-orange-300">{{ t.symbol }}</a>
         <div class="text-center {% if t.side == 'LONG' %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ t.side }}</div>
         <div class="text-right text-slate-400 whitespace-nowrap">${{ t.entry_price|floatformat:2 }}</div>
         <div class="text-right text-slate-400 whitespace-nowrap">${{ t.exit_price|floatformat:2 }}</div>
@@ -40,7 +40,7 @@
         <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">P/L</div>
         <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Held</div>
         {% for p in c.open_positions_list %}
-        <div class="text-slate-300 truncate">{{ p.symbol }}</div>
+        <a href="{% url 'trading:strategy_symbol' c.slug p.symbol %}" class="text-slate-300 truncate hover:text-orange-300">{{ p.symbol }}</a>
         <div class="text-center {% if p.side == 'LONG' %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ p.side }}</div>
         <div class="text-right text-slate-300 whitespace-nowrap">${{ p.entry_price|floatformat:2 }}</div>
         <div class="text-right text-slate-300 whitespace-nowrap">{% if p.live_price is not None %}${{ p.live_price|floatformat:2 }}{% else %}--{% endif %}</div>
