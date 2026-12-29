@@ -558,16 +558,26 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
         else:
             lines.append("AI improvements applied: none validated this cycle")
         logic_here = [x for x in logic_changes if x["strategy"] == strat["key"]]
-        if logic_here:
+        applied_logic = [x for x in logic_here if x.get("applied", True)]
+        rejected_logic = [x for x in logic_here if not x.get("applied", True)]
+        if applied_logic:
             lines.append("AI logic changes applied (holdout-validated):")
-            for ch in logic_here:
+            for ch in applied_logic:
                 lines.append(
                     f"  v{ch['version']}: {ch['reason']} | net ${ch['before']['net']:+.2f} -> "
                     f"${ch['after']['net']:+.2f} | win {ch['before']['win_rate']:.1f}% -> "
                     f"{ch['after']['win_rate']:.1f}%"
                 )
-        else:
-            lines.append("AI logic changes applied: none validated this cycle")
+        if rejected_logic:
+            for ch in rejected_logic:
+                after_txt = (
+                    f" | net ${ch['before']['net']:+.2f} -> ${ch['after']['net']:+.2f}"
+                    if ch.get("after")
+                    else ""
+                )
+                lines.append(f"AI logic change rejected: {ch['reason']}{after_txt}")
+        if not logic_here:
+            lines.append("AI logic changes: none attempted this cycle")
         lines.append("")
     return "\n".join(lines)
 
@@ -727,13 +737,15 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
             parts.append('<div style="font-size:12px;color:#64748b">No validated parameter change this cycle.</div>')
         parts.append("</div>")
         logic_here = [x for x in logic_changes if x["strategy"] == strat["key"]]
+        applied_logic = [x for x in logic_here if x.get("applied", True)]
+        rejected_logic = [x for x in logic_here if not x.get("applied", True)]
         parts.append(
             '<div style="padding:12px 16px;border-top:1px solid #1e293b">'
             '<div style="font-size:12px;font-weight:700;color:#38bdf8;text-transform:uppercase;'
-            'letter-spacing:.08em;margin-bottom:6px">AI logic changes applied</div>'
+            'letter-spacing:.08em;margin-bottom:6px">AI logic changes</div>'
         )
-        if logic_here:
-            for ch in logic_here:
+        if applied_logic:
+            for ch in applied_logic:
                 parts.append(
                     f'<div style="font-size:12px;color:#cbd5e1;margin-bottom:5px">'
                     f'<span style="color:#38bdf8;font-weight:700">v{ch["version"]}</span> '
@@ -742,8 +754,19 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                     f'${ch["after"]["net"]:+.2f} · win {ch["before"]["win_rate"]:.1f}% → '
                     f'{ch["after"]["win_rate"]:.1f}%</span></div>'
                 )
-        else:
-            parts.append('<div style="font-size:12px;color:#64748b">No validated logic change this cycle.</div>')
+        if rejected_logic:
+            for ch in rejected_logic:
+                after_txt = (
+                    f' · net ${ch["before"]["net"]:+.2f} → ${ch["after"]["net"]:+.2f}'
+                    if ch.get("after")
+                    else ""
+                )
+                parts.append(
+                    f'<div style="font-size:12px;color:#fbbf24;margin-bottom:5px">Rejected: '
+                    f'{escape(str(ch["reason"]))}<span style="color:#94a3b8">{after_txt}</span></div>'
+                )
+        if not logic_here:
+            parts.append('<div style="font-size:12px;color:#64748b">No logic change attempted.</div>')
         parts.append("</div>")
         parts.append("</div>")
     parts.append(

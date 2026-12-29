@@ -258,14 +258,24 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
 
     analysis = ai.get("analysis") or {}
     applied: List[Dict[str, Any]] = []
+    candidates = []
     for strat in snapshot["strategies"]:
-        key = strat["key"]
-        row = analysis.get(key) or {}
+        row = analysis.get(strat["key"]) or {}
         flag = row.get("logic_change_needed")
         if isinstance(flag, str):
             flag = flag.strip().lower() in ("true", "1", "yes", "on")
-        if not flag:
-            continue
+        if flag:
+            candidates.append(strat)
+    if not candidates and snapshot["strategies"]:
+        # Always explore one logic change per cycle, targeting the weakest strategy.
+        weakest = min(
+            snapshot["strategies"],
+            key=lambda s: (s["recent_stats"]["win_rate"], s["recent_stats"]["net_pnl"]),
+        )
+        candidates.append(weakest)
+    for strat in candidates:
+        key = strat["key"]
+        row = analysis.get(key) or {}
         bot = BotConfig.objects.filter(strategy_type=key, is_active=True).order_by("id").first()
         if bot is None:
             continue
@@ -288,9 +298,15 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
             continue
         generated = generate_logic(key, snapshot, row, ai.get("model") or "")
         if not generated:
+            applied.append(
+                {"strategy": key, "applied": False, "reason": row.get("logic_reason") or "AI declined a logic change", "before": before, "after": None, "version": None}
+            )
             continue
         after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
         if after is None:
+            applied.append(
+                {"strategy": key, "applied": False, "reason": generated["reason"] + " (candidate failed to run)", "before": before, "after": None, "version": None}
+            )
             continue
         improved = (
             after["net"] >= 1.0
@@ -299,6 +315,9 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
             and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
         )
         if not improved:
+            applied.append(
+                {"strategy": key, "applied": False, "reason": generated["reason"] + " (holdout did not improve)", "before": before, "after": after, "version": None}
+            )
             continue
         try:
             version = activate(
@@ -315,6 +334,7 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
         applied.append(
             {
                 "strategy": key,
+                "applied": True,
                 "version": version.version,
                 "reason": generated["reason"],
                 "before": before,

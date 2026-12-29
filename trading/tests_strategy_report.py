@@ -144,12 +144,12 @@ class StrategyReportTests(TestCase):
         self.assertIn("mistake", message.body)
         self.assertIn("AI improvements applied", message.body)
         self.assertIn("sl_atr_mult 2.0->3.0", message.body)
-        self.assertIn("AI logic changes applied", message.body)
+        self.assertIn("AI logic changes", message.body)
         self.assertIn("allow a second entry", message.body)
         html = message.alternatives[0][0]
         self.assertIn("AI review", html)
         self.assertIn("AI improvements applied", html)
-        self.assertIn("AI logic changes applied", html)
+        self.assertIn("AI logic changes", html)
         self.assertIn("Open positions", html)
 
     @override_settings(

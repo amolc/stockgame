@@ -97,3 +97,100 @@ class GenerationParseTests(TestCase):
     def test_rejects_code_without_interface(self):
         payload = json.dumps({"reason": "x", "code": "print('hello')"})
         self.assertIsNone(_parse_generation(payload))
+
+
+class EvolveLogicTests(TestCase):
+    def setUp(self):
+        from decimal import Decimal
+
+        from trading.models import BotConfig, TradingAccount
+
+        StrategyLogicVersion.objects.all().delete()
+        BotConfig.objects.all().delete()
+        TradingAccount.objects.all().delete()
+        acct = TradingAccount.objects.create(name="Logic Desk")
+        BotConfig.objects.create(
+            name="stddev bot",
+            account=acct,
+            symbol="BTCUSDT",
+            interval="15m",
+            strategy_type="stddev",
+            strategy_params={},
+            initial_capital=Decimal("10000"),
+            current_cash=Decimal("10000"),
+            is_active=True,
+        )
+
+    def _snapshot(self):
+        return {
+            "strategies": [
+                {
+                    "key": "stddev",
+                    "label": "StdDev",
+                    "open": [],
+                    "closed": [],
+                    "closed_stats": {},
+                    "recent": [],
+                    "recent_stats": {"win_rate": 25.0, "net_pnl": -5.0},
+                }
+            ]
+        }
+
+    def test_evolve_logic_attempts_weakest_strategy_and_activates(self):
+        import numpy as np
+        import pandas as pd
+        from unittest.mock import MagicMock
+
+        from trading.services import strategy_codegen as cg
+
+        idx = pd.date_range("2026-01-01", periods=7000, freq="15min", tz="UTC")
+        df = pd.DataFrame(
+            {
+                "open": np.full(7000, 100.0),
+                "high": np.full(7000, 101.0),
+                "low": np.full(7000, 99.0),
+                "close": np.full(7000, 100.0),
+                "volume": np.full(7000, 10.0),
+            },
+            index=idx,
+        )
+        ai = {"model": "test-model", "analysis": {"stddev": {"logic_change_needed": True, "diagnosis": "d"}}}
+        with patch("trading.services.strategy_report._history", return_value=df), \
+             patch.object(cg, "run_backtest", return_value={"summary": {"total_trades": 10, "win_rate": 30.0, "net_pnl": 5.0, "max_drawdown": 1.0}}), \
+             patch.object(cg, "generate_logic", return_value={"code": GOOD_CODE, "reason": "new logic", "model": "m"}), \
+             patch.object(cg, "_candidate_metrics", return_value={"trades": 10, "win_rate": 35.0, "net": 20.0, "drawdown": 1.0}), \
+             patch.object(cg, "activate") as activate:
+            activate.return_value = MagicMock(version=3)
+            applied = cg.evolve_logic(self._snapshot(), ai)
+        self.assertEqual(len(applied), 1)
+        self.assertTrue(applied[0]["applied"])
+        self.assertEqual(applied[0]["version"], 3)
+        activate.assert_called_once()
+
+    def test_evolve_logic_records_rejected_candidate(self):
+        import numpy as np
+        import pandas as pd
+        from unittest.mock import MagicMock
+
+        from trading.services import strategy_codegen as cg
+
+        idx = pd.date_range("2026-01-01", periods=7000, freq="15min", tz="UTC")
+        df = pd.DataFrame(
+            {
+                "open": np.full(7000, 100.0),
+                "high": np.full(7000, 101.0),
+                "low": np.full(7000, 99.0),
+                "close": np.full(7000, 100.0),
+                "volume": np.full(7000, 10.0),
+            },
+            index=idx,
+        )
+        with patch("trading.services.strategy_report._history", return_value=df), \
+             patch.object(cg, "run_backtest", return_value={"summary": {"total_trades": 10, "win_rate": 30.0, "net_pnl": 5.0, "max_drawdown": 1.0}}), \
+             patch.object(cg, "generate_logic", return_value={"code": GOOD_CODE, "reason": "new logic", "model": "m"}), \
+             patch.object(cg, "_candidate_metrics", return_value={"trades": 10, "win_rate": 20.0, "net": 2.0, "drawdown": 1.0}), \
+             patch.object(cg, "activate") as activate:
+            applied = cg.evolve_logic(self._snapshot(), {"model": "m", "analysis": {}})
+        self.assertEqual(len(applied), 1)
+        self.assertFalse(applied[0]["applied"])
+        activate.assert_not_called()
