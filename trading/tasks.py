@@ -585,12 +585,23 @@ def strategy_report_task(self) -> dict:
 @shared_task(bind=True, max_retries=2, default_retry_delay=120)
 def post_strategy_cards_task(self) -> dict:
     """Post the live strategy cards to X once a day."""
-    from trading.services.x_poster import is_configured, post_strategy_cards
+    import os
 
-    if not is_configured():
-        return {"posted": False, "reason": "X API credentials are not configured"}
+    provider = os.getenv("SOCIAL_PROVIDER", "x").strip().lower()
+    if provider == "buffer":
+        from trading.services.buffer_poster import is_configured, post_strategy_cards_buffer
+
+        if not is_configured():
+            return {"posted": False, "provider": "buffer", "reason": "BUFFER_API_KEY is not configured"}
+        post = post_strategy_cards_buffer
+    else:
+        from trading.services.x_poster import is_configured, post_strategy_cards
+
+        if not is_configured():
+            return {"posted": False, "provider": "x", "reason": "X API credentials are not configured"}
+        post = post_strategy_cards
     try:
-        return post_strategy_cards()
+        return post()
     except Exception as exc:
         logger.exception("X card post failed: %s", exc)
         raise self.retry(exc=exc)

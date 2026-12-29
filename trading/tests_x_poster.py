@@ -15,3 +15,14 @@ class XPosterTests(SimpleTestCase):
             result = post_strategy_cards()
         self.assertFalse(result["posted"])
         self.assertIn("not configured", result["reason"])
+
+
+class BufferPosterTests(SimpleTestCase):
+    def test_not_configured_skips(self):
+        from trading.services.buffer_poster import is_configured, post_strategy_cards_buffer
+
+        with patch.dict(os.environ, {"BUFFER_API_KEY": ""}, clear=False):
+            self.assertFalse(is_configured())
+            result = post_strategy_cards_buffer()
+        self.assertFalse(result["posted"])
+        self.assertEqual(result["provider"], "buffer")
