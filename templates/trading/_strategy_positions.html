@@ -1,24 +1,3 @@
-<div class="mt-4 pt-3 border-t border-slate-800">
-    <div class="text-[10px] font-semibold text-gray-300 mb-1.5 flex items-center gap-1.5">
-        <i class="fa-solid fa-arrow-trend-up text-cyan-400"></i> Open positions
-    </div>
-    {% if c.open_positions_list %}
-    <div class="grid grid-cols-[1.3fr_0.7fr_0.9fr_0.9fr] gap-x-2 font-mono text-[10px]">
-        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1">Symbol</div>
-        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-center">Side</div>
-        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Entry</div>
-        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Held</div>
-        {% for p in c.open_positions_list %}
-        <div class="text-slate-300 truncate">{{ p.symbol }}</div>
-        <div class="text-center {% if p.side == 'LONG' %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ p.side }}</div>
-        <div class="text-right text-slate-300 whitespace-nowrap">${{ p.entry_price|floatformat:2 }}</div>
-        <div class="text-right text-slate-500 whitespace-nowrap">{{ p.duration_display }}</div>
-        {% endfor %}
-    </div>
-    {% else %}
-    <div class="text-[10px] text-slate-600">No open positions</div>
-    {% endif %}
-</div>
 <div class="mt-3 pt-3 border-t border-slate-800">
     <div class="text-[10px] font-semibold text-gray-300 mb-1.5 flex items-center gap-1.5">
         <i class="fa-solid fa-clock-rotate-left text-orange-400"></i> Last 3 closed
@@ -46,4 +25,33 @@
     {% else %}
     <div class="text-[10px] text-slate-600">No closed trades</div>
     {% endif %}
+</div>
+
+<div class="mt-4 pt-3 border-t border-slate-800">
+    <div class="text-[10px] font-semibold text-gray-300 mb-1.5 flex items-center gap-1.5">
+        <i class="fa-solid fa-arrow-trend-up text-cyan-400"></i> Open positions
+    </div>
+    {% if c.open_positions_list %}
+    <div class="grid grid-cols-[1.3fr_0.7fr_0.9fr_0.9fr] gap-x-2 font-mono text-[10px]">
+        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1">Symbol</div>
+        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-center">Side</div>
+        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Entry</div>
+        <div class="text-[9px] uppercase tracking-wide text-slate-500 pb-1 text-right">Held</div>
+        {% for p in c.open_positions_list %}
+        <div class="text-slate-300 truncate">{{ p.symbol }}</div>
+        <div class="text-center {% if p.side == 'LONG' %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ p.side }}</div>
+        <div class="text-right text-slate-300 whitespace-nowrap">${{ p.entry_price|floatformat:2 }}</div>
+        <div class="text-right text-slate-500 whitespace-nowrap">{{ p.duration_display }}</div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="text-[10px] text-slate-600">No open positions</div>
+    {% endif %}
+    {% with latest=c.open_positions_list.0 %}
+    {% if latest.bias_summary %}
+    <div class="mt-1.5 text-[10px] text-slate-500 leading-snug">
+        <span class="text-slate-400">Latest:</span> {{ latest.symbol }} — {{ latest.bias_summary }}
+    </div>
+    {% endif %}
+    {% endwith %}
 </div>

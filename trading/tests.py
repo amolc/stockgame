@@ -1009,6 +1009,7 @@ class StrategyPagesTests(TestCase):
             bot_config=self.bot_std_a, symbol="BTCUSDT", status="OPEN", side="LONG",
             entry_time=now, entry_price=Decimal("105.00"),
             quantity=Decimal("1"), cost=Decimal("50.00"),
+            notes="Auto LONG BUY (Paper) [StdDev] | S+ 30.0° | BUY (VWAP Cross) | Vol stop $102.00",
         )
         Trade.objects.create(
             bot_config=self.bot_renko, symbol="SOLUSDT", status="CLOSED", side="LONG",
@@ -1034,6 +1035,9 @@ class StrategyPagesTests(TestCase):
         self.assertContains(resp, "application/ld+json")
         self.assertContains(resp, "Open positions")
         self.assertContains(resp, "Last 3 closed")
+        body = resp.content.decode("utf-8")
+        self.assertIn("Latest:", body)
+        self.assertLess(body.index("Last 3 closed"), body.index("Open positions"))
 
         cards = {card["slug"]: card for card in resp.context["strategies"]}
         std = cards["stddev"]

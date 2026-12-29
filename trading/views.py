@@ -395,6 +395,25 @@ def _strategy_calendar_weeks(cal_start, cal_end, day_stats):
     return weeks
 
 
+def _strategy_bias_summary(trade) -> str:
+    """Short human-readable reason for an open trade, taken from its entry note."""
+    notes = (trade.notes or "").strip()
+    if not notes:
+        return ""
+    first = notes.splitlines()[0]
+    parts = [part.strip() for part in first.split("|")]
+    keep = []
+    for part in parts:
+        if not part:
+            continue
+        if part.startswith(("Auto ", "Vol stop", "Exit plan", "TP ", "SL ")):
+            continue
+        if part.startswith("["):
+            continue
+        keep.append(part)
+    return " · ".join(keep)[:160]
+
+
 def _collect_strategy_stats(strategies=None):
     """Aggregate live bot, trade and snapshot metrics by public strategy.
 
@@ -500,6 +519,8 @@ def _collect_strategy_stats(strategies=None):
     }
 
     open_trades = list(Trade.objects.filter(status='OPEN').select_related('bot_config'))
+    for tr in open_trades:
+        tr.bias_summary = _strategy_bias_summary(tr)
     open_by_slug = {}
     open_list_by_slug = {}
     open_by_bot = {}
