@@ -421,7 +421,7 @@ def image_part(data_url: Any) -> Optional[Dict[str, Any]]:
     return {"inline_data": {"mime_type": mime, "data": b64}}
 
 
-def _call_gemini(parts: List[Dict[str, Any]], max_output_tokens: int = 4096) -> Tuple[str, str]:
+def _call_gemini(parts: List[Dict[str, Any]], max_output_tokens: int = 4096, models: Optional[Tuple[str, ...]] = None) -> Tuple[str, str]:
     key = os.getenv("GEMINI_KEY", "").strip()
     if not key:
         raise RuntimeError("GEMINI_KEY is not configured.")
@@ -435,9 +435,9 @@ def _call_gemini(parts: List[Dict[str, Any]], max_output_tokens: int = 4096) -> 
     }
     data = json.dumps(payload).encode("utf-8")
     last_error = "AI request failed."
-    for model in MODEL_CANDIDATES:
+    for model in (models or MODEL_CANDIDATES):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        for attempt in range(2):
+        for attempt in range(3):
             req = urllib.request.Request(
                 url,
                 data=data,
@@ -462,8 +462,8 @@ def _call_gemini(parts: List[Dict[str, Any]], max_output_tokens: int = 4096) -> 
                 except Exception:
                     detail = ""
                 last_error = f"AI HTTP {exc.code}: {detail}"
-                if exc.code in (429, 503) and attempt == 0:
-                    time.sleep(1.5)
+                if exc.code in (429, 503) and attempt < 2:
+                    time.sleep(1.5 + attempt)
                     continue
                 break
             except Exception as exc:

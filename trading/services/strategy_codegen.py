@@ -159,18 +159,54 @@ def _parse_generation(text: str) -> Optional[Dict[str, str]]:
     return {"reason": str(data.get("reason") or "AI logic update"), "code": code}
 
 
+def _safe_code(code: str) -> Optional[str]:
+    """Compile and reject obviously unsafe/unsupported generated modules."""
+    try:
+        compile(code, "<ai-logic>", "exec")
+    except SyntaxError as exc:
+        return f"SyntaxError: {exc}"
+    lowered = code.lower()
+    for token in ("import os", "import sys", "import subprocess", "import socket", "importlib", "eval(", "exec(", "open("):
+        if token in lowered:
+            return f"forbidden construct: {token}"
+    return None
+
+
 def generate_logic(
     key: str, snapshot: Dict[str, Any], ai_row: Dict[str, Any], model: str
 ) -> Optional[Dict[str, str]]:
     try:
         from trading.services.ai_coach import _call_gemini
 
+        prompt = _build_prompt(key, snapshot, ai_row)
+        models = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest")
         text, _model = _call_gemini(
-            [{"text": _build_prompt(key, snapshot, ai_row)}], max_output_tokens=8192
+            [{"text": prompt}], max_output_tokens=8192, models=models
         )
         parsed = _parse_generation(text)
-        if parsed:
-            parsed["model"] = _model
+        if not parsed:
+            return None
+        problem = _safe_code(parsed["code"])
+        if problem:
+            # One repair pass: give the model its own code and the exact error.
+            repair = (
+                f"{prompt}\n\nYour previous module was rejected: {problem}. "
+                "Return the corrected complete JSON now. The code MUST be valid Python "
+                "and implement both functions."
+            )
+            text, _model = _call_gemini(
+                [{"text": repair}, {"text": parsed["code"][:14000]}],
+                max_output_tokens=8192,
+                models=models,
+            )
+            parsed = _parse_generation(text)
+            if not parsed:
+                return None
+            problem = _safe_code(parsed["code"])
+            if problem:
+                logger.warning("AI logic for %s still invalid: %s", key, problem)
+                return None
+        parsed["model"] = _model
         return parsed
     except Exception as exc:
         logger.warning("AI logic generation failed for %s: %s", key, exc)
