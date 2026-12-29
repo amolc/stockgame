@@ -272,7 +272,11 @@ with open(out_path, "w") as fh:
             logger.warning("AI logic candidate failed for %s: %s", key, (proc.stderr or "")[-500:])
             return None
         summary = json.loads(out_path.read_text(encoding="utf-8"))
-        return _summary({"summary": summary})
+        metrics = _summary({"summary": summary})
+        # Accept both 0.53 and 53.0 as win-rate formats from generated code.
+        if 0 < metrics["win_rate"] <= 1.0 and metrics["trades"] > 0:
+            metrics["win_rate"] *= 100.0
+        return metrics
     except Exception as exc:
         logger.warning("AI logic candidate error for %s: %s", key, exc)
         return None
@@ -344,8 +348,14 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
                 {"strategy": key, "applied": False, "reason": generated["reason"] + " (candidate failed to run)", "before": before, "after": None, "version": None}
             )
             continue
+        positive = after["net"] >= 1.0
+        loss_cut = (
+            before["net"] < 0
+            and after["net"] < 0
+            and after["net"] >= before["net"] * 0.6
+        )
         improved = (
-            after["net"] >= 1.0
+            (positive or loss_cut)
             and after["net"] > before["net"]
             and after["win_rate"] >= before["win_rate"] - 2.0
             and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
