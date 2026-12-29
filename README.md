@@ -97,7 +97,7 @@ Trend**. Each email contains:
 - a 7-day form summary per strategy
 - an AI review (Gemini) with diagnosis, mistakes, a better-trade counterfactual and improvements per strategy
 - **AI improvements applied**: the report context is fed to the AI coach, its
-  parameter proposals are validated on a 3,000-candle holdout, and only changes
+  parameter proposals are validated on a 6,000-candle holdout, and only changes
   that improve holdout net PnL (without hurting win rate) are applied. Every
   applied change is logged in `AIAnalysisLog` and shown in the email.
 

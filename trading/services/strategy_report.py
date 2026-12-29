@@ -394,7 +394,7 @@ def _summary(result: Dict[str, Any]) -> Dict[str, Any]:
 def apply_improvements(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Validate AI parameter changes on a holdout and apply the winners.
 
-    The last 3,000 candles are treated as out-of-sample. A change is applied to a
+    The last 6,000 candles are treated as out-of-sample. A change is applied to a
     bot only when the holdout net PnL improves without a materially worse win
     rate or drawdown. Every applied change is written to AIAnalysisLog.
     """
@@ -422,7 +422,7 @@ def apply_improvements(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dic
             except Exception as exc:
                 logger.debug("History unavailable for %s: %s", bot.symbol, exc)
                 continue
-            holdout = df.tail(3000)
+            holdout = df.tail(6000)
             if len(holdout) < 300:
                 continue
             try:
