@@ -929,6 +929,88 @@ def strategy_card_image_view(request, strategy_slug: str):
     return response
 
 
+def _bot_kpi_stats(bot):
+    """Compact per-bot KPIs shown above the executed-trades replay chart."""
+    import math
+
+    closed = list(
+        Trade.objects.filter(
+            bot_config=bot, exit_time__isnull=False, pnl__isnull=False
+        ).order_by('exit_time')
+    )
+    pnls = [float(t.pnl) for t in closed]
+    n = len(pnls)
+    wins = [p for p in pnls if p > 0]
+    losses = [p for p in pnls if p <= 0]
+    gross_win = sum(wins)
+    gross_loss = abs(sum(losses))
+    net = sum(pnls)
+
+    equity = peak = mdd = 0.0
+    for pnl in pnls:
+        equity += pnl
+        peak = max(peak, equity)
+        mdd = max(mdd, peak - equity)
+
+    returns = []
+    for t in closed:
+        if t.pnl_pct is not None:
+            returns.append(float(t.pnl_pct) / 100.0)
+            continue
+        entry = float(t.entry_price or 0)
+        qty = float(t.quantity or 0)
+        returns.append(float(t.pnl) / (entry * qty) if entry > 0 and qty > 0 else 0.0)
+
+    mean = sum(returns) / len(returns) if returns else 0.0
+    variance = (
+        sum((r - mean) ** 2 for r in returns) / (len(returns) - 1)
+        if len(returns) > 1 else 0.0
+    )
+    std = math.sqrt(variance)
+    downside_var = (
+        sum(min(0.0, r) ** 2 for r in returns) / len(returns) if returns else 0.0
+    )
+    downside_std = math.sqrt(downside_var)
+    sharpe = mean / std if std > 0 else 0.0
+    sortino = mean / downside_std if downside_std > 0 else (math.inf if mean > 0 else 0.0)
+    profit_factor = gross_win / gross_loss if gross_loss > 0 else (math.inf if gross_win > 0 else 0.0)
+    calmar = net / mdd if mdd > 0 else (math.inf if net > 0 else 0.0)
+
+    try:
+        initial = float(bot.initial_capital or 0)
+    except (TypeError, ValueError):
+        initial = 0.0
+    net_pct = (net / initial * 100.0) if initial > 0 else None
+    mdd_pct = (mdd / initial * 100.0) if initial > 0 else None
+    avg = net / n if n else 0.0
+
+    def money(value):
+        return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+
+    def ratio(value):
+        if math.isinf(value):
+            return '∞' if value > 0 else '—'
+        return f"{value:.2f}"
+
+    return {
+        'symbol': bot.symbol,
+        'net_pos': net >= 0,
+        'net_fmt': money(net),
+        'net_pct_fmt': f"{net_pct:+.2f}% of capital" if net_pct is not None else '—',
+        'win_rate_fmt': f"{(len(wins) / n * 100.0):.1f}%" if n else '0.0%',
+        'wl_fmt': f"{len(wins)}W / {len(losses)}L",
+        'profit_factor_fmt': ratio(profit_factor),
+        'mdd_fmt': money(-mdd),
+        'mdd_pct_fmt': f"{mdd_pct:.2f}% of capital" if mdd_pct is not None else '—',
+        'avg_fmt': money(avg),
+        'avg_pos': avg >= 0,
+        'trades_fmt': str(n),
+        'calmar_fmt': ratio(calmar),
+        'sharpe_fmt': ratio(sharpe),
+        'sortino_fmt': ratio(sortino),
+    }
+
+
 def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
     """Public strategy detail: spec, live results and (where available) the analysis lab."""
     strategy = get_strategy(strategy_slug)
@@ -1014,6 +1096,22 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
             portfolio_context['selected_bot'] = selected_bot
             portfolio_context['symbol'] = symbol
             portfolio_context['interval'] = interval
+            portfolio_context['bot_kpi'] = _bot_kpi_stats(selected_bot)
+            if path_symbol:
+                bot_trades = Trade.objects.filter(bot_config=selected_bot).select_related(
+                    'bot_config', 'bot_config__account'
+                ).order_by('-entry_time')
+                portfolio_context['symbol_detail'] = True
+                portfolio_context['trade_symbol'] = selected_bot.symbol
+                portfolio_context['trades'] = list(bot_trades[:500])
+                portfolio_context['total_trades_count'] = bot_trades.count()
+        else:
+            # The overview page still shows a replay for the first account bot;
+            # surface that bot's KPIs above the chart instead of leaving them
+            # duplicated inside the replay iframe.
+            chart_bot = next(iter(portfolio_context.get('bots') or []), None)
+            if chart_bot is not None:
+                portfolio_context['bot_kpi'] = _bot_kpi_stats(chart_bot)
         portfolio_context.update({
             'strategy': strategy,
             'strategy_stats': strategy_stats,
@@ -2295,6 +2393,7 @@ def bot_trades_chart_view(request, bot_id: int):
         'back_url': back_url,
         'back_label': 'Back to Portfolio',
         'sim_source': 'trades',
+        'hide_kpi': request.GET.get('embed') == '1',
         'page_title': 'Executed Trades Replay',
         'strategy': strategy_for_type(bot.strategy_type),
     })
@@ -2439,9 +2538,16 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
             target = stored_target if stored_target is not None else ((entry - arm * dev) if is_short else (entry + arm * dev))
             peak = float(trade.best_price) if getattr(trade, 'best_price', None) is not None else (min(px, entry) if is_short else max(px, entry))
             fav = (entry - peak) if is_short else (peak - entry)
-            arm_dist = abs(stored_target - entry) if stored_target is not None else (arm * dev if arm > 0 else 0.0)
+            # The profit guard arms on the favourable move from *entry*, not on the
+            # (usually wider) stored target, so show the locked trail as soon as the
+            # trade has travelled the (capped) arm distance in our favour.
+            from trading.services.std_dev_strategy_service import ENTRY_ARM_CAP_SIGMA
+            entry_arm = min(arm, ENTRY_ARM_CAP_SIGMA) if arm > 0 else 0.0
+            arm_dist = entry_arm * dev
             if give > 0 and arm_dist > 0 and fav >= arm_dist:
                 trail = (peak + give * dev) if is_short else (peak - give * dev)
+                # An armed winner should never show a stop in the red.
+                trail = min(trail, entry) if is_short else max(trail, entry)
                 target = trail
 
     return {'stop_loss': stop_loss, 'trail': trail, 'target': target}

@@ -11,6 +11,12 @@ import pandas as pd
 from trading.services.heikin_ashi import to_heikin_ashi
 
 
+# Cap on the entry-relative profit-guard arm distance. Tuned per-bot arm values
+# can be several σ, which would let an open winner give back most of its move
+# before the trail engages. A winner that travels this far in favour always arms.
+ENTRY_ARM_CAP_SIGMA = 1.0
+
+
 class StdDevStrategyService:
     """Implements the chunked Linear Regression ±1σ/±2σ/±3σ channel strategy."""
 
@@ -511,8 +517,12 @@ class StdDevStrategyService:
         """Close on the separately-confirmed exit VWAP, profit guard, or hard stop.
 
         Exits use their own ``exit_vwap`` signal (a different window from the entry
-        VWAP) confirmed on the next candle. The profit guard protects large winners,
-        and a wide catastrophe stop remains as a final safety net.
+        VWAP) confirmed on the next candle. The profit guard protects large winners
+        by arming once price moves ``min(profit_arm_sigma, 1.0σ)`` in favour of the
+        *entry* (or beyond ``vwap ± profit_arm_sigma``), then ratcheting a stop
+        ``profit_giveback_sigma`` σ behind the peak, floored at the entry so an
+        armed winner cannot turn into a loser. A wide catastrophe stop remains as
+        a final safety net.
 
         ``exit_trend_gate`` keeps the fast VWAP exit from cutting a still-valid
         trend (the main source of early exits / lost profit capture):
@@ -563,6 +573,7 @@ class StdDevStrategyService:
         decay = float(slope_decay_deg or 0.0)
         arm = float(profit_arm_sigma or 0.0)
         giveback = float(profit_giveback_sigma or 0.0)
+        entry_arm = min(arm, ENTRY_ARM_CAP_SIGMA) if arm > 0 else 0.0
         body = abs(close_p - open_p)
         body_avg = float(row.get("body_avg") or 0.0)
         strong = body_avg <= 0 or body >= body_avg * float(body_multiplier)
@@ -618,9 +629,13 @@ class StdDevStrategyService:
                 state["peak_close"] = peak
                 gain_sigma = (peak - float(entry_p)) / entry_dev if entry_dev > 0 else 0.0
                 arm_level = vwap + arm * dev
-                # Only arm once the trade is actually in profit; otherwise a LONG
-                # entered above vwap+arm*σ would arm immediately and trail a loss.
-                if (high_p >= arm_level or close_p >= arm_level) and peak > float(entry_p):
+                # Arm once the trade has travelled the (capped) entry-relative arm
+                # distance, OR once it closes beyond vwap + arm σ. The entry-relative
+                # check is what actually protects winners: a trade entered far from
+                # VWAP would otherwise need an extra arm*σ of travel before the guard
+                # engaged, giving back the whole move. Requiring peak > entry still
+                # prevents arming a trade that is not in profit.
+                if ((high_p >= arm_level or close_p >= arm_level) or gain_sigma >= entry_arm) and peak > float(entry_p):
                     state["guard_armed"] = True
                 if state.get("guard_armed"):
                     guard = peak - giveback * dev
@@ -645,7 +660,9 @@ class StdDevStrategyService:
                 state["peak_close"] = trough
                 gain_sigma = (float(entry_p) - trough) / entry_dev if entry_dev > 0 else 0.0
                 arm_level = vwap - arm * dev
-                if (low_p <= arm_level or close_p <= arm_level) and trough < float(entry_p):
+                # Mirror of the LONG arm rule: the capped entry-relative profit
+                # arms the guard even when the entry sat far above VWAP.
+                if ((low_p <= arm_level or close_p <= arm_level) or gain_sigma >= entry_arm) and trough < float(entry_p):
                     state["guard_armed"] = True
                 if state.get("guard_armed"):
                     guard = trough + giveback * dev

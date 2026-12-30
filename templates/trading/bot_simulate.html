@@ -247,7 +247,7 @@
                     </div>
                     <canvas id="sim-pnl-chart" class="w-full block rounded border border-gray-800 bg-[#05080c]" height="86" style="height:86px"></canvas>
                 </div>
-                {% if sim_source == 'trades' %}
+                {% if sim_source == 'trades' and not hide_kpi %}
         <div id="sim-kpi-row" class="flex items-stretch gap-1.5 px-4 py-1 shrink-0 border-b border-gray-800 bg-[#0d1117]/40 overflow-x-auto">
             <div id="sim-kpi-net-card" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex-1 min-w-0 px-2 py-1 flex items-center gap-1.5">
                 <span id="sim-kpi-net-icon" class="w-5 h-5 shrink-0 rounded-full bg-emerald-500/15 text-emerald-300 flex items-center justify-center"><i class="fa-solid fa-arrow-trend-up text-[11px]"></i></span>
@@ -296,12 +296,14 @@
             </div>
         </div>
         {% endif %}
+        {% if not hide_kpi %}
 <div class="px-4 py-1 border-b border-gray-800 bg-[#0d1117]/70 shrink-0">
             <div id="sim-stats-body">
                 <div id="sim-stats-grid" class="grid grid-cols-3 gap-0 rounded-lg border border-gray-800 bg-[#0d1117]/60 overflow-hidden divide-x divide-gray-800/60"></div>
                 <div id="sim-stats-detail" class="hidden"></div>
             </div>
         </div>
+        {% endif %}
                 <div class="border-t border-gray-800 bg-[#0d1117]/80 px-4 py-1.5 shrink-0">
                     <div class="flex items-center justify-between mb-1">
                         <div class="text-[10px] uppercase tracking-wider text-gray-400">Realised PnL by exit</div>

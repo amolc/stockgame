@@ -2253,6 +2253,40 @@ class OptimizedArchitectureTests(TestCase):
         self.assertEqual(sig_s, "SELLCLOSE")
         self.assertIn("Profit Guard", reason_s)
 
+    def test_stddev_profit_guard_arms_from_entry_not_just_vwap(self):
+        """A winner entered far from VWAP must still lock in once it moves arm*σ."""
+        from trading.services.std_dev_strategy_service import StdDevStrategyService as S
+
+        def row(close_p, open_p, vwap, slope, degree, dev=1.0):
+            return pd.Series({
+                "close": close_p, "open": open_p, "vwap": vwap, "middle": vwap,
+                "deviation": dev, "slope": slope, "degree": degree,
+                "body_avg": 1.0, "exit_long_signal": False, "exit_short_signal": False,
+            })
+
+        # SHORT entered at +2σ above VWAP. A close 1.3σ in favour is still above
+        # VWAP, so the old vwap-relative rule never armed the guard.
+        state = {"entry_price": 102.0, "entry_dev": 1.0, "entry_degree": -40.0}
+        prev = row(102.0, 102.0, 100.0, "negative", -40.0)
+        sig, _ = S._step_reversal_exit(
+            "SHORT", row(100.7, 101.0, 100.0, "negative", -42.0), prev, state,
+            stop_loss_sigma=0.0, profit_arm_sigma=1.2, profit_giveback_sigma=0.25,
+            exit_trend_gate=0,
+        )
+        self.assertIsNone(sig)
+        self.assertTrue(state.get("guard_armed"))
+        self.assertAlmostEqual(state.get("guard_stop"), 100.95, places=2)
+
+        # A small giveback now closes at a locked-in profit.
+        prev2 = row(100.7, 101.0, 100.0, "negative", -42.0)
+        sig2, reason2 = S._step_reversal_exit(
+            "SHORT", row(101.0, 100.8, 100.0, "negative", -40.0), prev2, state,
+            stop_loss_sigma=0.0, profit_arm_sigma=1.2, profit_giveback_sigma=0.25,
+            exit_trend_gate=0,
+        )
+        self.assertEqual(sig2, "SELLCLOSE")
+        self.assertIn("Profit Guard", reason2)
+
     def test_heikin_ashi_conversion(self):
         from trading.services.heikin_ashi import to_heikin_ashi
 

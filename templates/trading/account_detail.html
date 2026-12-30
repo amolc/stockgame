@@ -89,19 +89,100 @@
         </div>
     </nav>
 
-    {% if strategy_view %}
+    {% if strategy_view and not symbol_detail %}
     {% include 'trading/_strategy_brief.html' %}
     {% endif %}
 
     <div class="p-4 md:p-6">
-    <!-- 3-Column Top Layout: Left 2 Columns = Executed Trades Replay + Positions, Right 1 Column = Top Bar + Bots -->
-    <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
-        <!-- Left 2 Columns: Executed Trades Replay + Open Positions -->
-        <div class="xl:col-span-2 flex flex-col gap-5">
+    <!-- Stock detail pages use a full-width chart; portfolio pages keep the 3-column layout. -->
+    <div class="grid grid-cols-1 {% if not symbol_detail %}xl:grid-cols-3{% endif %} gap-5 items-start">
+        <!-- Chart + Open Positions -->
+        <div class="{% if not symbol_detail %}xl:col-span-2{% endif %} flex flex-col gap-5">
+            {% if symbol_detail %}
+            <div class="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                    <h1 class="text-xl font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid {{ strategy.icon }}" style="color:{{ strategy.accent }}"></i> {{ trade_symbol|default:symbol }}
+                    </h1>
+                    <p class="text-[11px] font-mono text-gray-500 mt-0.5">{{ strategy.name }} · {{ selected_bot.interval }} · {{ account.name }}</p>
+                </div>
+                <a href="{% url 'trading:strategy_detail' strategy.slug %}" class="px-2.5 py-1 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700">
+                    <i class="fa-solid fa-arrow-left mr-1"></i> {{ strategy.short_name }} strategy
+                </a>
+            </div>
+            {% endif %}
+            {% if bot_kpi %}
+            <div class="flex flex-col gap-2">
+                <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+                    <div class="rounded-xl border px-3 py-2 flex items-center gap-2.5 min-w-0 {% if bot_kpi.net_pos %}border-emerald-500/30 bg-emerald-500/10{% else %}border-rose-500/30 bg-rose-500/10{% endif %}">
+                        <span class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center {% if bot_kpi.net_pos %}bg-emerald-500/15 text-emerald-300{% else %}bg-rose-500/15 text-rose-300{% endif %}"><i class="fa-solid {% if bot_kpi.net_pos %}fa-arrow-trend-up{% else %}fa-arrow-trend-down{% endif %}"></i></span>
+                        <div class="min-w-0">
+                            <div class="text-[9px] uppercase tracking-wider text-gray-400 truncate"><span class="text-white font-bold normal-case">{{ bot_kpi.symbol }}</span> · Net P&amp;L</div>
+                            <div class="text-sm font-bold font-mono truncate {% if bot_kpi.net_pos %}text-emerald-300{% else %}text-rose-300{% endif %}">{{ bot_kpi.net_fmt }}</div>
+                            <div class="text-[9px] font-mono truncate {% if bot_kpi.net_pos %}text-emerald-400/80{% else %}text-rose-300/70{% endif %}">{{ bot_kpi.net_pct_fmt }}</div>
+                        </div>
+                    </div>
+                    <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-3 py-2 flex items-center gap-2.5 min-w-0">
+                        <span class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center bg-cyan-500/10 text-cyan-300"><i class="fa-solid fa-bullseye"></i></span>
+                        <div class="min-w-0">
+                            <div class="text-[9px] uppercase tracking-wider text-gray-400 truncate">Win Rate</div>
+                            <div class="text-sm font-bold font-mono text-white truncate">{{ bot_kpi.win_rate_fmt }}</div>
+                            <div class="text-[9px] font-mono text-gray-500 truncate">{{ bot_kpi.wl_fmt }}</div>
+                        </div>
+                    </div>
+                    <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-3 py-2 flex items-center gap-2.5 min-w-0">
+                        <span class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center bg-purple-500/10 text-purple-300"><i class="fa-solid fa-scale-balanced"></i></span>
+                        <div class="min-w-0">
+                            <div class="text-[9px] uppercase tracking-wider text-gray-400 truncate">Profit Factor</div>
+                            <div class="text-sm font-bold font-mono text-white truncate">{{ bot_kpi.profit_factor_fmt }}</div>
+                        </div>
+                    </div>
+                    <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-3 py-2 flex items-center gap-2.5 min-w-0">
+                        <span class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center bg-rose-500/10 text-rose-300"><i class="fa-solid fa-arrow-trend-down"></i></span>
+                        <div class="min-w-0">
+                            <div class="text-[9px] uppercase tracking-wider text-gray-400 truncate">Max Drawdown</div>
+                            <div class="text-sm font-bold font-mono text-rose-300 truncate">{{ bot_kpi.mdd_fmt }}</div>
+                            <div class="text-[9px] font-mono text-rose-300/70 truncate">{{ bot_kpi.mdd_pct_fmt }}</div>
+                        </div>
+                    </div>
+                    <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-3 py-2 flex items-center gap-2.5 min-w-0">
+                        <span class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center bg-amber-500/10 text-amber-300"><i class="fa-solid fa-coins"></i></span>
+                        <div class="min-w-0">
+                            <div class="text-[9px] uppercase tracking-wider text-gray-400 truncate">Avg Trade</div>
+                            <div class="text-sm font-bold font-mono truncate {% if bot_kpi.avg_pos %}text-emerald-300{% else %}text-rose-300{% endif %}">{{ bot_kpi.avg_fmt }}</div>
+                        </div>
+                    </div>
+                    <div class="rounded-xl border border-gray-800 bg-[#0d1117] px-3 py-2 flex items-center gap-2.5 min-w-0">
+                        <span class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center bg-blue-500/10 text-blue-300"><i class="fa-solid fa-repeat"></i></span>
+                        <div class="min-w-0">
+                            <div class="text-[9px] uppercase tracking-wider text-gray-400 truncate">Trades</div>
+                            <div class="text-sm font-bold font-mono text-white truncate">{{ bot_kpi.trades_fmt }}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-3 rounded-xl border border-gray-800 bg-[#0d1117]/60 divide-x divide-gray-800/60">
+                    <div class="relative px-3 py-2 min-w-0">
+                        <button type="button" class="absolute top-1.5 right-1.5 text-gray-600 hover:text-cyan-300" title="Calmar = net P&amp;L divided by max drawdown for this sample."><i class="fa-solid fa-circle-info text-[8px]"></i></button>
+                        <div class="pr-4 text-[9px] uppercase tracking-wide text-gray-500 truncate">Calmar</div>
+                        <div class="pr-4 text-sm font-mono font-semibold text-gray-100 truncate">{{ bot_kpi.calmar_fmt }}</div>
+                    </div>
+                    <div class="relative px-3 py-2 min-w-0">
+                        <button type="button" class="absolute top-1.5 right-1.5 text-gray-600 hover:text-cyan-300" title="Sharpe = mean per-trade return divided by its standard deviation."><i class="fa-solid fa-circle-info text-[8px]"></i></button>
+                        <div class="pr-4 text-[9px] uppercase tracking-wide text-gray-500 truncate">Sharpe</div>
+                        <div class="pr-4 text-sm font-mono font-semibold text-gray-100 truncate">{{ bot_kpi.sharpe_fmt }}</div>
+                    </div>
+                    <div class="relative px-3 py-2 min-w-0">
+                        <button type="button" class="absolute top-1.5 right-1.5 text-gray-600 hover:text-cyan-300" title="Sortino = mean per-trade return divided by downside deviation."><i class="fa-solid fa-circle-info text-[8px]"></i></button>
+                        <div class="pr-4 text-[9px] uppercase tracking-wide text-gray-500 truncate">Sortino</div>
+                        <div class="pr-4 text-sm font-mono font-semibold text-gray-100 truncate">{{ bot_kpi.sortino_fmt }}</div>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
             <div class="glass-card overflow-hidden flex flex-col h-[780px]">
             {% if bots %}
             <iframe id="replay-iframe"
-                    src="{% url 'trading:bot_trades_chart' bots.0.id %}?at=end&live=1&market={{ account.market|default:'futures' }}"
+                    src="{% url 'trading:bot_trades_chart' bots.0.id %}?at=end&live=1&market={{ account.market|default:'futures' }}{% if bot_kpi %}&embed=1{% endif %}"
                     title="Executed Trades Replay"
                     class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
             {% else %}
@@ -157,8 +238,8 @@
 
         </div>
 
-        <!-- Right 1 Column: Account Header, Actions, PM2 & Bots -->
-        <div class="xl:col-span-1 flex flex-col gap-5">
+        <!-- Right 1 Column: Account Header, Actions, PM2 & Bots (hidden on stock detail) -->
+        <div class="{% if symbol_detail %}contents{% else %}xl:col-span-1 flex flex-col gap-5{% endif %}">
             {% if not strategy_view %}
             <header class="glass-card p-4 space-y-3">
                 <div>
@@ -349,6 +430,7 @@
             {{ signals_info|json_script:"signals-info" }}
             {% endif %}
 
+            {% if not symbol_detail %}
             <!-- Bots Table -->
             <div id="bots" class="glass-card overflow-hidden scroll-mt-24">
         <div class="px-4 py-2 border-b border-gray-800 bg-[#0d1117]/50 flex flex-wrap items-center justify-between gap-2 text-[10px] text-gray-400">
@@ -606,6 +688,7 @@
                     </table>
                 </div>
             </div>
+            {% endif %}
         </div>
     </div>
 
@@ -662,10 +745,11 @@
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <h2 class="text-base font-bold text-white flex items-center gap-2">
-                    <i class="fa-solid fa-receipt text-amber-400"></i> {{ account.name }} Executed Trades
+                    <i class="fa-solid fa-receipt text-amber-400"></i> {% if symbol_detail %}{{ trade_symbol|default:symbol }}{% else %}{{ account.name }}{% endif %} Executed Trades
                     <span id="trades-count-label" class="text-xs font-normal text-gray-400">{{ total_trades_count }} total</span>
                 </h2>
                 <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                    {% if not symbol_detail %}
                     <div class="flex items-center gap-1.5">
                         <span class="text-gray-500">From</span>
                         <input type="date" id="trades-filter-from" value="{{ today_ist }}" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
@@ -678,6 +762,7 @@
                     <select id="trades-filter-symbol" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
                         <option value="">All Pairs</option>
                     </select>
+                    {% endif %}
                     <select id="trades-filter-side" onchange="applyTradesFilterSort()" class="form-input !w-auto !py-1 !px-2 text-[11px]">
                         <option value="">All Sides</option>
                         <option value="LONG">LONG</option>
@@ -805,10 +890,12 @@
         const ACCOUNT_ID = {{ account.id }};
         const CAN_MANAGE = {{ can_manage|yesno:"true,false" }};
         const TODAY_IST = "{{ today_ist }}";
+        const SYMBOL_DETAIL = {{ symbol_detail|yesno:"true,false" }};
+        const SYMBOL_BOT_ID = {% if selected_bot %}{{ selected_bot.id }}{% else %}null{% endif %};
+        const HAS_BOT_KPI = {{ bot_kpi|yesno:"true,false" }};
         const SIGNAL_MESSAGES = JSON.parse(document.getElementById('signals-info')?.textContent || '{}');
         const SIGNAL_DETAILS = {};
-        const ACCOUNT_ENV = "{{ account.environment }}";
-        let activeAccountTab = ACCOUNT_ENV === 'PAPER' ? 'paper' : 'demo';
+        let activeAccountTab = 'paper';
         let lastStatusPayload = null;
 
         function getCookie(name) {
@@ -1101,7 +1188,7 @@
         function selectReplayBot(botId, btn) {
             const iframe = document.getElementById('replay-iframe');
             if (iframe) {
-                iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market={{ account.market|default:'futures' }}`;
+                iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market={{ account.market|default:'futures' }}${HAS_BOT_KPI ? '&embed=1' : ''}`;
                 iframe.title = 'Executed Trades Replay';
             }
             document.querySelectorAll('.replay-bot-pill').forEach(el => {
@@ -1352,7 +1439,7 @@
         }
 
         function renderAccountTab(data) {
-            const bots = data.bots || [];
+            const bots = (data.bots || []).filter(b => !SYMBOL_DETAIL || b.id === SYMBOL_BOT_ID);
             const acct = (data.accounts || []).find(a => a.id === ACCOUNT_ID) || {};
             const entryTimeByKey = {};
             const entryTimeBySymbol = {};
@@ -1370,8 +1457,9 @@
                 }
             }
             const exchPositionsOk = !!data.exchange_positions_ok;
+            const scopeSymbol = SYMBOL_DETAIL ? (bots[0]?.symbol || null) : null;
             const exchPositions = (data.exchange_positions || [])
-                .filter(p => Number(p.qty) > 0)
+                .filter(p => Number(p.qty) > 0 && (!scopeSymbol || p.symbol === scopeSymbol))
                 .map(p => {
                     const op = levelsByKey[`${p.symbol}:${p.side || 'LONG'}`] || {};
                     return {
@@ -1462,7 +1550,10 @@
 
         async function refreshAccountBots() {
             try {
-                const res = await fetch(`/api/status/?account=${ACCOUNT_ID}&chart=0`);
+                const statusUrl = (SYMBOL_DETAIL && SYMBOL_BOT_ID)
+                    ? `/api/status/?account=${ACCOUNT_ID}&bot_id=${SYMBOL_BOT_ID}&scope=bot&chart=0`
+                    : `/api/status/?account=${ACCOUNT_ID}&chart=0`;
+                const res = await fetch(statusUrl);
                 const data = await res.json();
                 if (!data.ok) return;
                 lastStatusPayload = data;
