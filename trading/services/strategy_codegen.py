@@ -30,6 +30,9 @@ from trading.services.strategy_runtime import (
 
 logger = logging.getLogger(__name__)
 
+_LAST_CANDIDATE_ERROR = ""
+
+
 STRATEGY_DESCRIPTIONS = {
     "stddev": (
         "Ai Standard Deviation Regression: VWAP-anchored linear regression channel. "
@@ -278,6 +281,7 @@ def _candidate_metrics(
     key: str, code: str, holdout, symbol: str, params: Dict[str, Any], fee_pct: float
 ) -> Optional[Dict[str, Any]]:
     """Run the candidate module in a subprocess so bad code cannot kill the worker."""
+    global _LAST_CANDIDATE_ERROR
     tmpdir = Path(tempfile.mkdtemp(prefix="ai_logic_"))
     code_path = tmpdir / "candidate.py"
     df_path = tmpdir / "holdout.pkl"
@@ -330,7 +334,8 @@ with open(out_path, "w") as fh:
             timeout=180,
         )
         if proc.returncode != 0 or not out_path.exists():
-            logger.warning("AI logic candidate failed for %s: %s", key, (proc.stderr or "")[-500:])
+            _LAST_CANDIDATE_ERROR = (proc.stderr or "candidate failed to run")[-700:]
+            logger.warning("AI logic candidate failed for %s: %s", key, _LAST_CANDIDATE_ERROR)
             return None
         summary = json.loads(out_path.read_text(encoding="utf-8"))
         metrics = _summary({"summary": summary})
@@ -339,6 +344,7 @@ with open(out_path, "w") as fh:
             metrics["win_rate"] *= 100.0
         return metrics
     except Exception as exc:
+        _LAST_CANDIDATE_ERROR = str(exc)[:700]
         logger.warning("AI logic candidate error for %s: %s", key, exc)
         return None
     finally:
@@ -411,8 +417,9 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
             after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
             if after is None:
                 feedback = (
-                    "Your module failed to run on the 10,000-candle holdout. Fix the runtime error, "
-                    "keep both functions, and return valid Python."
+                    "Your module failed to run on the 10,000-candle holdout. "
+                    f"Exact error: {_LAST_CANDIDATE_ERROR}. Fix it, keep both functions, "
+                    "and return valid Python."
                 )
                 continue
             if after["trades"] < 3:
