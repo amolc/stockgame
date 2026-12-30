@@ -63,6 +63,17 @@ jobs:
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r requirements.txt
 
+          echo "Installing Playwright Chromium (winning-position screenshots)..."
+          # Cached under ~/.cache/ms-playwright, so this is a no-op after the
+          # first deploy. System deps are best-effort: many hosts already have
+          # them, and SCREENSHOT_BROWSER_CHANNEL=chrome can use system Chrome.
+          python -m playwright install chromium || \
+            echo "Playwright Chromium install failed; screenshot alerts will retry on the next run."
+          if command -v sudo >/dev/null 2>&1; then
+            sudo -n "$(command -v python)" -m playwright install-deps chromium || \
+              echo "Could not install Playwright system deps; will retry via system Chrome if available."
+          fi
+
           echo "Running database migrations..."
           python manage.py migrate --noinput
 

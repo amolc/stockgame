@@ -582,6 +582,18 @@ def strategy_report_task(self) -> dict:
         raise self.retry(exc=exc)
 
 
+@shared_task
+def winning_position_alerts_task() -> dict:
+    """Email a chart screenshot for each winning open position older than 1 hour."""
+    from trading.services.position_alerts import send_winning_position_alerts
+
+    try:
+        return send_winning_position_alerts()
+    except Exception as exc:
+        logger.exception("Winning-position alert task failed: %s", exc)
+        return {"sent": 0, "error": str(exc)}
+
+
 @shared_task(bind=True, max_retries=2, default_retry_delay=120)
 def post_strategy_cards_task(self) -> dict:
     """Post the live strategy cards to X once a day."""

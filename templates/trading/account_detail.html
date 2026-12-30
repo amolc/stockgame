@@ -106,9 +106,27 @@
                     </h1>
                     <p class="text-[11px] font-mono text-gray-500 mt-0.5">{{ strategy.name }} · {{ selected_bot.interval }} · {{ account.name }}</p>
                 </div>
-                <a href="{% url 'trading:strategy_detail' strategy.slug %}" class="px-2.5 py-1 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700">
-                    <i class="fa-solid fa-arrow-left mr-1"></i> {{ strategy.short_name }} strategy
-                </a>
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    {% if last_trade %}
+                    <div id="last-trade-card" class="rounded-xl border border-gray-800 bg-[#0d1117] px-4 py-2">
+                        <div class="flex items-center gap-1.5 mb-1">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Last trade</span>
+                            <span id="lt-side" class="px-1 py-0 rounded text-[9px] font-bold {% if last_trade.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ last_trade.side }}</span>
+                            <span id="lt-status" class="text-[9px] font-mono {% if last_trade.status == 'OPEN' %}text-cyan-300{% else %}text-gray-500{% endif %}">{% if last_trade.status == 'OPEN' %}open{% else %}closed{% endif %}</span>
+                        </div>
+                        <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                            <div class="whitespace-nowrap"><span class="text-[9px] uppercase tracking-wide text-gray-500">Entry</span> <span id="lt-entry" class="text-xl font-bold text-white">${{ last_trade.entry_price|floatformat:2 }}</span></div>
+                            <div class="whitespace-nowrap"><span class="text-[9px] uppercase tracking-wide text-gray-500">Target</span> <span id="lt-target" class="text-xl font-bold text-white">{% if last_trade.target_price is not None %}${{ last_trade.target_price|floatformat:2 }}{% elif last_trade_target is not None %}${{ last_trade_target|floatformat:2 }}{% else %}--{% endif %}</span></div>
+                            <div class="whitespace-nowrap"><span class="text-[9px] uppercase tracking-wide text-gray-500">Duration</span> <span id="lt-duration" class="text-xl font-bold text-white">{{ last_trade_duration|default:'--' }}</span></div>
+                            <div class="whitespace-nowrap"><span class="text-[9px] uppercase tracking-wide text-gray-500">P&amp;L</span> <span id="lt-pnl" class="text-xl font-bold {% if last_trade_pnl is not None and last_trade_pnl >= 0 %}text-emerald-300{% elif last_trade_pnl is not None %}text-rose-300{% else %}text-gray-400{% endif %}">{% if last_trade_pnl is not None %}{% if last_trade_pnl >= 0 %}+{% endif %}${{ last_trade_pnl|floatformat:2 }}{% else %}--{% endif %}</span></div>
+                        </div>
+                    </div>
+                    {% endif %}
+                    <a href="{% url 'trading:strategy_detail' strategy.slug %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700" title="Back to {{ strategy.short_name }}">
+                        <span class="w-7 h-7 bg-orange-600 rounded flex items-center justify-center font-black text-white text-sm shadow-lg shadow-orange-600/30">Q</span>
+                        <span class="text-lg font-black tracking-tighter text-[#c9d1d9] whitespace-nowrap">Quant<span class="text-brand">bots</span><span class="text-slate-600">.co</span></span>
+                    </a>
+                </div>
             </div>
             {% endif %}
             {% if bot_kpi %}
@@ -1336,6 +1354,80 @@
             }).join('');
         }
 
+        function formatTradeDuration(ms) {
+            const mins = Math.max(0, Math.round(ms / 60000));
+            const days = Math.floor(mins / 1440);
+            const hours = Math.floor((mins % 1440) / 60);
+            const minutes = mins % 60;
+            if (days) return `${days}d ${hours}h`;
+            if (hours) return `${hours}h ${minutes}m`;
+            return `${minutes}m`;
+        }
+
+        function updateLastTradeCard(data) {
+            const card = document.getElementById('last-trade-card');
+            if (!card) return;
+            const bots = data.bots || [];
+            const bot = bots.find(b => b.id === SYMBOL_BOT_ID) || bots[0];
+            const open = bot && bot.open_position;
+            const trades = data.recent_trades || [];
+            let side = 'LONG';
+            let entry = null;
+            let target = null;
+            let entryTime = null;
+            let endTime = new Date();
+            let pnl = null;
+            let isOpen = false;
+            if (open) {
+                side = open.side || 'LONG';
+                entry = open.entry_price;
+                target = open.target;
+                entryTime = open.entry_time;
+                pnl = open.unrealized_pnl;
+                isOpen = true;
+            } else if (trades.length) {
+                const t = trades[0];
+                side = t.side || 'LONG';
+                entry = t.entry_price;
+                target = t.target_price;
+                entryTime = t.entry_time;
+                endTime = t.exit_time ? new Date(t.exit_time) : new Date();
+                pnl = t.pnl;
+            } else {
+                return;
+            }
+            const entryEl = document.getElementById('lt-entry');
+            if (entryEl && entry != null) entryEl.textContent = fmtPrice(entry);
+            const targetEl = document.getElementById('lt-target');
+            if (targetEl) targetEl.textContent = (target != null && Number.isFinite(Number(target))) ? fmtPrice(target) : '--';
+            const durEl = document.getElementById('lt-duration');
+            const start = entryTime ? new Date(entryTime) : null;
+            if (durEl && start && !Number.isNaN(start.getTime())) {
+                durEl.textContent = formatTradeDuration(Math.max(0, endTime.getTime() - start.getTime()));
+            }
+            const pnlEl = document.getElementById('lt-pnl');
+            if (pnlEl) {
+                const value = Number(pnl);
+                if (pnl == null || !Number.isFinite(value)) {
+                    pnlEl.textContent = '--';
+                    pnlEl.className = 'text-xl font-bold text-gray-400';
+                } else {
+                    pnlEl.textContent = `${value >= 0 ? '+' : '-'}$${Math.abs(value).toFixed(2)}`;
+                    pnlEl.className = `text-xl font-bold ${value >= 0 ? 'text-emerald-300' : 'text-rose-300'}`;
+                }
+            }
+            const sideEl = document.getElementById('lt-side');
+            if (sideEl) {
+                sideEl.textContent = side;
+                sideEl.className = `px-1 py-0 rounded text-[9px] font-bold ${side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}`;
+            }
+            const statusEl = document.getElementById('lt-status');
+            if (statusEl) {
+                statusEl.textContent = isOpen ? 'open' : 'closed';
+                statusEl.className = `text-[9px] font-mono ${isOpen ? 'text-cyan-300' : 'text-gray-500'}`;
+            }
+        }
+
         function renderTables(data) {
             const bots = data.bots || [];
             const tc = document.getElementById('trades-count-label');
@@ -1344,6 +1436,7 @@
             if (sc && data.total_signals !== undefined) sc.textContent = `${data.total_signals} total`;
 
             renderTradesTable(data);
+            updateLastTradeCard(data);
 
             const sigBody = document.getElementById('signals-tbody');
             if (sigBody) {

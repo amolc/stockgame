@@ -124,6 +124,7 @@ let lwcProjTargetSeries = null;
 let lwcProjStopLine = null;
 let lwcProjGuardLine = null;
 let lwcProjTargetLine = null;
+let lwcPositionPrimitive = null;
 let raycaster = null;
 let pointer = null;
 let tradeMeshes = [];
@@ -246,6 +247,7 @@ function disposeScene() {
     lwcProjStopLine = null;
     lwcProjGuardLine = null;
     lwcProjTargetLine = null;
+    lwcPositionPrimitive = null;
   }
   if (renderer) {
     renderer.dispose();
@@ -1220,6 +1222,8 @@ function buildScene(data) {
       priceFormat: { type: 'price', precision: prec, minMove },
     });
     lwcCandleSeries.setData(candleData);
+    lwcPositionPrimitive = createPositionZonePrimitive();
+    try { lwcCandleSeries.attachPrimitive(lwcPositionPrimitive); } catch (_) { lwcPositionPrimitive = null; }
 
     const showChan = !!$('sim-show-channel')?.checked;
     lwcVwap5mSeries = lwcChart.addLineSeries({
@@ -2141,7 +2145,73 @@ function addProjectionLine(points, color, opacity, dashed) {
   projectionGroup.add(line);
 }
 
+function createPositionZonePrimitive() {
+  const zone = { levels: null, series: null, chart: null, requestUpdate: null };
+  const renderer = {
+    draw(target) {
+      const levels = zone.levels;
+      const series = zone.series;
+      const chart = zone.chart;
+      if (!levels || !series || !chart) return;
+      const entryY = series.priceToCoordinate(levels.entry);
+      const x0 = chart.timeScale().timeToCoordinate(levels.entryTime);
+      if (entryY == null || x0 == null) return;
+      const stopY = levels.stop != null ? series.priceToCoordinate(levels.stop) : null;
+      const targetY = levels.target != null ? series.priceToCoordinate(levels.target) : null;
+      target.useBitmapCoordinateSpace((scope) => {
+        const ctx = scope.context;
+        const xStart = x0 * scope.horizontalPixelRatio;
+        const xEnd = scope.bitmapSize.width;
+        if (!Number.isFinite(xStart) || xEnd <= xStart) return;
+        const entry = entryY * scope.verticalPixelRatio;
+        const fill = (y1, y2, color) => {
+          if (y1 == null || y2 == null) return;
+          const top = Math.min(y1, y2) * scope.verticalPixelRatio;
+          const bottom = Math.max(y1, y2) * scope.verticalPixelRatio;
+          ctx.fillStyle = color;
+          ctx.fillRect(xStart, top, xEnd - xStart, bottom - top);
+        };
+        fill(entry, stopY, 'rgba(248, 113, 113, 0.16)');
+        fill(entry, targetY, 'rgba(52, 211, 153, 0.14)');
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = Math.max(1, scope.horizontalPixelRatio);
+        ctx.setLineDash([4 * scope.horizontalPixelRatio, 3 * scope.horizontalPixelRatio]);
+        ctx.beginPath();
+        ctx.moveTo(xStart, 0);
+        ctx.lineTo(xStart, scope.bitmapSize.height);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      });
+    },
+  };
+  const view = {
+    zOrder: () => 'bottom',
+    renderer: () => renderer,
+  };
+  const views = [view];
+  const primitive = {
+    attached(param) {
+      zone.series = param.series;
+      zone.chart = param.chart;
+      zone.requestUpdate = param.requestUpdate;
+    },
+    detached() {
+      zone.series = null;
+      zone.chart = null;
+      zone.requestUpdate = null;
+    },
+    paneViews: () => views,
+    updateAllViews() {},
+    setLevels(levels) {
+      zone.levels = levels;
+      if (zone.requestUpdate) zone.requestUpdate();
+    },
+  };
+  return primitive;
+}
+
 function clearLwcProjection() {
+  if (lwcPositionPrimitive) lwcPositionPrimitive.setLevels(null);
   if (lwcProjTargetSeries && lwcChart) {
     try { lwcProjTargetSeries.setData([]); } catch (_) {}
   }
@@ -2171,6 +2241,17 @@ function updateLwcProjection(proj) {
       price: Number(proj.guard), color: '#fbbf24', lineWidth: 1, lineStyle: dashed,
       axisLabelVisible: true, title: 'Trail',
     });
+  }
+  if (lwcPositionPrimitive && proj.ot) {
+    const entryTime = proj.ot.entryIdx != null ? lwcBrickTimes[proj.ot.entryIdx] : null;
+    if (entryTime != null) {
+      lwcPositionPrimitive.setLevels({
+        entryTime,
+        entry: Number(proj.ot.entryPrice),
+        stop: proj.stop != null && Number.isFinite(Number(proj.stop)) ? Number(proj.stop) : null,
+        target: proj.target != null && Number.isFinite(Number(proj.target)) ? Number(proj.target) : null,
+      });
+    }
   }
   if (proj.target == null || !Number.isFinite(Number(proj.target))) return;
   const targetArr = proj.ot.isShort ? state.targetLower : state.targetUpper;

@@ -817,3 +817,24 @@ class ContactInquiry(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Contact Inquiry"
         verbose_name_plural = "Contact Inquiries"
+
+
+class WinningPositionAlert(models.Model):
+    """One screenshot email per winning open trade, sent after the 1-hour mark."""
+
+    trade = models.OneToOneField(
+        Trade, on_delete=models.CASCADE, related_name="winning_alert"
+    )
+    sent_at = models.DateTimeField(auto_now_add=True)
+    recipients = models.TextField(blank=True, default="")
+    unrealized_pnl = models.DecimalField(
+        max_digits=16, decimal_places=4, null=True, blank=True
+    )
+
+    class Meta:
+        ordering = ["-sent_at"]
+        verbose_name = "Winning Position Alert"
+        verbose_name_plural = "Winning Position Alerts"
+
+    def __str__(self):
+        return f"Alert for trade #{self.trade_id} at {self.sent_at:%Y-%m-%d %H:%M}"

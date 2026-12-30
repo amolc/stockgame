@@ -1105,6 +1105,44 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
                 portfolio_context['trade_symbol'] = selected_bot.symbol
                 portfolio_context['trades'] = list(bot_trades[:500])
                 portfolio_context['total_trades_count'] = bot_trades.count()
+                if portfolio_context['trades']:
+                    last_trade = portfolio_context['trades'][0]
+                    end = last_trade.exit_time or timezone.now()
+                    total_seconds = max(0, int((end - last_trade.entry_time).total_seconds()))
+                    days, rem = divmod(total_seconds, 86400)
+                    hours, rem = divmod(rem, 3600)
+                    minutes = rem // 60
+                    if days:
+                        last_trade_duration = f"{days}d {hours}h"
+                    elif hours:
+                        last_trade_duration = f"{hours}h {minutes}m"
+                    else:
+                        last_trade_duration = f"{minutes}m"
+                    portfolio_context['last_trade'] = last_trade
+                    portfolio_context['last_trade_duration'] = last_trade_duration
+                    last_trade_pnl = None
+                    if last_trade.status == 'OPEN':
+                        last_sig = (
+                            SignalLog.objects.filter(bot_config=selected_bot)
+                            .only('fast_ema', 'slow_ema', 'details', 'price')
+                            .order_by('-timestamp')
+                            .first()
+                        )
+                        levels = _open_trade_levels(selected_bot, last_trade, None, last_sig)
+                        if levels.get('target') is not None:
+                            portfolio_context['last_trade_target'] = float(levels['target'])
+                        if last_sig is not None and last_sig.price is not None:
+                            qty = float(last_trade.quantity or 0)
+                            entry = float(last_trade.entry_price)
+                            mark = float(last_sig.price)
+                            last_trade_pnl = (
+                                (entry - mark) * qty if last_trade.side == 'SHORT'
+                                else (mark - entry) * qty
+                            )
+                    elif last_trade.pnl is not None:
+                        last_trade_pnl = float(last_trade.pnl)
+                    if last_trade_pnl is not None:
+                        portfolio_context['last_trade_pnl'] = round(last_trade_pnl, 2)
         else:
             # The overview page still shows a replay for the first account bot;
             # surface that bot's KPIs above the chart instead of leaving them
@@ -3000,6 +3038,8 @@ def api_status_view(request):
             'exit_price': float(t.exit_price) if t.exit_price is not None else None,
             'pnl': float(t.pnl) if t.pnl is not None else None,
             'pnl_pct': float(t.pnl_pct) if t.pnl_pct is not None else None,
+            'stop_price': float(t.stop_price) if t.stop_price is not None else None,
+            'target_price': float(t.target_price) if t.target_price is not None else None,
             'is_win': t.is_win,
             'notes': t.notes,
         }
