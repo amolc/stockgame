@@ -158,6 +158,7 @@ Rules:
 - No network, filesystem, os, sys, subprocess, eval, exec, importlib or Django ORM.
 - evaluate_latest_signal must evaluate the latest CLOSED candle and return the keys above.
 - run_backtest must simulate with fees on real OHLC and return the summary/trades shape above.
+- Make the SMALLEST targeted change to the current implementation. Do not rewrite the strategy.
 - Keep the new logic coherent with the strategy concept; do not simply hard-code trades.
 - Do NOT abstain: the module must generate at least 8 trades on a 6,000-candle sample.
   If your filter would produce fewer, loosen it.
@@ -394,46 +395,70 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
         except Exception as exc:
             logger.warning("Baseline logic backtest failed for %s: %s", key, exc)
             continue
-        generated = generate_logic(key, snapshot, row, ai.get("model") or "")
-        if not generated:
+        feedback = ""
+        generated = None
+        after = None
+        last_reason = ""
+        for _attempt in range(3):
+            generated = generate_logic(
+                key, snapshot, row, ai.get("model") or "", feedback=feedback
+            )
+            if not generated:
+                break
+            last_reason = generated["reason"]
+            after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
+            if after is None:
+                feedback = (
+                    "Your module failed to run on the 6000-candle holdout. Fix the runtime error, "
+                    "keep both functions, and return valid Python."
+                )
+                continue
+            if after["trades"] < 3:
+                feedback = (
+                    f"Your module produced only {after['trades']} trades on the holdout. Loosen "
+                    "entry filters so it produces at least 10 trades. Do not abstain."
+                )
+                continue
+            positive = after["net"] >= 1.0
+            loss_cut = (
+                before["net"] < 0
+                and after["net"] < 0
+                and after["net"] >= before["net"] * 0.6
+            )
+            improved = (
+                (positive or loss_cut)
+                and after["net"] > before["net"]
+                and after["win_rate"] >= before["win_rate"] - 2.0
+                and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
+            )
+            if improved:
+                break
+            feedback = (
+                f"Holdout did not improve. Current logic: net {before['net']:.2f}, "
+                f"win {before['win_rate']:.1f}%, drawdown {before['drawdown']:.2f}. "
+                f"Your candidate: net {after['net']:.2f}, win {after['win_rate']:.1f}%, "
+                f"drawdown {after['drawdown']:.2f}. Make a SMALL targeted change to the existing "
+                "logic; do not rewrite the whole strategy. Protect winners and improve net."
+            )
+        if generated is None:
             applied.append(
                 {"strategy": key, "applied": False, "reason": row.get("logic_reason") or "AI declined a logic change", "before": before, "after": None, "version": None}
             )
             continue
-        after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
-        for _attempt in range(2):
-            if after is not None and after["trades"] >= 3:
-                break
-            feedback = (
-                f"Your previous module produced {0 if after is None else after['trades']} trades "
-                "on the 6000-candle holdout. Loosen entry filters so it produces at least 10 "
-                "trades while keeping the logic sound. Do not abstain."
-            )
-            generated = generate_logic(key, snapshot, row, ai.get("model") or "", feedback=feedback)
-            if not generated:
-                break
-            after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
         if after is None:
             applied.append(
-                {"strategy": key, "applied": False, "reason": generated["reason"] + " (candidate failed to run)", "before": before, "after": None, "version": None}
+                {"strategy": key, "applied": False, "reason": last_reason + " (candidate failed to run)", "before": before, "after": None, "version": None}
             )
             continue
-        positive = after["net"] >= 1.0
-        loss_cut = (
-            before["net"] < 0
-            and after["net"] < 0
-            and after["net"] >= before["net"] * 0.6
-        )
-        improved = (
+        if not (
             after["trades"] >= 3
-            and (positive or loss_cut)
+            and (after["net"] >= 1.0 or (before["net"] < 0 and after["net"] < 0 and after["net"] >= before["net"] * 0.6))
             and after["net"] > before["net"]
             and after["win_rate"] >= before["win_rate"] - 2.0
             and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
-        )
-        if not improved:
+        ):
             applied.append(
-                {"strategy": key, "applied": False, "reason": generated["reason"] + " (holdout did not improve)", "before": before, "after": after, "version": None}
+                {"strategy": key, "applied": False, "reason": last_reason + " (rejected after holdout validation)", "before": before, "after": after, "version": None}
             )
             continue
         try:

@@ -579,7 +579,7 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
         applied_logic = [x for x in logic_here if x.get("applied", True)]
         rejected_logic = [x for x in logic_here if not x.get("applied", True)]
         if applied_logic:
-            lines.append("AI logic developments applied (holdout-validated):")
+            lines.append("AI logic improvements applied (holdout-validated):")
             for ch in applied_logic:
                 lines.append(
                     f"  New development v{ch['version']}: {public_summary(ch['reason'])} | "
@@ -593,9 +593,9 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                     if ch.get("after")
                     else ""
                 )
-                lines.append(f"AI logic development rejected: {public_summary(ch['reason'])}{after_txt}")
+                lines.append(f"AI logic proposal rejected after holdout validation: {public_summary(ch['reason'])}{after_txt}")
         if not logic_here:
-            lines.append("AI logic developments: none attempted this cycle")
+            lines.append("AI logic improvements: no validated change this cycle")
         lines.append("")
     return "\n".join(lines)
 
@@ -760,7 +760,7 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
         parts.append(
             '<div style="padding:12px 16px;border-top:1px solid #1e293b">'
             '<div style="font-size:12px;font-weight:700;color:#38bdf8;text-transform:uppercase;'
-            'letter-spacing:.08em;margin-bottom:6px">AI logic developments</div>'
+            'letter-spacing:.08em;margin-bottom:6px">AI logic improvements</div>'
         )
         if applied_logic:
             for ch in applied_logic:
@@ -780,11 +780,11 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                     else ""
                 )
                 parts.append(
-                    f'<div style="font-size:12px;color:#fbbf24;margin-bottom:5px">Rejected: '
+                    f'<div style="font-size:12px;color:#fbbf24;margin-bottom:5px">Proposal rejected: '
                     f'{escape(public_summary(ch["reason"]))}<span style="color:#94a3b8">{after_txt}</span></div>'
                 )
         if not logic_here:
-            parts.append('<div style="font-size:12px;color:#64748b">No logic change attempted.</div>')
+            parts.append('<div style="font-size:12px;color:#64748b">No validated logic change this cycle.</div>')
         parts.append("</div>")
         parts.append("</div>")
     parts.append(
