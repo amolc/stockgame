@@ -28,7 +28,7 @@ import pandas as pd
 DEFAULTS: Dict[str, Any] = {
     "mtf_mode": "auto",
     "ema_fast": 9, "ema_medium": 21, "ema_slow": 50,
-    "adx_period": 14, "adx_trend": 20.0, "adx_range": 20.0, "adx_min": 18.0,
+    "adx_period": 14, "adx_trend": 20.0, "adx_range": 20.0, "adx_min": 16.0,
     "adx_max_entry": 32.0, "adx_min_entry": 16.0,
     "rsi_period": 14, "rsi7_period": 7,
     "rsi_long_low": 52.0, "rsi_long_high": 68.0, "rsi_short_low": 32.0, "rsi_short_high": 48.0,
