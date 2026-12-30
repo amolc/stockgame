@@ -61,12 +61,27 @@ def _unrealized_pnl(trade: Trade, price: Optional[float]) -> Optional[float]:
     return (entry - price) * qty if trade.side == "SHORT" else (price - entry) * qty
 
 
-def _screenshot_url(trade: Trade) -> Optional[str]:
+def _trade_path(trade: Trade):
     strategy = strategy_for_type(trade.bot_config.strategy_type if trade.bot_config_id else None)
     if strategy is None:
+        return None, None
+    path = reverse("trading:strategy_symbol", args=[strategy.slug, trade.bot_config.symbol])
+    return strategy, path
+
+
+def _screenshot_url(trade: Trade) -> Optional[str]:
+    _strategy, path = _trade_path(trade)
+    if path is None:
         return None
     base = (getattr(settings, "SCREENSHOT_BASE_URL", "") or "http://127.0.0.1:15500").rstrip("/")
-    path = reverse("trading:strategy_symbol", args=[strategy.slug, trade.bot_config.symbol])
+    return f"{base}{path}"
+
+
+def _public_url(trade: Trade) -> Optional[str]:
+    _strategy, path = _trade_path(trade)
+    if path is None:
+        return None
+    base = (getattr(settings, "PUBLIC_SITE_URL", "") or "https://www.quantbots.co").rstrip("/")
     return f"{base}{path}"
 
 
@@ -113,7 +128,7 @@ def _current_price(bot) -> Optional[float]:
     return report_price(bot)
 
 
-def _build_message(trade: Trade, price: float, pnl: float, url: str, image_cid: str):
+def _build_message(trade: Trade, price: float, pnl: float, public_url: str, image_cid: str):
     bot = trade.bot_config
     strategy = strategy_for_type(bot.strategy_type)
     strategy_name = strategy.name if strategy else (bot.strategy_type or "").upper()
@@ -121,7 +136,8 @@ def _build_message(trade: Trade, price: float, pnl: float, url: str, image_cid: 
     target = float(trade.target_price) if trade.target_price is not None else None
     recipients = list(getattr(settings, "WINNING_ALERT_RECIPIENTS", []) or [])
     subject = (
-        f"QuantBots win alert · {bot.symbol} {trade.side} {_fmt_pnl(pnl)} · {duration}"
+        f"QuantBots.co {strategy_name} Win alert · "
+        f"{bot.symbol} {trade.side} {_fmt_pnl(pnl)} · {duration}"
     )
     text_body = "\n".join([
         "Winning open position",
@@ -136,7 +152,7 @@ def _build_message(trade: Trade, price: float, pnl: float, url: str, image_cid: 
         f"Duration: {duration}",
         f"Unrealized P&L: {_fmt_pnl(pnl)}",
         "",
-        f"Chart: {url}",
+        f"Chart: {public_url}",
     ])
     html_body = (
         '<div style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;max-width:1200px">'
@@ -152,7 +168,7 @@ def _build_message(trade: Trade, price: float, pnl: float, url: str, image_cid: 
         f'<tr><td style="color:#64748b">Duration</td><td><strong>{duration}</strong></td></tr>'
         f'<tr><td style="color:#64748b">Unrealized P&amp;L</td><td style="color:{"#059669" if pnl >= 0 else "#dc2626"}"><strong>{_fmt_pnl(pnl)}</strong></td></tr>'
         '</table>'
-        f'<p style="margin:14px 0"><a href="{escape(url)}">Open the live chart</a></p>'
+        f'<p style="margin:14px 0"><a href="{escape(public_url)}">Open the live chart</a></p>'
         f'<img src="cid:{image_cid}" alt="QuantBots chart" style="max-width:100%;border:1px solid #e2e8f0;border-radius:10px">'
         '</div>'
     )
@@ -194,13 +210,16 @@ def send_winning_position_alerts(now=None) -> dict[str, Any]:
         pnl = _unrealized_pnl(trade, price)
         if pnl is None or pnl <= 0:
             continue
-        url = _screenshot_url(trade)
-        if not url:
+        screenshot_url = _screenshot_url(trade)
+        public_url = _public_url(trade)
+        if not screenshot_url or not public_url:
             continue
         try:
-            png = capture_position_screenshot(url)
+            png = capture_position_screenshot(screenshot_url)
             cid = f"winning-{trade.id}@quantbots.co"
-            message, recipients = _build_message(trade, float(price), float(pnl), url, cid)
+            message, recipients = _build_message(
+                trade, float(price), float(pnl), public_url, cid
+            )
             image = MIMEImage(png, _subtype="png")
             image.add_header("Content-ID", f"<{cid}>")
             image.add_header(
