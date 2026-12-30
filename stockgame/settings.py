@@ -205,6 +205,6 @@ WINNING_ALERT_RECIPIENTS = [
     for address in os.getenv("WINNING_ALERT_TO", "amolch001@gmail.com").split(",")
     if address.strip()
 ]
-SCREENSHOT_BASE_URL = os.getenv("SCREENSHOT_BASE_URL", "http://127.0.0.1:15500")
-SCREENSHOT_BROWSER_CHANNEL = os.getenv("SCREENSHOT_BROWSER_CHANNEL", "")
 PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "https://www.quantbots.co").rstrip("/")
+SCREENSHOT_BASE_URL = os.getenv("SCREENSHOT_BASE_URL", PUBLIC_SITE_URL)
+SCREENSHOT_BROWSER_CHANNEL = os.getenv("SCREENSHOT_BROWSER_CHANNEL", "")

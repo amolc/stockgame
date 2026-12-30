@@ -73,7 +73,11 @@ def _screenshot_url(trade: Trade) -> Optional[str]:
     _strategy, path = _trade_path(trade)
     if path is None:
         return None
-    base = (getattr(settings, "SCREENSHOT_BASE_URL", "") or "http://127.0.0.1:15500").rstrip("/")
+    base = (
+        getattr(settings, "SCREENSHOT_BASE_URL", "")
+        or getattr(settings, "PUBLIC_SITE_URL", "")
+        or "https://www.quantbots.co"
+    ).rstrip("/")
     return f"{base}{path}"
 
 
