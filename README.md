@@ -97,12 +97,12 @@ Trend**. Each email contains:
 - a 7-day form summary per strategy
 - an AI review (Gemini) with diagnosis, mistakes, a better-trade counterfactual and improvements per strategy
 - **AI improvements applied**: the report context is fed to the AI coach, its
-  parameter proposals are validated on a 6,000-candle holdout, and only changes
+  parameter proposals are validated on a 10,000-candle holdout, and only changes
   that improve holdout net PnL (without hurting win rate) are applied. Every
   applied change is logged in `AIAnalysisLog` and shown in the email.
 - **AI logic changes**: when the AI decides the entry/exit logic itself must
   change, it writes a full replacement strategy module. The candidate runs in an
-  isolated subprocess on a 6,000-candle holdout and is activated only if it
+  isolated subprocess on a 10,000-candle holdout and is activated only if it
   improves. Versions are stored in `StrategyLogicVersion`; a failing live module
   is automatically deactivated and the core strategy is used again.
 

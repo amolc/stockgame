@@ -1,7 +1,7 @@
 """Fully automated AI logic evolution for the three live strategies.
 
 The AI writes a replacement Python module implementing the same interface as the
-core strategy services. Candidates run in a subprocess on a 6,000-candle
+core strategy services. Candidates run in a subprocess on a 10,000-candle
 holdout; only modules that improve net PnL, keep a positive result, do not lose
 more than 2 win-rate points and keep drawdown controlled are activated.
 """
@@ -159,8 +159,10 @@ Rules:
 - evaluate_latest_signal must evaluate the latest CLOSED candle and return the keys above.
 - run_backtest must simulate with fees on real OHLC and return the summary/trades shape above.
 - Make the SMALLEST targeted change to the current implementation. Do not rewrite the strategy.
+- C and D graded trades are the review candidates. Target the patterns behind them and increase A/B outcomes.
+- The change must improve net, increase the A/B ratio and reduce the D ratio versus the current logic.
 - Keep the new logic coherent with the strategy concept; do not simply hard-code trades.
-- Do NOT abstain: the module must generate at least 8 trades on a 6,000-candle sample.
+- Do NOT abstain: the module must generate at least 8 trades on a 10,000-candle sample.
   If your filter would produce fewer, loosen it.
 - run_backtest summary must report win_rate as a percentage (0-100) and net_pnl in
   quote currency (not a fraction).
@@ -385,7 +387,7 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
         except Exception as exc:
             logger.debug("Holdout history unavailable for %s: %s", key, exc)
             continue
-        holdout = df.tail(6000)
+        holdout = df.tail(10000)
         if len(holdout) < 500:
             continue
         params = dict(bot.strategy_params or {})
@@ -399,7 +401,7 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
         generated = None
         after = None
         last_reason = ""
-        for _attempt in range(3):
+        for _attempt in range(4):
             generated = generate_logic(
                 key, snapshot, row, ai.get("model") or "", feedback=feedback
             )
@@ -409,7 +411,7 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
             after = _candidate_metrics(key, generated["code"], holdout, bot.symbol, params, fee)
             if after is None:
                 feedback = (
-                    "Your module failed to run on the 6000-candle holdout. Fix the runtime error, "
+                    "Your module failed to run on the 10,000-candle holdout. Fix the runtime error, "
                     "keep both functions, and return valid Python."
                 )
                 continue
@@ -430,6 +432,8 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
                 and after["net"] > before["net"]
                 and after["win_rate"] >= before["win_rate"] - 2.0
                 and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
+                and after.get("ab_ratio", 0.0) >= before.get("ab_ratio", 0.0)
+                and after.get("d_ratio", 0.0) <= before.get("d_ratio", 0.0)
             )
             if improved:
                 break
@@ -437,8 +441,9 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
                 f"Holdout did not improve. Current logic: net {before['net']:.2f}, "
                 f"win {before['win_rate']:.1f}%, drawdown {before['drawdown']:.2f}. "
                 f"Your candidate: net {after['net']:.2f}, win {after['win_rate']:.1f}%, "
-                f"drawdown {after['drawdown']:.2f}. Make a SMALL targeted change to the existing "
-                "logic; do not rewrite the whole strategy. Protect winners and improve net."
+                f"drawdown {after['drawdown']:.2f}, A/B {after.get('ab_ratio', 0.0):.1f}%, D {after.get('d_ratio', 0.0):.1f}%. "
+                "Make a SMALL targeted change to the existing logic; do not rewrite the whole strategy. "
+                "Your goal is to increase A/B graded trades and reduce C/D losers while improving net."
             )
         if generated is None:
             applied.append(
@@ -456,6 +461,8 @@ def evolve_logic(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str,
             and after["net"] > before["net"]
             and after["win_rate"] >= before["win_rate"] - 2.0
             and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
+            and after.get("ab_ratio", 0.0) >= before.get("ab_ratio", 0.0)
+            and after.get("d_ratio", 0.0) <= before.get("d_ratio", 0.0)
         ):
             applied.append(
                 {"strategy": key, "applied": False, "reason": last_reason + " (rejected after holdout validation)", "before": before, "after": after, "version": None}

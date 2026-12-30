@@ -77,11 +77,36 @@ def _load_module(strategy_key: str) -> Optional[Any]:
 
 def _summary(result: Dict[str, Any]) -> Dict[str, Any]:
     summary = result.get("summary") or {}
+    grades = {"A": 0, "B": 0, "C": 0, "D": 0}
+    for trade in result.get("recent_trades") or []:
+        if trade.get("status") != "CLOSED":
+            continue
+        pct = trade.get("pnl_pct")
+        if pct is None:
+            try:
+                cost = float(trade.get("entry_price") or 0) * float(trade.get("quantity") or 1)
+                pct = float(trade.get("pnl") or 0) / cost * 100.0 if cost else None
+            except (TypeError, ValueError, ZeroDivisionError):
+                pct = None
+        if pct is None:
+            continue
+        if pct >= 2.0:
+            grades["A"] += 1
+        elif pct >= 1.0:
+            grades["B"] += 1
+        elif pct > 0.0:
+            grades["C"] += 1
+        else:
+            grades["D"] += 1
+    total = sum(grades.values())
     return {
         "trades": int(summary.get("total_trades") or 0),
         "win_rate": float(summary.get("win_rate") or 0.0),
         "net": float(summary.get("net_pnl") or 0.0),
         "drawdown": float(summary.get("max_drawdown") or 0.0),
+        "grades": grades,
+        "ab_ratio": round((grades["A"] + grades["B"]) / total * 100.0, 2) if total else 0.0,
+        "d_ratio": round(grades["D"] / total * 100.0, 2) if total else 0.0,
     }
 
 

@@ -273,7 +273,9 @@ def _build_ai_prompt(snapshot: Dict[str, Any]) -> str:
         "Then propose modest parameter changes that would have improved the RECENT trades, using "
         "only the allowed keys for that strategy. If the same structural entry/exit mistake keeps "
         "repeating and parameters alone cannot fix it, set logic_change_needed=true and explain "
-        "the required logic change in logic_reason; otherwise set it false."
+        "the required logic change in logic_reason; otherwise set it false. "
+        "C and D graded trades are the primary review candidates: focus on the "
+        "patterns behind them and target A/B outcomes."
     )
     lines.append(
         "Allowed keys: stddev = deviation_factor, chunk_size, rolling, min_degree, use_slope, "
@@ -367,7 +369,7 @@ def analyze_with_ai(snapshot: Dict[str, Any]) -> Dict[str, Any]:
 _HISTORY_CACHE: Dict[tuple, Any] = {}
 
 
-def _history(symbol: str, interval: str, limit: int = 8000):
+def _history(symbol: str, interval: str, limit: int = 12000):
     """Fetch and cache history for holdout validation (one fetch per symbol/interval)."""
     key = (symbol.upper(), interval)
     if key not in _HISTORY_CACHE:
@@ -386,7 +388,7 @@ def _run_strategy(key: str, df, bot: BotConfig, params: Dict[str, Any]) -> Dict[
 def apply_improvements(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Validate AI parameter changes on a holdout and apply the winners.
 
-    The last 6,000 candles are treated as out-of-sample. A change is applied to a
+    The last 10,000 candles are treated as out-of-sample. A change is applied to a
     bot only when the holdout net PnL improves without a materially worse win
     rate or drawdown. Every applied change is written to AIAnalysisLog.
     """
@@ -414,7 +416,7 @@ def apply_improvements(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dic
             except Exception as exc:
                 logger.debug("History unavailable for %s: %s", bot.symbol, exc)
                 continue
-            holdout = df.tail(6000)
+            holdout = df.tail(10000)
             if len(holdout) < 300:
                 continue
             try:
@@ -430,6 +432,8 @@ def apply_improvements(snapshot: Dict[str, Any], ai: Dict[str, Any]) -> List[Dic
                 and after["net"] > before["net"]
                 and after["win_rate"] >= before["win_rate"] - 2.0
                 and after["drawdown"] <= max(before["drawdown"] * 1.5, 1.0)
+                and after["ab_ratio"] >= before["ab_ratio"]
+                and after["d_ratio"] <= before["d_ratio"]
             )
             if not improved:
                 continue
@@ -571,7 +575,9 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                 lines.append(
                     f"  {imp['symbol']}: {changes} | net ${imp['before']['net']:+.2f} -> "
                     f"${imp['after']['net']:+.2f} | win {imp['before']['win_rate']:.1f}% -> "
-                    f"{imp['after']['win_rate']:.1f}%"
+                    f"{imp['after']['win_rate']:.1f}% | A/B {imp['before'].get('ab_ratio', 0):.1f}% -> "
+                    f"{imp['after'].get('ab_ratio', 0):.1f}% | D {imp['before'].get('d_ratio', 0):.1f}% -> "
+                    f"{imp['after'].get('d_ratio', 0):.1f}%"
                 )
         else:
             lines.append("AI improvements applied: none validated this cycle")
@@ -584,7 +590,9 @@ def render_text(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                 lines.append(
                     f"  New development v{ch['version']}: {public_summary(ch['reason'])} | "
                     f"holdout net ${ch['before']['net']:+.2f} -> ${ch['after']['net']:+.2f} | "
-                    f"win {ch['before']['win_rate']:.1f}% -> {ch['after']['win_rate']:.1f}%"
+                    f"win {ch['before']['win_rate']:.1f}% -> {ch['after']['win_rate']:.1f}% | "
+                    f"A/B {ch['before'].get('ab_ratio', 0):.1f}% -> {ch['after'].get('ab_ratio', 0):.1f}% | "
+                    f"D {ch['before'].get('d_ratio', 0):.1f}% -> {ch['after'].get('d_ratio', 0):.1f}%"
                 )
         if rejected_logic:
             for ch in rejected_logic:
@@ -748,7 +756,9 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                     f'<td style="padding:4px;color:#4ade80">net ${imp["before"]["net"]:+.2f} → '
                     f'${imp["after"]["net"]:+.2f}</td>'
                     f'<td style="padding:4px;color:#94a3b8">win {imp["before"]["win_rate"]:.1f}% → '
-                    f'{imp["after"]["win_rate"]:.1f}%</td></tr>'
+                    f'{imp["after"]["win_rate"]:.1f}% · A/B {imp["before"].get("ab_ratio", 0):.1f}% → '
+                    f'{imp["after"].get("ab_ratio", 0):.1f}% · D {imp["before"].get("d_ratio", 0):.1f}% → '
+                    f'{imp["after"].get("d_ratio", 0):.1f}%</td></tr>'
                 )
             parts.append("</table>")
         else:
@@ -770,7 +780,9 @@ def render_html(snapshot: Dict[str, Any], ai: Dict[str, Any], improvements: Opti
                     f'{escape(public_summary(ch["reason"]))}<br>'
                     f'<span style="color:#94a3b8">holdout net ${ch["before"]["net"]:+.2f} → '
                     f'${ch["after"]["net"]:+.2f} · win {ch["before"]["win_rate"]:.1f}% → '
-                    f'{ch["after"]["win_rate"]:.1f}%</span></div>'
+                    f'{ch["after"]["win_rate"]:.1f}% · A/B {ch["before"].get("ab_ratio", 0):.1f}% → '
+                    f'{ch["after"].get("ab_ratio", 0):.1f}% · D {ch["before"].get("d_ratio", 0):.1f}% → '
+                    f'{ch["after"].get("d_ratio", 0):.1f}%</span></div>'
                 )
         if rejected_logic:
             for ch in rejected_logic:
