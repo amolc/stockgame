@@ -513,6 +513,27 @@ function buildScene(data) {
     high = (useRaw ? chart.raw_high : rawHigh).slice(0, rawN);
     low = (useRaw ? chart.raw_low : rawLow).slice(0, rawN);
     close = (useRaw ? chart.raw_close : rawClose).slice(0, rawN);
+    // Heikin-Ashi smoothing can paint the latest (still-forming) candle the
+    // opposite colour to the real market, which looks alarming on the live
+    // edge. In HA mode show the final candle with its raw OHLC so its colour
+    // always matches actual price action.
+    if (!useRaw && Array.isArray(chart.raw_open) && chart.raw_open.length >= rawN) {
+      const last = rawN - 1;
+      const ro = Number(chart.raw_open[last]);
+      const rh = Number(chart.raw_high?.[last]);
+      const rl = Number(chart.raw_low?.[last]);
+      const rc = Number(chart.raw_close?.[last]);
+      if ([ro, rh, rl, rc].every(Number.isFinite)) {
+        open = open.slice();
+        high = high.slice();
+        low = low.slice();
+        close = close.slice();
+        open[last] = ro;
+        high[last] = rh;
+        low[last] = rl;
+        close[last] = rc;
+      }
+    }
     degree = rawDegree;
     slope = rawSlope;
     bands = rawBands;
