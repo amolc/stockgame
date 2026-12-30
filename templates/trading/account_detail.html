@@ -200,7 +200,7 @@
             <div class="glass-card overflow-hidden flex flex-col h-[780px]">
             {% if bots %}
             <iframe id="replay-iframe"
-                    src="{% url 'trading:bot_trades_chart' bots.0.id %}?at=end&live=1&market={{ account.market|default:'futures' }}{% if bot_kpi %}&embed=1{% endif %}"
+                    src="{% url 'trading:bot_trades_chart' bots.0.id %}?at=end&live=1&market={{ account.market|default:'futures' }}{% if bot_kpi %}&embed=1{% endif %}&v={{ sim_asset_version }}"
                     title="Executed Trades Replay"
                     class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
             {% else %}
@@ -911,6 +911,7 @@
         const SYMBOL_DETAIL = {{ symbol_detail|yesno:"true,false" }};
         const SYMBOL_BOT_ID = {% if selected_bot %}{{ selected_bot.id }}{% else %}null{% endif %};
         const HAS_BOT_KPI = {{ bot_kpi|yesno:"true,false" }};
+        const SIM_ASSET_VERSION = "{{ sim_asset_version|default:'' }}";
         const SIGNAL_MESSAGES = JSON.parse(document.getElementById('signals-info')?.textContent || '{}');
         const SIGNAL_DETAILS = {};
         let activeAccountTab = 'paper';
@@ -1206,7 +1207,7 @@
         function selectReplayBot(botId, btn) {
             const iframe = document.getElementById('replay-iframe');
             if (iframe) {
-                iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market={{ account.market|default:'futures' }}${HAS_BOT_KPI ? '&embed=1' : ''}`;
+                iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market={{ account.market|default:'futures' }}${HAS_BOT_KPI ? '&embed=1' : ''}${SIM_ASSET_VERSION ? `&v=${SIM_ASSET_VERSION}` : ''}`;
                 iframe.title = 'Executed Trades Replay';
             }
             document.querySelectorAll('.replay-bot-pill').forEach(el => {

@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 import sys
 import time as _time
@@ -101,6 +102,19 @@ def _resolve_account_id(request):
         return int(raw)
     except ValueError:
         return None
+
+
+def _static_asset_version(relative_path: str) -> int:
+    """Return a cache-busting version for a local static asset (file mtime)."""
+    from django.contrib.staticfiles import finders
+
+    path = finders.find(relative_path)
+    if not path:
+        return int(_time.time())
+    try:
+        return int(os.path.getmtime(path))
+    except OSError:
+        return int(_time.time())
 
 
 _SESSION_OPEN_CACHE: dict = {}
@@ -1934,6 +1948,7 @@ def _account_detail_context(request, account):
         'account_card': _build_account_cards([account])[0],
         'can_manage': bool(request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)),
         'today_ist': today.isoformat(),
+        'sim_asset_version': _static_asset_version('trading/simulate3d.js'),
     }
 
 
@@ -2434,6 +2449,7 @@ def bot_trades_chart_view(request, bot_id: int):
         'hide_kpi': request.GET.get('embed') == '1',
         'page_title': 'Executed Trades Replay',
         'strategy': strategy_for_type(bot.strategy_type),
+        'sim_asset_version': _static_asset_version('trading/simulate3d.js'),
     })
 
 
@@ -2503,6 +2519,7 @@ def bot_simulate_view(request, bot_id: int):
         'payload': payload,
         'chart_url': reverse('trading:bot_trades_chart', args=[bot.id]),
         'strategy': strategy_for_type(bot.strategy_type),
+        'sim_asset_version': _static_asset_version('trading/simulate3d.js'),
     })
 
 

@@ -479,6 +479,6 @@
     </div>
 
     {{ payload|json_script:"bot-trades-data" }}
-    <script type="module" src="{% static 'trading/simulate3d.js' %}"></script>
+    <script type="module" src="{% static 'trading/simulate3d.js' %}?v={{ sim_asset_version }}"></script>
 </body>
 </html>
