@@ -28,8 +28,9 @@ import pandas as pd
 DEFAULTS: Dict[str, Any] = {
     "mtf_mode": "auto",
     "ema_fast": 9, "ema_medium": 21, "ema_slow": 50,
-    "adx_period": 14, "adx_trend": 20.0, "adx_range": 20.0, "adx_min": 16.0,
-    "adx_max_entry": 32.0, "adx_min_entry": 16.0,
+    "adx_period": 14, "adx_trend": 20.0, "adx_range": 20.0, "adx_min": 20.0,
+    "adx_max_entry": 32.0, "adx_min_entry": 20.0,
+    "pullback_atr": 1.0, "max_chase_atr": 2.0,
     "rsi_period": 14, "rsi7_period": 7,
     "rsi_long_low": 52.0, "rsi_long_high": 68.0, "rsi_short_low": 32.0, "rsi_short_high": 48.0,
     "rsi7_long": 30.0, "rsi7_short": 70.0,
@@ -218,6 +219,25 @@ class MultiTimeframeStrategyService:
             L, S = F_long, F_short
         elif mode == "stoch":
             L, S = G_long, G_short
+        elif mode == "pullback":
+            prev_ema = o["ema_medium"].shift(1)
+            near = (o["close"] - o["ema_medium"]).abs() <= float(p["pullback_atr"]) * o["atr"]
+            trend_up = (o["htf_fast"] > o["htf_slow"]) & (o["ema_medium"] > o["ema_slow"]) & (o["close"] > o["ema_slow"])
+            trend_dn = (o["htf_fast"] < o["htf_slow"]) & (o["ema_medium"] < o["ema_slow"]) & (o["close"] < o["ema_slow"])
+            L = (
+                trend_up & near
+                & (o["low"].shift(1) <= prev_ema)
+                & (o["close"] > o["ema_medium"])
+                & (o["close"] > o["open"])
+                & (o["rsi"] <= float(p["rsi_long_high"]))
+            )
+            S = (
+                trend_dn & near
+                & (o["high"].shift(1) >= prev_ema)
+                & (o["close"] < o["ema_medium"])
+                & (o["close"] < o["open"])
+                & (o["rsi"] >= float(p["rsi_short_low"]))
+            )
         else:  # auto regime router
             squeeze_zone = o["squeeze_recent"] & (o["adx"] >= float(p["adx_min"]))
             trend_zone = o["adx"] > float(p["adx_trend"])
@@ -238,6 +258,11 @@ class MultiTimeframeStrategyService:
         if adx_min > 0:
             L = L & (o["adx"] >= adx_min)
             S = S & (o["adx"] >= adx_min)
+        chase = float(p.get("max_chase_atr", 0.0) or 0.0)
+        if chase > 0:
+            dist = (o["close"] - o["ema_medium"]).abs()
+            L = L & (dist <= chase * o["atr"])
+            S = S & (dist <= chase * o["atr"])
         o["long_entry"] = L.fillna(False)
         o["short_entry"] = S.fillna(False)
         return o
