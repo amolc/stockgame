@@ -1,0 +1,118 @@
+{% extends "superadmin/base.html" %}
+{% block page_title %}Trades{% endblock %}
+{% block page_subtitle %}Complete trade log and the open/close email status{% endblock %}
+
+{% block content %}
+<div class="bg-[#0d1117] border border-slate-800 rounded-xl overflow-hidden">
+    <div class="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-4 border-b border-slate-800">
+        <form method="get" class="flex-1 flex flex-wrap items-center gap-2">
+            <div class="relative flex-1 max-w-sm min-w-[220px]">
+                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+                <input type="search" name="q" value="{{ q }}" placeholder="Search symbol, bot, account or notes…"
+                       class="w-full rounded-lg border border-slate-700 bg-[#0a0e14] pl-9 pr-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-orange-500 focus:outline-none">
+            </div>
+            <select name="status" class="rounded-lg border border-slate-700 bg-[#0a0e14] px-3 py-2 text-sm text-slate-100 focus:border-orange-500 focus:outline-none">
+                <option value="">All status</option>
+                <option value="OPEN" {% if status == 'OPEN' %}selected{% endif %}>Open</option>
+                <option value="CLOSED" {% if status == 'CLOSED' %}selected{% endif %}>Closed</option>
+            </select>
+            <button type="submit" class="px-4 py-2 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-300 hover:border-orange-500 hover:text-white">Filter</button>
+            {% if q or status %}<a href="{% url 'superadmin:trades' %}" class="text-xs text-slate-500 hover:text-orange-400">Clear</a>{% endif %}
+        </form>
+        <div class="text-[11px] font-mono text-slate-500">
+            {{ page_obj.paginator.count }} trade{{ page_obj.paginator.count|pluralize }}
+        </div>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="data-table w-full text-sm">
+            <thead class="bg-[#0a0e14]">
+                <tr>
+                    <th class="text-left px-5 py-3">Trade</th>
+                    <th class="text-left px-5 py-3">Strategy / Account</th>
+                    <th class="text-left px-5 py-3">Entry</th>
+                    <th class="text-left px-5 py-3">Exit</th>
+                    <th class="text-left px-5 py-3">Duration</th>
+                    <th class="text-right px-5 py-3">P&amp;L</th>
+                    <th class="text-left px-5 py-3">Emails</th>
+                    <th class="text-right px-5 py-3">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/80">
+                {% for t in page_obj %}
+                <tr>
+                    <td class="px-5 py-3">
+                        <div class="flex items-center gap-2">
+                            <span class="font-mono text-[11px] text-slate-500">#{{ t.id }}</span>
+                            <span class="font-semibold text-white">{{ t.symbol }}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold {% if t.side == 'SHORT' %}bg-rose-500/10 text-rose-400 border border-rose-500/30{% else %}bg-emerald-500/10 text-emerald-400 border border-emerald-500/30{% endif %}">{{ t.side }}</span>
+                            {% if t.status == 'OPEN' %}
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">OPEN</span>
+                            {% endif %}
+                        </div>
+                        <div class="text-[10px] text-slate-600 font-mono mt-0.5">{{ t.bot_config.name|default:"—" }} · {{ t.bot_config.interval|default:"" }}</div>
+                    </td>
+                    <td class="px-5 py-3">
+                        <div class="text-xs text-slate-300">{{ t.strategy.name|default:t.bot_config.get_strategy_type_display }}</div>
+                        <div class="text-[10px] text-slate-500">{{ t.bot_config.account.name|default:"Default" }}</div>
+                    </td>
+                    <td class="px-5 py-3">
+                        <div class="font-mono text-xs text-white">${{ t.entry_price|floatformat:2 }}</div>
+                        <div class="text-[10px] text-slate-500 whitespace-nowrap">{{ t.entry_time|date:"m-d H:i" }} IST</div>
+                    </td>
+                    <td class="px-5 py-3">
+                        {% if t.exit_price is not None %}
+                        <div class="font-mono text-xs text-white">${{ t.exit_price|floatformat:2 }}</div>
+                        {% else %}
+                        <div class="font-mono text-xs text-slate-600">—</div>
+                        {% endif %}
+                        <div class="text-[10px] text-slate-500 whitespace-nowrap">{% if t.exit_time %}{{ t.exit_time|date:"m-d H:i" }} IST{% else %}—{% endif %}</div>
+                    </td>
+                    <td class="px-5 py-3 font-mono text-xs text-slate-300">{{ t.duration_display }}</td>
+                    <td class="px-5 py-3 text-right">
+                        {% if t.pnl is not None %}
+                        <div class="font-mono text-xs font-bold {% if t.pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">
+                            {% if t.pnl >= 0 %}+{% endif %}${{ t.pnl|floatformat:2 }}
+                        </div>
+                        <div class="text-[10px] text-slate-500">{{ t.pnl_pct|floatformat:2 }}%</div>
+                        {% else %}
+                        <span class="text-xs text-slate-600">—</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-5 py-3">
+                        <div class="flex flex-col gap-1">
+                            {% if t.entry_email_sent_at %}
+                            <span class="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-400" title="Trade Opened email sent"><i class="fa-solid fa-envelope-circle-check"></i> Open {{ t.entry_email_sent_at|date:"m-d H:i" }}</span>
+                            {% else %}
+                            <span class="inline-flex items-center gap-1 text-[10px] font-mono text-slate-600"><i class="fa-regular fa-envelope"></i> Open —</span>
+                            {% endif %}
+                            {% if t.status == 'CLOSED' %}
+                                {% if t.close_email_sent_at %}
+                                <span class="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-400" title="Trade Closed email sent"><i class="fa-solid fa-envelope-circle-check"></i> Close {{ t.close_email_sent_at|date:"m-d H:i" }}</span>
+                                {% else %}
+                                <span class="inline-flex items-center gap-1 text-[10px] font-mono text-slate-600"><i class="fa-regular fa-envelope"></i> Close —</span>
+                                {% endif %}
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td class="px-5 py-3">
+                        <div class="flex items-center justify-end gap-2">
+                            <a href="{{ t.chart_url }}" target="_blank" rel="noopener" title="Open chart" class="w-8 h-8 rounded-lg border border-slate-700 text-slate-300 hover:text-cyan-400 hover:border-cyan-500/60 inline-flex items-center justify-center"><i class="fa-solid fa-chart-line text-xs"></i></a>
+                            <a href="/admin/trading/trade/{{ t.id }}/change/" target="_blank" rel="noopener" title="Open in Django admin" class="w-8 h-8 rounded-lg border border-slate-700 text-slate-400 hover:text-orange-400 hover:border-orange-500/60 inline-flex items-center justify-center"><i class="fa-solid fa-arrow-up-right-from-square text-xs"></i></a>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="8" class="px-5 py-14 text-center">
+                        <i class="fa-solid fa-arrow-right-arrow-left text-3xl text-slate-700"></i>
+                        <p class="mt-3 text-sm text-slate-500">No trades match this view.</p>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "superadmin/_pagination.html" %}
+</div>
+{% endblock %}

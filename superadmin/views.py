@@ -9,6 +9,7 @@ from django.db.models import Count, Q, Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
@@ -28,6 +29,7 @@ from trading.models import (
     Trade,
     TradingAccount,
 )
+from trading.strategy_catalog import strategy_for_type
 
 from .access import is_superadmin, staff_required
 from .collections import CONTENT_COLLECTIONS, get_collection
@@ -601,3 +603,42 @@ def content_delete(request, collection, slug):
             ),
         },
     )
+
+@staff_required
+def trade_list(request):
+    """Trade log with the open/close email timestamps for each trade."""
+    q = (request.GET.get("q") or "").strip()
+    status = (request.GET.get("status") or "").strip().upper()
+    qs = (
+        Trade.objects.select_related("bot_config", "bot_config__account", "strategy")
+        .order_by("-entry_time")
+    )
+    if q:
+        qs = qs.filter(
+            Q(symbol__icontains=q)
+            | Q(bot_config__name__icontains=q)
+            | Q(bot_config__account__name__icontains=q)
+            | Q(notes__icontains=q)
+        )
+    if status in ("OPEN", "CLOSED"):
+        qs = qs.filter(status=status)
+    page_obj = _paginate(request, qs, per_page=50)
+    for trade in page_obj:
+        strategy = strategy_for_type(
+            trade.bot_config.strategy_type if trade.bot_config_id else None
+        )
+        trade.strategy_slug = strategy.slug if strategy else None
+        trade.chart_url = (
+            reverse("trading:strategy_symbol", args=[strategy.slug, trade.symbol])
+            if strategy else (
+                reverse("trading:account_detail", args=[trade.bot_config.account_id])
+                if trade.bot_config_id and trade.bot_config.account_id else "/"
+            )
+        )
+    return render(request, "superadmin/trades/list.html", {
+        "active": "trades",
+        "q": q,
+        "status": status,
+        "page_obj": page_obj,
+    })
+

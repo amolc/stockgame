@@ -53,6 +53,9 @@
                     <a href="{% url 'superadmin:accounts' %}" class="nav-link flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800/60 hover:text-white {% if active == 'accounts' %}active{% endif %}">
                         <i class="fa-solid fa-wallet text-orange-400/80"></i> Accounts
                     </a>
+                    <a href="{% url 'superadmin:trades' %}" class="nav-link flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800/60 hover:text-white {% if active == 'trades' %}active{% endif %}">
+                        <i class="fa-solid fa-arrow-right-arrow-left text-orange-400/80"></i> Trades
+                    </a>
                     <a href="{% url 'superadmin:inquiries' %}" class="nav-link flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800/60 hover:text-white {% if active == 'inquiries' %}active{% endif %}">
                         <i class="fa-solid fa-inbox text-orange-400/80"></i> Inbox
                         {% if sa_unhandled_count %}
@@ -105,6 +108,7 @@
                 <a href="{% url 'superadmin:users' %}" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800/60 {% if active == 'users' %}active{% endif %}"><i class="fa-solid fa-users w-4 text-center text-orange-400/80"></i> Users</a>
                 <a href="{% url 'superadmin:strategies' %}" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800/60 {% if active == 'strategies' %}active{% endif %}"><i class="fa-solid fa-chart-line w-4 text-center text-orange-400/80"></i> Strategies</a>
                 <a href="{% url 'superadmin:accounts' %}" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800/60 {% if active == 'accounts' %}active{% endif %}"><i class="fa-solid fa-wallet w-4 text-center text-orange-400/80"></i> Accounts</a>
+                <a href="{% url 'superadmin:trades' %}" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800/60 {% if active == 'trades' %}active{% endif %}"><i class="fa-solid fa-arrow-right-arrow-left w-4 text-center text-orange-400/80"></i> Trades</a>
                 <a href="{% url 'superadmin:inquiries' %}" class="nav-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800/60 {% if active == 'inquiries' %}active{% endif %}">
                     <i class="fa-solid fa-inbox w-4 text-center text-orange-400/80"></i>
                     <span class="flex-1">Inbox</span>

@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from trading.models import BotConfig, ContactInquiry, Strategy, TradingAccount
+from trading.models import BotConfig, ContactInquiry, Strategy, Trade, TradingAccount
 
 User = get_user_model()
 
@@ -465,3 +465,48 @@ class SuperAdminContentTests(TestCase):
         for url in pages:
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url).status_code, 200)
+
+class SuperAdminTradeListTests(TestCase):
+    def setUp(self):
+        from django.utils import timezone
+        self.admin = User.objects.create_superuser(
+            "traderoot", "traderoot@example.com", "pass12345"
+        )
+        self.client.force_login(self.admin)
+        self.account = TradingAccount.objects.create(name="Trade Desk")
+        self.bot = BotConfig.objects.create(
+            name="stddev bot",
+            account=self.account,
+            symbol="TQQQUSDT",
+            interval="15m",
+            strategy_type="stddev",
+            initial_capital=Decimal("10000"),
+            current_cash=Decimal("10000"),
+        )
+        now = timezone.now()
+        Trade.objects.create(
+            bot_config=self.bot,
+            symbol="TQQQUSDT",
+            status="CLOSED",
+            side="LONG",
+            entry_time=now,
+            entry_price=Decimal("100"),
+            quantity=Decimal("1"),
+            cost=Decimal("100"),
+            exit_time=now,
+            exit_price=Decimal("102"),
+            net_revenue=Decimal("102"),
+            pnl=Decimal("2"),
+            pnl_pct=Decimal("2.0"),
+            is_win=True,
+            entry_email_sent_at=now,
+            close_email_sent_at=now,
+        )
+
+    def test_trade_list_shows_email_status(self):
+        resp = self.client.get(reverse("superadmin:trades"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "TQQQUSDT")
+        self.assertContains(resp, "Trade Opened email sent")
+        self.assertContains(resp, "Trade Closed email sent")
+

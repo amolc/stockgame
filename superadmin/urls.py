@@ -29,6 +29,8 @@ urlpatterns = [
     path("content/<str:collection>/<slug:slug>/edit/", views.content_edit, name="content_edit"),
     path("content/<str:collection>/<slug:slug>/delete/", views.content_delete, name="content_delete"),
     # Trading accounts
+    # Trades
+    path("trades/", views.trade_list, name="trades"),
     path("accounts/", views.account_list, name="accounts"),
     path("accounts/new/", views.account_create, name="account_create"),
     path("accounts/<int:account_id>/edit/", views.account_edit, name="account_edit"),
