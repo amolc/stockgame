@@ -533,6 +533,8 @@ class StdDevStrategyService:
         * 3 - require the slope angle to fall back below ``min_degree``
         * 4 - cut only losing trades on the VWAP cross; let winners ride the
               profit guard until the slope actually flips
+        * 5 - VWAP exit disabled entirely; leave the trade to the stop loss and
+              profit guard (used with a tight 1σ catastrophe stop)
         """
         close_p = float(row["close"])
         open_p = float(row["open"])
@@ -580,12 +582,14 @@ class StdDevStrategyService:
         is_green = close_p > open_p
         is_red = close_p < open_p
         slope_txt = f"slope={slope_lbl} ({deg_val:+.1f}°)"
-        gate_mode = max(0, min(4, int(exit_trend_gate or 0)))
+        gate_mode = max(0, min(5, int(exit_trend_gate or 0)))
 
         def _trend_gate_ok() -> bool:
             """Return True when the trend has deteriorated enough to allow the VWAP exit."""
             if gate_mode == 0:
                 return True
+            if gate_mode == 5:
+                return False
             flipped = (slope_lbl == "negative") if side == "LONG" else (slope_lbl == "positive")
             if gate_mode == 1:
                 return flipped
@@ -692,7 +696,7 @@ class StdDevStrategyService:
                     "BUYCLOSE",
                     f"StdDev Long Exit: strong red candle crossed below exit VWAP (${exit_vwap:,.2f}) at ${close_p:,.2f} | {slope_txt}",
                 )
-            if gate_mode >= 1 and flipped and close_p < exit_vwap:
+            if 1 <= gate_mode <= 4 and flipped and close_p < exit_vwap:
                 return (
                     "BUYCLOSE",
                     f"StdDev Long Exit: slope flipped negative while Close (${close_p:,.2f}) < exit VWAP (${exit_vwap:,.2f}) | {slope_txt}",
@@ -703,7 +707,7 @@ class StdDevStrategyService:
                     "SELLCLOSE",
                     f"StdDev Short Exit: strong green candle crossed above exit VWAP (${exit_vwap:,.2f}) at ${close_p:,.2f} | {slope_txt}",
                 )
-            if gate_mode >= 1 and flipped and close_p > exit_vwap:
+            if 1 <= gate_mode <= 4 and flipped and close_p > exit_vwap:
                 return (
                     "SELLCLOSE",
                     f"StdDev Short Exit: slope flipped positive while Close (${close_p:,.2f}) > exit VWAP (${exit_vwap:,.2f}) | {slope_txt}",
@@ -891,7 +895,7 @@ class StdDevStrategyService:
                 vwap_now = float(row["vwap"]) if not pd.isna(row.get("vwap", np.nan)) else mid_p
                 exit_vwap_now = float(row["exit_vwap"]) if not pd.isna(row.get("exit_vwap", np.nan)) else vwap_now
 
-                gate_mode = max(0, min(4, int(exit_trend_gate or 0)))
+                gate_mode = max(0, min(5, int(exit_trend_gate or 0)))
                 checks = []
 
                 def _add_check(label: str, passed: bool, detail: str) -> None:
@@ -919,11 +923,14 @@ class StdDevStrategyService:
                     vwap_cross = bool(row.get("exit_long_signal")) and is_red and strong
                 else:
                     vwap_cross = bool(row.get("exit_short_signal")) and is_green and strong
-                _add_check("Exit VWAP cross", vwap_cross, f"close ${close_p:,.2f} vs exit VWAP ${exit_vwap_now:,.2f}")
+                if gate_mode != 5:
+                    _add_check("Exit VWAP cross", vwap_cross, f"close ${close_p:,.2f} vs exit VWAP ${exit_vwap_now:,.2f}")
 
                 flipped = (slope_lbl == "negative") if open_side == "LONG" else (slope_lbl == "positive")
                 if gate_mode == 0:
                     gate_ok, gate_txt = True, "off"
+                elif gate_mode == 5:
+                    gate_ok, gate_txt = False, "VWAP exit disabled"
                 elif gate_mode == 1:
                     gate_ok, gate_txt = flipped, "slope flip"
                 elif gate_mode == 2:
@@ -950,6 +957,7 @@ class StdDevStrategyService:
                     2: "slope decay + VWAP cross",
                     3: "slope below min angle + VWAP cross",
                     4: "VWAP cross if losing / slope flip if winning",
+                    5: "stop / profit guard only (VWAP exit off)",
                 }[gate_mode]
                 waiting = f"hard TP/SL or {gate_desc}"
                 if guard is not None:

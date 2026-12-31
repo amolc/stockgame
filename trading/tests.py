@@ -2212,6 +2212,44 @@ class OptimizedArchitectureTests(TestCase):
             "BUYCLOSE",
         )
 
+    def test_stddev_vwap_exit_off_gate_uses_stop_only(self):
+        from trading.services.std_dev_strategy_service import StdDevStrategyService as S
+
+        def row(close_p, open_p, slope, degree, long_exit=True):
+            return pd.Series({
+                "close": close_p, "open": open_p, "vwap": 100.0, "middle": 100.0,
+                "exit_vwap": 100.0, "deviation": 1.0, "slope": slope, "degree": degree,
+                "body_avg": 1.0, "exit_long_signal": long_exit, "exit_short_signal": False,
+            })
+
+        state = {"entry_price": 100.0, "entry_dev": 1.0, "entry_degree": 50.0}
+        prev = row(101.0, 100.0, "positive", 50.0, long_exit=False)
+        # Gate 5 ignores the VWAP cross entirely, even a strong red candle.
+        self.assertIsNone(
+            S._step_reversal_exit(
+                "LONG", row(99.0, 100.0, "positive", 45.0), prev, state,
+                stop_loss_sigma=0.0, exit_trend_gate=5,
+                profit_arm_sigma=0.0, profit_giveback_sigma=0.0,
+            )[0]
+        )
+        # The same cross still exits with the legacy gate.
+        self.assertEqual(
+            S._step_reversal_exit(
+                "LONG", row(99.0, 100.0, "positive", 45.0), prev, state,
+                stop_loss_sigma=0.0, exit_trend_gate=0,
+                profit_arm_sigma=0.0, profit_giveback_sigma=0.0,
+            )[0],
+            "BUYCLOSE",
+        )
+        # With the VWAP exit off, a 1σ stop still protects the trade.
+        sig, reason = S._step_reversal_exit(
+            "LONG", row(98.9, 99.0, "positive", 45.0, long_exit=False), prev, state,
+            stop_loss_sigma=1.0, exit_trend_gate=5,
+            profit_arm_sigma=0.0, profit_giveback_sigma=0.0,
+        )
+        self.assertEqual(sig, "BUYCLOSE")
+        self.assertIn("Catastrophe SL", reason)
+
     def test_stddev_profit_guard_locks_large_winner(self):
         from trading.services.std_dev_strategy_service import StdDevStrategyService as S
 

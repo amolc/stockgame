@@ -92,7 +92,7 @@ STRATEGIES: tuple[Strategy, ...] = (
             ("profit_arm_sigma", "Favourable move before the trail arms (default 1.0σ)"),
             ("profit_giveback_sigma", "Distance trailed behind the peak (default 0.5σ)"),
             ("slope_decay_deg", "Slope decay exit threshold (default 20°)"),
-            ("exit_trend_gate", "0 off, 1 flip, 2 decay, 3 min angle, 4 cut losers"),
+            ("exit_trend_gate", "0 off, 1 flip, 2 decay, 3 min angle, 4 cut losers, 5 VWAP exit off"),
             ("use_adx / adx_threshold", "Optional ADX(14) trend filter (default threshold 20)"),
             ("entry_buffer_sigma", "VWAP deadband to skip flat chop"),
             ("band_cross_sigma", "Band-crossover entry mode"),

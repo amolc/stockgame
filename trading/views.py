@@ -37,6 +37,7 @@ EXIT_TREND_GATE_CHOICES = (
     (2, "Slope Decay"),
     (3, "Below Min"),
     (4, "Losers Only"),
+    (5, "VWAP Exit Off"),
 )
 
 
@@ -3222,7 +3223,7 @@ def api_backtest_view(request):
             profit_lock_gap_sigma = max(0.0, float(payload.get('profit_lock_gap_sigma', 0.75)))
             profit_arm_sigma = max(0.0, float(payload.get('profit_arm_sigma', 1.2)))
             profit_giveback_sigma = max(0.0, float(payload.get('profit_giveback_sigma', 0.25)))
-            exit_trend_gate = max(0, min(4, int(payload.get('exit_trend_gate', 1))))
+            exit_trend_gate = max(0, min(5, int(payload.get('exit_trend_gate', 1))))
             stop_loss_sigma = max(0.0, float(payload.get('stop_loss_sigma', 1.0)))
             trail_sigma = max(0.1, float(payload.get('trail_sigma', 1.0)))
             slope_decay_deg = max(0.0, float(payload.get('slope_decay_deg', 20.0)))
@@ -3444,7 +3445,7 @@ def api_bot_simulate_view(request, bot_id: int):
                 profit_lock_gap_sigma=pick_float('profit_lock_gap_sigma', float(params.get('profit_lock_gap_sigma', 0.75))),
                 profit_arm_sigma=pick_float('profit_arm_sigma', float(params.get('profit_arm_sigma', 1.2))),
                 profit_giveback_sigma=pick_float('profit_giveback_sigma', float(params.get('profit_giveback_sigma', 0.25))),
-                exit_trend_gate=max(0, min(4, pick_int('exit_trend_gate', int(params.get('exit_trend_gate', 1))))),
+                exit_trend_gate=max(0, min(5, pick_int('exit_trend_gate', int(params.get('exit_trend_gate', 1))))),
                 stop_loss_sigma=pick_float('stop_loss_sigma', float(params.get('stop_loss_sigma', 1.0))),
                 trail_sigma=pick_float('trail_sigma', float(params.get('trail_sigma', 1.0))),
                 slope_decay_deg=pick_float('slope_decay_deg', float(params.get('slope_decay_deg', 20.0))),

@@ -37,7 +37,7 @@ PARAM_SPECS: Dict[str, Dict[str, Tuple[Any, Optional[float], Optional[float]]]] 
         "profit_arm_sigma": (float, 0.5, 2.0),
         "profit_giveback_sigma": (float, 0.1, 0.5),
         "slope_decay_deg": (float, 5.0, 60.0),
-        "exit_trend_gate": (int, 1, 4),
+        "exit_trend_gate": (int, 1, 5),
     },
     "renko": {
         "brick_multiplier": (float, 0.5, 4.0),
@@ -128,7 +128,7 @@ PARAM_LABELS = {
     "profit_arm_sigma": "Profit-guard arm (σ)",
     "profit_giveback_sigma": "Profit-guard give-back (σ)",
     "slope_decay_deg": "Slope-decay gate (degrees from entry)",
-    "exit_trend_gate": "VWAP-exit trend gate (0=off,1=flip,2=decay,3=below-min,4=losers-only)",
+    "exit_trend_gate": "VWAP-exit trend gate (0=off,1=flip,2=decay,3=below-min,4=losers-only,5=VWAP-exit disabled)",
     "vwap_window": "VWAP window",
     "tp_pct": "Take profit %",
     "sl_pct": "Stop loss %",
@@ -407,7 +407,8 @@ def _strategy_description(strategy: str) -> str:
         "trail (default arm=1.2σ, give-back=0.25σ) and a strict 1.0σ stop loss (-1σ for LONG, "
         "+1σ for SHORT; never wide 3σ/4σ stops) also close trades. The exit_trend_gate keeps "
         "the fast exit-VWAP cross from cutting a still-valid trend: 0=off, 1=slope flip, "
-        "2=slope decay, 3=below minimum angle, 4=cut losers only. Heikin-Ashi candles are used."
+        "2=slope decay, 3=below minimum angle, 4=cut losers only, 5=VWAP exit disabled "
+        "(stop + profit guard only). Heikin-Ashi candles are used."
     )
 
 
@@ -815,7 +816,7 @@ def validate_suggestions(
             candidate[key] = not bool(proposed[key])
             candidates.append(candidate)
     if "exit_trend_gate" in proposed:
-        for mode in range(1, 5):
+        for mode in range(1, 6):
             if mode == int(proposed.get("exit_trend_gate", 1) or 1):
                 continue
             candidate = dict(proposed)
