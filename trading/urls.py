@@ -26,6 +26,7 @@ urlpatterns = [
     path('logout/', views.logout_view, name='logout'),
     path('', views.dashboard_view, name='dashboard'),
     path('strategies/', views.strategies_view, name='strategies'),
+    path('trades/', views.trades_view, name='trades'),
     path('strategies/dashboard/', views.strategy_dashboard_view, name='strategy_dashboard_alias'),
     path('strategies/<str:strategy_slug>/card.svg', views.strategy_card_image_view, name='strategy_card_image'),
     path('strategies/<str:strategy_slug>/<str:symbol>/', views.strategy_detail_view, name='strategy_symbol'),

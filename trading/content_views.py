@@ -592,6 +592,7 @@ def public_urls(request) -> list[tuple[str, str, str]]:
     urls = [
         ("/", "daily", "1.0"),
         ("/strategies/", "daily", "0.9"),
+        ("/trades/", "daily", "0.8"),
         ("/articles/", "weekly", "0.8"),
         ("/learn/", "weekly", "0.8"),
         ("/alternatives/", "monthly", "0.7"),

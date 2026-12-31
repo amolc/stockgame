@@ -929,6 +929,62 @@ def strategies_view(request):
     return render(request, 'trading/strategies.html', context)
 
 
+def trades_view(request):
+    """Public list of closed trades that finished with more than 1% profit."""
+    from django.core.paginator import Paginator
+    from django.db.models import Avg, Count, Max, Sum
+    from django.utils.safestring import mark_safe
+    from trading.trade_cards import trade_sparkline_svg
+
+    trade_qs = (
+        Trade.objects.filter(status="CLOSED", pnl_pct__gt=1.0)
+        .select_related("bot_config", "bot_config__account", "strategy")
+        .order_by("-exit_time")
+    )
+    stats = trade_qs.aggregate(
+        count=Count("id"),
+        net=Sum("pnl"),
+        avg_pct=Avg("pnl_pct"),
+        best_pct=Max("pnl_pct"),
+    )
+    paginator = Paginator(trade_qs, 12)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    for trade in page_obj:
+        strategy = strategy_for_type(
+            trade.bot_config.strategy_type if trade.bot_config_id else None
+        )
+        trade.catalog_strategy = strategy
+        trade.strategy_name = (
+            strategy.name if strategy else (
+                trade.bot_config.get_strategy_type_display() if trade.bot_config_id else ""
+            )
+        )
+        if strategy:
+            trade.strategy_url = reverse(
+                "trading:strategy_symbol", args=[strategy.slug, trade.symbol]
+            )
+        elif trade.bot_config_id and trade.bot_config.account_id:
+            trade.strategy_url = reverse(
+                "trading:account_detail", args=[trade.bot_config.account_id]
+            )
+        else:
+            trade.strategy_url = reverse("trading:strategies")
+        trade.chart_svg = mark_safe(trade_sparkline_svg(trade))
+        trade.duration_text = trade.duration_display
+
+    canonical_url = request.build_absolute_uri(reverse("trading:trades"))
+    return render(request, "trading/trades.html", {
+        "page_obj": page_obj,
+        "stats": stats,
+        "canonical_url": canonical_url,
+        "page_title": "Winning Trades | QuantBots.co",
+        "meta_description": (
+            "Closed QuantBots.co trades that finished with more than 1% profit, "
+            "with entry, exit, duration, P&L and the price chart."
+        ),
+    })
+
+
 def strategy_card_image_view(request, strategy_slug: str):
     """Return the live strategy card as a downloadable SVG image."""
     strategy = get_strategy(strategy_slug)
