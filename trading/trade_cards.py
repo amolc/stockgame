@@ -9,7 +9,7 @@ from django.utils import timezone
 from trading.models import SignalLog
 
 
-def trade_sparkline_svg(trade, width: int = 420, height: int = 120, pad: int = 8) -> str:
+def trade_sparkline_svg(trade, width: int = 420, height: int = 160, pad: int = 8) -> str:
     """Return an inline SVG of the trade's price path between entry and exit."""
     start = trade.entry_time
     if start is None:
@@ -71,7 +71,7 @@ def trade_sparkline_svg(trade, width: int = 420, height: int = 120, pad: int = 8
     exit_x, exit_y = coords[-1]
     entry_line = y_at(entry)
     return (
-        f'<svg viewBox="0 0 {width} {height}" class="w-full h-28" preserveAspectRatio="none" '
+        f'<svg viewBox="0 0 {width} {height}" class="w-full h-40" preserveAspectRatio="none" '
         f'role="img" aria-label="Trade #{trade.id} price path from entry to exit">'
         f'<path d="{area}" fill="{color}" fill-opacity="0.10"/>'
         f'<line x1="{pad}" y1="{entry_line:.1f}" x2="{width - pad}" y2="{entry_line:.1f}" '

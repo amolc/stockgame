@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import pandas as pd
 import re
 import sys
 import time as _time
@@ -2819,53 +2820,153 @@ def api_trade_chart_view(request, trade_id: int):
             return JsonResponse({"ok": False, "error": "Not enough candles."}, status=400)
         cache.set(cache_key, df, 120)
 
-    df = to_heikin_ashi(df)
-    times = [int(ts.timestamp()) for ts in df.index]
+    from trading.trade_chart import (
+        anchored_vwap_1h,
+        build_renko_bricks,
+        estimate_brick_size,
+        rolling_vwap,
+    )
+
+    raw_df = df
+    times = [int(ts.timestamp()) for ts in raw_df.index]
     entry_time = trade.entry_time
     exit_time = trade.exit_time or timezone.now()
     if entry_time is None:
         return JsonResponse({"ok": False, "error": "Trade has no entry time."}, status=400)
+    entry_ts = int(entry_time.timestamp())
+    exit_ts = int(exit_time.timestamp())
 
-    entry_idx = bisect.bisect_left(times, int(entry_time.timestamp()))
-    if entry_idx >= len(times) or abs(times[entry_idx] - int(entry_time.timestamp())) > 60 * 60:
-        # The entry is outside the cached 1500-candle window.
+    entry_idx = bisect.bisect_left(times, entry_ts)
+    if entry_idx >= len(times) or abs(times[entry_idx] - entry_ts) > 60 * 60:
         return JsonResponse({"ok": False, "error": "Trade is outside the candle window."}, status=200)
-    exit_idx = bisect.bisect_left(times, int(exit_time.timestamp()))
+    exit_idx = bisect.bisect_left(times, exit_ts)
     exit_idx = min(max(entry_idx, exit_idx), len(times) - 1)
-    start = max(0, entry_idx - 60)
-    end = min(len(times) - 1, exit_idx + 20)
-    if end <= start:
-        end = min(len(times) - 1, start + 80)
 
-    candles = [
-        {
-            "time": times[i],
-            "open": float(df["open"].iloc[i]),
-            "high": float(df["high"].iloc[i]),
-            "low": float(df["low"].iloc[i]),
-            "close": float(df["close"].iloc[i]),
-        }
-        for i in range(start, end + 1)
-    ]
+    strat = (bot.strategy_type or "").lower()
+    vwap = rolling_vwap(raw_df)
+    vwap_htf = anchored_vwap_1h(raw_df)
+
+    if strat == "renko":
+        brick_size = None
+        last_sig = (
+            SignalLog.objects.filter(bot_config=bot)
+            .only("details")
+            .order_by("-timestamp")
+            .first()
+        )
+        if last_sig is not None and isinstance(last_sig.details, dict):
+            try:
+                brick_size = float(last_sig.details.get("renko_brick_size"))
+            except (TypeError, ValueError):
+                brick_size = None
+        if not brick_size or brick_size <= 0:
+            multiplier = float((bot.strategy_params or {}).get("brick_multiplier", 2.0))
+            brick_size = estimate_brick_size(raw_df, multiplier)
+        bricks = build_renko_bricks(raw_df, brick_size)
+        if not bricks:
+            return JsonResponse({"ok": False, "error": "No Renko bricks."}, status=200)
+        last_sec = 0
+        for brick in bricks:
+            if brick["time"] <= last_sec:
+                brick["time"] = last_sec + 1
+            last_sec = brick["time"]
+        brick_times = [b["time"] for b in bricks]
+        entry_brick = bisect.bisect_left(brick_times, entry_ts)
+        entry_brick = min(max(0, entry_brick), len(bricks) - 1)
+        exit_brick = bisect.bisect_left(brick_times, exit_ts)
+        exit_brick = min(max(entry_brick, exit_brick), len(bricks) - 1)
+        start = max(0, entry_brick - 40)
+        end = min(len(bricks) - 1, exit_brick + 15)
+        selected = bricks[start:end + 1]
+        candles = [
+            {
+                "time": b["time"],
+                "open": float(b["open"]),
+                "high": float(b["high"]),
+                "low": float(b["low"]),
+                "close": float(b["close"]),
+            }
+            for b in selected
+        ]
+
+        def _line(series):
+            out = []
+            for b in selected:
+                value = series.iloc[b["raw_idx"]]
+                if pd.isna(value):
+                    continue
+                out.append({"time": b["time"], "value": float(value)})
+            return out
+
+        entry_marker_time = brick_times[entry_brick]
+        exit_marker_time = brick_times[exit_brick]
+        kind = "renko"
+    else:
+        df_ha = to_heikin_ashi(raw_df)
+        start = max(0, entry_idx - 60)
+        end = min(len(times) - 1, exit_idx + 20)
+        if end <= start:
+            end = min(len(times) - 1, start + 80)
+        candles = [
+            {
+                "time": times[i],
+                "open": float(df_ha["open"].iloc[i]),
+                "high": float(df_ha["high"].iloc[i]),
+                "low": float(df_ha["low"].iloc[i]),
+                "close": float(df_ha["close"].iloc[i]),
+            }
+            for i in range(start, end + 1)
+        ]
+
+        def _line(series):
+            out = []
+            for i in range(start, end + 1):
+                value = series.iloc[i]
+                if pd.isna(value):
+                    continue
+                out.append({"time": times[i], "value": float(value)})
+            return out
+
+        entry_marker_time = times[entry_idx]
+        exit_marker_time = times[exit_idx]
+        kind = "candles"
+
     is_short = trade.side == "SHORT"
     markers = [
         {
-            "time": times[entry_idx],
+            "time": entry_marker_time,
             "position": "aboveBar" if is_short else "belowBar",
             "color": "#f97316" if is_short else "#3b82f6",
             "shape": "arrowDown" if is_short else "arrowUp",
             "text": "",
         }
     ]
-    if trade.exit_time is not None and trade.exit_price is not None:
+    if trade.exit_time is not None and trade.exit_price is not None and not is_short:
         markers.append({
-            "time": times[exit_idx],
-            "position": "belowBar" if is_short else "aboveBar",
-            "color": "#fb923c" if is_short else "#38bdf8",
+            "time": exit_marker_time,
+            "position": "aboveBar",
+            "color": "#38bdf8",
             "shape": "circle",
             "text": "",
         })
-    return JsonResponse({"ok": True, "candles": candles, "markers": markers})
+    elif trade.exit_time is not None and trade.exit_price is not None:
+        markers.append({
+            "time": exit_marker_time,
+            "position": "belowBar",
+            "color": "#fb923c",
+            "shape": "circle",
+            "text": "",
+        })
+    return JsonResponse({
+        "ok": True,
+        "kind": kind,
+        "candles": candles,
+        "markers": markers,
+        "lines": {
+            "vwap": _line(vwap),
+            "vwap_1h": _line(vwap_htf),
+        },
+    })
 
 
 def api_status_view(request):

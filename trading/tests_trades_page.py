@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from trading.models import BotConfig, Trade, TradingAccount
+from trading.models import BotConfig, SignalLog, Trade, TradingAccount
 
 
 class WinningTradesPageTests(TestCase):
@@ -90,6 +90,14 @@ class TradeChartApiTests(TestCase):
             pnl=Decimal("2"),
             pnl_pct=Decimal("2.0"),
             is_win=True,
+        )
+        SignalLog.objects.create(
+            bot_config=self.bot,
+            timestamp=now,
+            symbol="BTCUSDT",
+            signal_type="HOLD",
+            price=Decimal("100"),
+            details={"renko_brick_size": 0.5},
         )
         idx = pd.date_range(end=now, periods=100, freq="15min", tz="UTC")
         self.df = pd.DataFrame({
