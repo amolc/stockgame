@@ -111,3 +111,59 @@ class TradeChartApiTests(TestCase):
         self.assertTrue(data["ok"])
         self.assertGreater(len(data["candles"]), 2)
         self.assertEqual(len(data["markers"]), 2)
+
+
+class OpenTradesPageTests(TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+
+        self.account = TradingAccount.objects.create(name="Open Desk")
+        self.bot = BotConfig.objects.create(
+            name="stddev bot",
+            account=self.account,
+            symbol="NVDAUSDT",
+            interval="15m",
+            strategy_type="stddev",
+            initial_capital=Decimal("10000"),
+            current_cash=Decimal("10000"),
+        )
+        now = timezone.now()
+        Trade.objects.create(
+            bot_config=self.bot,
+            symbol="NVDAUSDT",
+            status="OPEN",
+            side="SHORT",
+            entry_time=now - timedelta(minutes=45),
+            entry_price=Decimal("100"),
+            quantity=Decimal("1"),
+            cost=Decimal("100"),
+            stop_price=Decimal("102"),
+        )
+        Trade.objects.create(
+            bot_config=self.bot,
+            symbol="CLOSEDUSDT",
+            status="CLOSED",
+            side="LONG",
+            entry_time=now - timedelta(hours=2),
+            entry_price=Decimal("100"),
+            quantity=Decimal("1"),
+            cost=Decimal("100"),
+            exit_time=now - timedelta(hours=1),
+            exit_price=Decimal("102"),
+            net_revenue=Decimal("102"),
+            pnl=Decimal("2"),
+            pnl_pct=Decimal("2.0"),
+            is_win=True,
+        )
+        self.patcher = patch("trading.views._open_trade_price", return_value=99.0)
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+
+    def test_lists_only_open_trades(self):
+        resp = self.client.get(reverse("trading:open_trades"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Open trades")
+        self.assertContains(resp, "NVDAUSDT")
+        self.assertNotContains(resp, "CLOSEDUSDT")
+        self.assertContains(resp, "+1.00%")
+        self.assertContains(resp, "trade-chart-host")

@@ -929,6 +929,126 @@ def strategies_view(request):
     return render(request, 'trading/strategies.html', context)
 
 
+def _open_trade_price(bot):
+    """Short-lived live price for the public open-trades page."""
+    if bot is None:
+        return None
+    from django.core.cache import cache
+
+    market = (bot.account.market if bot.account_id else "futures") or "futures"
+    key = f"open-trade-price:{market}:{(bot.symbol or '').upper()}"
+    price = cache.get(key)
+    if price is not None:
+        return price
+    try:
+        client = BinanceService(
+            allow_env_credentials=False, demo=False, testnet=False, market=market
+        )
+        price = client.get_ticker_price(bot.symbol)
+    except Exception:
+        try:
+            price = BinanceService.for_bot(bot).get_ticker_price(bot.symbol)
+        except Exception:
+            price = None
+    if price is not None:
+        try:
+            price = float(price)
+            cache.set(key, price, 30)
+        except (TypeError, ValueError):
+            price = None
+    return price
+
+
+def open_trades_view(request):
+    """Public list of every currently open trade."""
+    from django.core.paginator import Paginator
+    from django.utils.safestring import mark_safe
+    from trading.trade_cards import trade_sparkline_svg
+
+    trade_qs = (
+        Trade.objects.filter(status="OPEN")
+        .select_related("bot_config", "bot_config__account", "strategy")
+        .order_by("-entry_time")
+    )
+    trades = list(trade_qs)
+    for trade in trades:
+        bot = trade.bot_config
+        price = _open_trade_price(bot) if bot is not None else None
+        if price is None and bot is not None:
+            last_price = (
+                SignalLog.objects.filter(bot_config=bot)
+                .exclude(price__isnull=True)
+                .order_by("-timestamp")
+                .values_list("price", flat=True)
+                .first()
+            )
+            price = float(last_price) if last_price is not None else float(trade.entry_price)
+        if price is None:
+            price = float(trade.entry_price)
+        qty = float(trade.quantity or 0)
+        entry = float(trade.entry_price)
+        pnl = (entry - price) * qty if trade.side == "SHORT" else (price - entry) * qty
+        trade.current_price = price
+        trade.unrealized_pnl = round(pnl, 2)
+        trade.unrealized_pct = round(pnl / (entry * qty) * 100.0, 2) if entry * qty else 0.0
+        trade.price_pos = pnl >= 0
+        last_sig = (
+            SignalLog.objects.filter(bot_config=bot)
+            .only("fast_ema", "slow_ema", "details")
+            .order_by("-timestamp")
+            .first()
+        ) if bot is not None else None
+        levels = _open_trade_levels(bot, trade, price, last_sig) if bot is not None else {}
+        trade.live_target = levels.get("target")
+        trade.live_stop = levels.get("stop_loss")
+
+        strategy = strategy_for_type(
+            trade.bot_config.strategy_type if trade.bot_config_id else None
+        )
+        trade.catalog_strategy = strategy
+        trade.strategy_name = (
+            strategy.name if strategy else (
+                trade.bot_config.get_strategy_type_display() if trade.bot_config_id else ""
+            )
+        )
+        if strategy:
+            trade.strategy_url = reverse(
+                "trading:strategy_symbol", args=[strategy.slug, trade.symbol]
+            )
+        elif trade.bot_config_id and trade.bot_config.account_id:
+            trade.strategy_url = reverse(
+                "trading:account_detail", args=[trade.bot_config.account_id]
+            )
+        else:
+            trade.strategy_url = reverse("trading:strategies")
+        trade.chart_svg = mark_safe(trade_sparkline_svg(trade))
+        trade.duration_text = trade.duration_display
+
+    paginator = Paginator(trades, 12)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    total_pnl = round(sum(t.unrealized_pnl for t in trades), 2)
+    avg_pct = round(sum(t.unrealized_pct for t in trades) / len(trades), 2) if trades else 0.0
+    best_pct = max((t.unrealized_pct for t in trades), default=0.0)
+    worst_pct = min((t.unrealized_pct for t in trades), default=0.0)
+    canonical_url = request.build_absolute_uri(reverse("trading:open_trades"))
+    return render(request, "trading/open_trades.html", {
+        "page_obj": page_obj,
+        "stats": {
+            "count": len(trades),
+            "total_pnl": total_pnl,
+            "avg_pct": avg_pct,
+            "best_pct": best_pct,
+            "worst_pct": worst_pct,
+        },
+        "canonical_url": canonical_url,
+        "page_title": "Open Trades | QuantBots.co",
+        "meta_description": (
+            "Live open QuantBots.co trades with entry, current price, target, "
+            "duration, unrealized P&L and the price chart."
+        ),
+    })
+
+
 def trades_view(request):
     """Public list of closed trades that finished with more than 1% profit."""
     from django.core.paginator import Paginator
