@@ -125,6 +125,7 @@ let lwcProjStopLine = null;
 let lwcProjGuardLine = null;
 let lwcProjTargetLine = null;
 let lwcPositionPrimitive = null;
+let lwcHoverState = null;
 let raycaster = null;
 let pointer = null;
 let tradeMeshes = [];
@@ -248,6 +249,7 @@ function disposeScene() {
     lwcProjGuardLine = null;
     lwcProjTargetLine = null;
     lwcPositionPrimitive = null;
+    lwcHoverState = null;
   }
   if (renderer) {
     renderer.dispose();
@@ -1314,7 +1316,9 @@ function buildScene(data) {
     }
 
     const rawMarkers = [];
+    const hoverMarkers = [];
     for (const marker of (chart.trade_markers || [])) {
+      const trade = tradeById.get(marker.id) || marker;
       const isShort = String(marker.side || '').toUpperCase() === 'SHORT';
       const eIdx = idxOf(marker.entry_time);
       if (eIdx != null && lwcBrickTimes[eIdx] != null) {
@@ -1324,6 +1328,15 @@ function buildScene(data) {
           color: isShort ? '#f97316' : '#3b82f6',
           shape: isShort ? 'arrowDown' : 'arrowUp',
           text: '',
+        });
+        hoverMarkers.push({
+          idx: eIdx,
+          time: lwcBrickTimes[eIdx],
+          kind: 'entry',
+          position: isShort ? 'aboveBar' : 'belowBar',
+          side: isShort ? 'SHORT' : 'LONG',
+          trade,
+          marker,
         });
       }
       if (marker.exit_time && marker.exit_price != null) {
@@ -1336,12 +1349,28 @@ function buildScene(data) {
             shape: 'circle',
             text: '',
           });
+          hoverMarkers.push({
+            idx: xIdx,
+            time: lwcBrickTimes[xIdx],
+            kind: 'exit',
+            position: isShort ? 'belowBar' : 'aboveBar',
+            side: isShort ? 'SHORT' : 'LONG',
+            trade,
+            marker,
+          });
         }
       }
     }
     rawMarkers.sort((a, b) => a.time - b.time);
     lwcMarkers = rawMarkers;
+    lwcHoverState = { markers: hoverMarkers, high, low, n };
     lwcCandleSeries.setMarkers($('sim-show-trades')?.checked ? lwcMarkers : []);
+    if (container) {
+      container.removeEventListener('pointermove', onLwcPointerMove);
+      container.addEventListener('pointermove', onLwcPointerMove);
+      container.removeEventListener('pointerleave', onLwcPointerLeave);
+      container.addEventListener('pointerleave', onLwcPointerLeave);
+    }
   }
 
   resizeObserver = new ResizeObserver(() => {
@@ -2620,6 +2649,100 @@ function animate() {
   if (renderer && scene && camera) renderer.render(scene, camera);
 }
 
+function fmtHoverDuration(ms) {
+  const mins = Math.max(0, Math.round(ms / 60000));
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  const minutes = mins % 60;
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+function onLwcPointerMove(evt) {
+  if (!lwcChart || !lwcCandleSeries || !lwcHoverState || !tooltip) return;
+  if (!$('sim-show-trades')?.checked) {
+    tooltip.classList.add('hidden');
+    return;
+  }
+  const { markers, high, low, n } = lwcHoverState;
+  if (!markers.length) return;
+  const rect = container.getBoundingClientRect();
+  const mx = evt.clientX - rect.left;
+  const my = evt.clientY - rect.top;
+  let best = null;
+  let bestDist = Infinity;
+  for (const m of markers) {
+    if (m.idx < 0 || m.idx >= n) continue;
+    const x = lwcChart.timeScale().timeToCoordinate(m.time);
+    if (x == null) continue;
+    const hiY = lwcCandleSeries.priceToCoordinate(Number(high[m.idx]));
+    const loY = lwcCandleSeries.priceToCoordinate(Number(low[m.idx]));
+    const anchor = m.position === 'aboveBar' ? hiY : loY;
+    if (anchor == null) continue;
+    const y = m.position === 'aboveBar' ? anchor - 12 : anchor + 12;
+    const dx = Math.abs(mx - x);
+    const dy = Math.abs(my - y);
+    if (dx <= 16 && dy <= 18) {
+      const dist = dx + dy;
+      if (dist < bestDist) {
+        best = m;
+        bestDist = dist;
+      }
+    }
+  }
+  if (!best) {
+    tooltip.classList.add('hidden');
+    return;
+  }
+  showLwcMarkerTooltip(best, evt);
+}
+
+function showLwcMarkerTooltip(m, evt) {
+  const trade = m.trade || {};
+  const marker = m.marker || {};
+  const id = trade.id ?? marker.id ?? '';
+  const side = m.side || String(trade.side || '').toUpperCase() || 'LONG';
+  const action = m.kind === 'entry'
+    ? (side === 'SHORT' ? 'SELL' : 'BUY')
+    : (side === 'SHORT' ? 'SELLCLOSE' : 'BUYCLOSE');
+  const entry = Number(trade.entry_price ?? marker.entry_price);
+  const exit = trade.exit_price ?? marker.exit_price;
+  const pnl = trade.pnl;
+  const entryTime = trade.entry_time || marker.entry_time;
+  const exitTime = trade.exit_time || marker.exit_time;
+  const start = entryTime ? new Date(entryTime) : null;
+  const end = exitTime ? new Date(exitTime) : (start ? new Date() : null);
+  const duration = start && end && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())
+    ? fmtHoverDuration(end.getTime() - start.getTime())
+    : '--';
+  const pnlTxt = pnl == null ? '--' : `${Number(pnl) >= 0 ? '+' : '-'}$${Math.abs(Number(pnl)).toFixed(2)}`;
+  const pnlCls = pnl == null ? 'text-gray-300' : (Number(pnl) >= 0 ? 'text-emerald-400' : 'text-rose-400');
+  const actionCls = action.startsWith('SELL') ? 'text-rose-300' : 'text-emerald-300';
+  tooltip.innerHTML = `
+    <div class="font-bold text-white">#${escapeHtml(id)} <span class="${actionCls}">${escapeHtml(action)}</span></div>
+    <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+      <span class="text-gray-500">Entry</span><span class="text-gray-200 text-right">${Number.isFinite(entry) ? fmtPrice(entry) : '--'}</span>
+      <span class="text-gray-500">Exit</span><span class="text-gray-200 text-right">${exit != null && Number.isFinite(Number(exit)) ? fmtPrice(Number(exit)) : '--'}</span>
+      <span class="text-gray-500">Duration</span><span class="text-gray-200 text-right">${escapeHtml(duration)}</span>
+      <span class="text-gray-500">P&amp;L</span><span class="${pnlCls} font-bold text-right">${pnlTxt}</span>
+    </div>`;
+  tooltip.classList.remove('hidden');
+  const hostRect = container.getBoundingClientRect();
+  let left = evt.clientX - hostRect.left + 14;
+  let top = evt.clientY - hostRect.top + 14;
+  const tw = tooltip.offsetWidth;
+  const th = tooltip.offsetHeight;
+  if (left + tw > hostRect.width - 6) left = evt.clientX - hostRect.left - tw - 14;
+  if (top + th > hostRect.height - 6) top = evt.clientY - hostRect.top - th - 14;
+  tooltip.style.left = Math.max(6, left) + 'px';
+  tooltip.style.top = Math.max(6, top) + 'px';
+}
+
+function onLwcPointerLeave() {
+  if (tooltip) tooltip.classList.add('hidden');
+}
+
 function onPointerMove(evt) {
   if (!renderer || !camera || !tradeMeshes.length || !tooltip) return;
   const rect = renderer.domElement.getBoundingClientRect();
@@ -3468,6 +3591,7 @@ function bindControls() {
   $('sim-show-trades')?.addEventListener('change', (e) => {
     if (tradeGroup) tradeGroup.visible = e.target.checked;
     lwcCandleSeries?.setMarkers(e.target.checked ? lwcMarkers : []);
+    if (!e.target.checked && tooltip) tooltip.classList.add('hidden');
     const tBtn = $('sim-toggle-trades-btn');
     if (tBtn) {
       tBtn.classList.toggle('opacity-45', !e.target.checked);
