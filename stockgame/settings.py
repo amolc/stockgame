@@ -190,7 +190,12 @@ EMAIL_USE_TLS = _env_flag("EMAIL_USE_TLS", "true")
 EMAIL_USE_SSL = _env_flag("EMAIL_USE_SSL", "false")
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "noreply@localhost")
+EMAIL_FROM_NAME = os.getenv("EMAIL_FROM_NAME", "Quant Team")
+_email_from = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "noreply@localhost")
+DEFAULT_FROM_EMAIL = (
+    f'"{EMAIL_FROM_NAME}" <{_email_from}>'
+    if _email_from and "<" not in _email_from else _email_from
+)
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "30"))
 
 STRATEGY_REPORT_RECIPIENTS = [
@@ -203,6 +208,13 @@ STRATEGY_REPORT_RECIPIENTS = [
 WINNING_ALERT_RECIPIENTS = [
     address.strip()
     for address in os.getenv("WINNING_ALERT_TO", "amolch001@gmail.com").split(",")
+    if address.strip()
+]
+TRADE_CLOSE_RECIPIENTS = [
+    address.strip()
+    for address in os.getenv(
+        "TRADE_CLOSE_TO", os.getenv("WINNING_ALERT_TO", "amolch001@gmail.com")
+    ).split(",")
     if address.strip()
 ]
 PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "https://www.quantbots.co").rstrip("/")

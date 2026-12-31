@@ -465,6 +465,7 @@ class Trade(models.Model):
 
     notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
+    close_email_sent_at = models.DateTimeField(null=True, blank=True)
 
     def save(self, *args, **kwargs):
         assigned_strategy = False

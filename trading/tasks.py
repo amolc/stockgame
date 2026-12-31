@@ -594,6 +594,18 @@ def winning_position_alerts_task() -> dict:
         return {"sent": 0, "error": str(exc)}
 
 
+@shared_task
+def trade_close_emails_task() -> dict:
+    """Email a chart + summary for every newly closed trade."""
+    from trading.services.trade_close_alerts import send_trade_close_emails
+
+    try:
+        return send_trade_close_emails()
+    except Exception as exc:
+        logger.exception("Trade-close email task failed: %s", exc)
+        return {"sent": 0, "error": str(exc)}
+
+
 @shared_task(bind=True, max_retries=2, default_retry_delay=120)
 def post_strategy_cards_task(self) -> dict:
     """Post the live strategy cards to X once a day."""
