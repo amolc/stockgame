@@ -46,6 +46,7 @@ urlpatterns = [
     path('api/bot/<int:bot_id>/simulate/ai/history/', views.api_bot_simulate_ai_history_view, name='api_bot_simulate_ai_history'),
     path('binance-setup/', views.binance_setup_view, name='binance_setup'),
     path('api/status/', views.api_status_view, name='api_status'),
+    path('api/trades/<int:trade_id>/chart/', views.api_trade_chart_view, name='api_trade_chart'),
     path('api/backtest/', views.api_backtest_view, name='api_backtest'),
     path('api/strategies/<str:strategy_slug>/copy/', views.api_copy_strategy_view, name='api_copy_strategy'),
     path('api/trigger-cycle/', views.trigger_cycle_view, name='trigger_cycle'),

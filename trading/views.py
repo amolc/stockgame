@@ -2665,6 +2665,89 @@ def _open_trade_levels(bot, trade, live_price, last_sig):
     return {'stop_loss': stop_loss, 'trail': trail, 'target': target}
 
 
+def api_trade_chart_view(request, trade_id: int):
+    """Compact candles + entry/exit markers for a single trade card chart."""
+    import bisect
+    from django.core.cache import cache
+
+    trade = get_object_or_404(
+        Trade.objects.select_related("bot_config", "bot_config__account"), id=trade_id
+    )
+    bot = trade.bot_config
+    if bot is None:
+        return JsonResponse({"ok": False, "error": "Trade has no bot."}, status=404)
+    interval = bot.interval or "15m"
+    market = (bot.account.market if bot.account_id else "futures") or "futures"
+    cache_key = f"trade-card-klines:{market}:{bot.symbol.upper()}:{interval}"
+    df = cache.get(cache_key)
+    if df is None:
+        try:
+            client = BinanceService(
+                allow_env_credentials=False, demo=False, testnet=False, market=market
+            )
+            df = client.fetch_klines_history(
+                symbol=bot.symbol, interval=interval, limit=1500
+            )
+        except Exception:
+            try:
+                df = BinanceService.for_bot(bot).fetch_klines_history(
+                    symbol=bot.symbol, interval=interval, limit=1500
+                )
+            except Exception as exc:
+                return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        if df is None or len(df) < 5:
+            return JsonResponse({"ok": False, "error": "Not enough candles."}, status=400)
+        cache.set(cache_key, df, 120)
+
+    df = to_heikin_ashi(df)
+    times = [int(ts.timestamp()) for ts in df.index]
+    entry_time = trade.entry_time
+    exit_time = trade.exit_time or timezone.now()
+    if entry_time is None:
+        return JsonResponse({"ok": False, "error": "Trade has no entry time."}, status=400)
+
+    entry_idx = bisect.bisect_left(times, int(entry_time.timestamp()))
+    if entry_idx >= len(times) or abs(times[entry_idx] - int(entry_time.timestamp())) > 60 * 60:
+        # The entry is outside the cached 1500-candle window.
+        return JsonResponse({"ok": False, "error": "Trade is outside the candle window."}, status=200)
+    exit_idx = bisect.bisect_left(times, int(exit_time.timestamp()))
+    exit_idx = min(max(entry_idx, exit_idx), len(times) - 1)
+    start = max(0, entry_idx - 60)
+    end = min(len(times) - 1, exit_idx + 20)
+    if end <= start:
+        end = min(len(times) - 1, start + 80)
+
+    candles = [
+        {
+            "time": times[i],
+            "open": float(df["open"].iloc[i]),
+            "high": float(df["high"].iloc[i]),
+            "low": float(df["low"].iloc[i]),
+            "close": float(df["close"].iloc[i]),
+        }
+        for i in range(start, end + 1)
+    ]
+    is_short = trade.side == "SHORT"
+    markers = [
+        {
+            "time": times[entry_idx],
+            "position": "aboveBar" if is_short else "belowBar",
+            "color": "#f97316" if is_short else "#3b82f6",
+            "shape": "arrowDown" if is_short else "arrowUp",
+            "text": "",
+        }
+    ]
+    if trade.exit_time is not None and trade.exit_price is not None:
+        markers.append({
+            "time": times[exit_idx],
+            "position": "belowBar" if is_short else "aboveBar",
+            "color": "#fb923c" if is_short else "#38bdf8",
+            "shape": "circle",
+            "text": "",
+        })
+    return JsonResponse({"ok": True, "candles": candles, "markers": markers})
+
+
 def api_status_view(request):
     """Public JSON API returning accounts, live Binance prices, balances, chart series, and DB state."""
     include_chart = request.GET.get('chart', '1') != '0'
