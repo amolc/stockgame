@@ -31,13 +31,13 @@ app.conf.beat_schedule = {
         "task": "trading.tasks.strategy_report_task",
         "schedule": crontab(minute=20, hour="*/3"),
     },
-    "winning-position-alerts": {
-        "task": "trading.tasks.winning_position_alerts_task",
-        "schedule": crontab(minute="*/15"),
+    "trade-open-emails": {
+        "task": "trading.tasks.trade_open_emails_task",
+        "schedule": crontab(minute="*/2"),
     },
     "trade-close-emails": {
         "task": "trading.tasks.trade_close_emails_task",
-        "schedule": crontab(minute="*/2"),
+        "schedule": crontab(minute="1-59/2"),
     },
     "post-strategy-cards-daily": {
         "task": "trading.tasks.post_strategy_cards_task",

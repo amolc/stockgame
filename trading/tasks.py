@@ -583,14 +583,14 @@ def strategy_report_task(self) -> dict:
 
 
 @shared_task
-def winning_position_alerts_task() -> dict:
-    """Email a chart screenshot for each winning open position older than 1 hour."""
-    from trading.services.position_alerts import send_winning_position_alerts
+def trade_open_emails_task() -> dict:
+    """Email a chart + summary for every newly opened trade."""
+    from trading.services.trade_close_alerts import send_trade_open_emails
 
     try:
-        return send_winning_position_alerts()
+        return send_trade_open_emails()
     except Exception as exc:
-        logger.exception("Winning-position alert task failed: %s", exc)
+        logger.exception("Trade-open email task failed: %s", exc)
         return {"sent": 0, "error": str(exc)}
 
 

@@ -9,7 +9,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from trading.models import BotConfig, Trade, TradingAccount
-from trading.services.trade_close_alerts import send_trade_close_emails
+from trading.services.trade_close_alerts import send_trade_close_emails, send_trade_open_emails
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nfake-image"
 
@@ -112,3 +112,59 @@ class TradeCloseEmailTests(TestCase):
         self.assertEqual(result["sent"], 1)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("LOSS", mail.outbox[0].alternatives[0][0])
+
+    def _open_trade(self, **overrides):
+        now = timezone.now()
+        data = dict(
+            bot_config=self.bot,
+            symbol=self.bot.symbol,
+            status="OPEN",
+            side="SHORT",
+            entry_time=now - timedelta(minutes=5),
+            entry_price=Decimal("100"),
+            quantity=Decimal("1"),
+            cost=Decimal("100"),
+            stop_price=Decimal("102"),
+            target_price=Decimal("98"),
+            notes="StdDev SELL (VWAP Cross)",
+        )
+        data.update(overrides)
+        return Trade.objects.create(**data)
+
+    @patch(
+        "trading.services.trade_close_alerts.capture_position_screenshot",
+        return_value=PNG_BYTES,
+    )
+    def test_sends_open_email_once_per_new_trade(self, _shot):
+        trade = self._open_trade()
+
+        result = send_trade_open_emails()
+
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual(len(mail.outbox), 1)
+        msg = mail.outbox[0]
+        self.assertIn("Trade Opened", msg.subject)
+        self.assertIn("TQQQUSDT", msg.subject)
+        self.assertIn("Quant Team", msg.from_email)
+        self.assertEqual(len(msg.attachments), 1)
+        self.assertIn("https://www.quantbots.co/strategies/stddev/TQQQUSDT/", msg.alternatives[0][0])
+
+        trade.refresh_from_db()
+        self.assertIsNotNone(trade.entry_email_sent_at)
+
+        again = send_trade_open_emails()
+        self.assertEqual(again["sent"], 0)
+        self.assertEqual(len(mail.outbox), 1)
+
+    @patch(
+        "trading.services.trade_close_alerts.capture_position_screenshot",
+        return_value=PNG_BYTES,
+    )
+    def test_skips_trade_already_marked_as_opened(self, _shot):
+        self._open_trade(entry_email_sent_at=timezone.now())
+
+        result = send_trade_open_emails()
+
+        self.assertEqual(result["sent"], 0)
+        self.assertEqual(len(mail.outbox), 0)
+
