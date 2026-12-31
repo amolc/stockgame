@@ -480,5 +480,8 @@
 
     {{ payload|json_script:"bot-trades-data" }}
     <script type="module" src="{% static 'trading/simulate3d.js' %}?v={{ sim_asset_version }}"></script>
+    {% if not request.GET.embed and request.GET.track != '0' %}
+    {% include 'trading/_statcounter.html' %}
+    {% endif %}
 </body>
 </html>

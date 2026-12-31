@@ -1811,8 +1811,8 @@ def compare_symbol_accounts_view(request, symbol, account_a, account_b):
                     winner = ('a' if d > 0 else 'b') if higher_better else ('a' if d < 0 else 'b')
             metrics.append({'label': label, 'a': disp(a), 'b': disp(b), 'delta': delta_txt, 'delta_cls': delta_cls, 'winner': winner})
 
-    chart_a = (reverse('trading:bot_trades_chart', args=[a['bot'].id]) + '?at=end&live=1') if (a and a['bot']) else None
-    chart_b = (reverse('trading:bot_trades_chart', args=[b['bot'].id]) + '?at=end&live=1') if (b and b['bot']) else None
+    chart_a = (reverse('trading:bot_trades_chart', args=[a['bot'].id]) + '?at=end&live=1&track=0') if (a and a['bot']) else None
+    chart_b = (reverse('trading:bot_trades_chart', args=[b['bot'].id]) + '?at=end&live=1&track=0') if (b and b['bot']) else None
 
     def _trade_json(stat):
         rows = []
@@ -2480,7 +2480,7 @@ def bot_compare_view(request, bot_id: int):
     """Side-by-side executed-trades replay and strategy backtest for one bot."""
     bot = get_object_or_404(BotConfig.objects.select_related('account'), id=bot_id)
     market = (bot.account.market if bot.account_id else 'futures') or 'futures'
-    query = f'?at=end&live=1&market={market}'
+    query = f'?at=end&live=1&market={market}&track=0'
     return render(request, 'trading/bot_compare.html', {
         'bot': bot,
         'trades_url': reverse('trading:bot_trades_chart', args=[bot.id]) + query,
