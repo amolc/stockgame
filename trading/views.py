@@ -1273,6 +1273,14 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
 
     params = (selected_bot.strategy_params if selected_bot and isinstance(selected_bot.strategy_params, dict) else {})
     strategy_stats = _collect_strategy_stats((strategy,)).get(strategy.slug)
+    try:
+        from trading.performance import build_strategy_performance
+
+        performance = build_strategy_performance(
+            strategy, (strategy_stats or {}).get('capital') or 0
+        )
+    except Exception:
+        performance = None
     canonical_url = request.build_absolute_uri(
         reverse('trading:strategy_detail', args=[strategy.slug])
     )
@@ -1378,6 +1386,7 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
             'strategy': strategy,
             'strategy_stats': strategy_stats,
             'strategy_view': True,
+            'performance': performance,
             'canonical_url': canonical_url,
             'meta_description': strategy.tagline,
             'strategy_json_ld': json.dumps(structured_data),
@@ -1386,6 +1395,7 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
     context = {
         'strategy': strategy,
         'strategy_stats': strategy_stats,
+        'performance': performance,
         'detail_account': detail_account,
         'strategy_slug': strategy.slug if strategy.has_lab else '',
         'initial_vwap_both': (
