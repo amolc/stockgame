@@ -2148,6 +2148,27 @@ def _account_detail_context(request, account):
     signals_list.sort(key=lambda s: (s.close_timestamp, s.id), reverse=True)
     active_count = sum(1 for b in bots if b.is_active)
     today = timezone.localtime().date()
+    from django.db.models import Count, Q, Sum
+
+    closed_by_bot = {
+        row["bot_config_id"]: row
+        for row in (
+            Trade.objects.filter(
+                bot_config__account=account, status="CLOSED", pnl__isnull=False
+            )
+            .values("bot_config_id")
+            .annotate(
+                net=Sum("pnl"),
+                trades=Count("id"),
+                wins=Count("id", filter=Q(pnl__gt=0)),
+            )
+        )
+    }
+    for bot in bots:
+        row = closed_by_bot.get(bot.id) or {}
+        bot.closed_pnl = row.get("net") or 0
+        bot.closed_trades = row.get("trades") or 0
+        bot.closed_wins = row.get("wins") or 0
     return {
         'account': account,
         'bots': bots,

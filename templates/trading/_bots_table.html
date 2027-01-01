@@ -1,228 +1,36 @@
-            <div id="bots" class="glass-card overflow-hidden scroll-mt-24">
-        <div class="px-4 py-2 border-b border-gray-800 bg-[#0d1117]/50 flex flex-wrap items-center justify-between gap-2 text-[10px] text-gray-400">
-            <span class="uppercase tracking-wider text-cyan-300 font-semibold"><i class="fa-solid fa-robot mr-1.5"></i> Bots</span>
-            {% if can_manage %}
-            <div class="flex items-center gap-2">
-                <span class="hidden sm:inline text-gray-500">Use <i class="fa-solid fa-gear text-cyan-400"></i> to edit parameters · change is vs 06:00 IST</span>
-                <button type="button" id="account-ai-optimize-btn" onclick="runAccountAiOptimizer()" class="px-2 py-1 bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-medium rounded flex items-center gap-1" title="AI-optimize every bot in this account now">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i> AI Coach
-                </button>
-            </div>
-            {% endif %}
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full table-fixed text-[10px] text-left">
-                <thead class="bg-[#0d1117]/70 text-[9px] uppercase tracking-wider text-gray-400 border-b border-gray-800">
-                    <tr>
-                        <th class="px-2 py-2 w-[14%]">Symbol</th>
-                        <th class="px-2 py-2 w-[9%]">Interval</th>
-                        <th class="px-2 py-2 w-[10%]">Qty</th>
-                        <th class="px-2 py-2 w-[12%]" title="Renko brick size — price per brick">Brick</th>
-                        <th class="px-2 py-2 w-[14%]">Live Price</th>
-                        <th class="px-2 py-2 w-[10%]" title="Change since 06:00 IST">Change</th>
-                        <th class="px-1 py-2 w-[7%] text-center" title="Backtest chart">BKT</th>
-                        <th class="px-2 py-2 w-[24%] text-right">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-800/80">
-                    {% for bot in bots %}
-                    <tr class="hover:bg-gray-800/30 transition-colors" data-bot-id="{{ bot.id }}">
-                        <td class="px-2 py-2">
-                            <div class="flex items-center gap-1">
-                                <input type="text" id="bot-symbol-{{ bot.id }}" value="{{ bot.symbol }}" class="form-input font-mono uppercase !w-full !px-1 !py-0.5 text-[10px]" title="{{ bot.symbol }}">
-                                <button type="button" onclick="selectReplayBot({{ bot.id }})" class="shrink-0 px-1 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Show replay chart on this page">
-                                    <i class="fa-solid fa-chart-line"></i>
-                                </button>
-                            </div>
-                        </td>
-                        <td class="px-2 py-2">
-                            <select id="bot-interval-{{ bot.id }}" class="form-input !w-full !px-1 !py-0.5 text-[10px]">
-                                {% for val, label in interval_choices %}
-                                {% if bot.interval == val %}
-                                <option value="{{ val }}" selected>{{ val }}</option>
-                                {% else %}
-                                <option value="{{ val }}">{{ val }}</option>
-                                {% endif %}
-                                {% endfor %}
-                            </select>
-                        </td>
-                        <td class="hidden" id="bot-params-cell-{{ bot.id }}">
-                            <div id="bot-params-source-{{ bot.id }}" class="space-y-3" data-bot-id="{{ bot.id }}">
-                            <div>
-                                <div class="text-[9px] uppercase tracking-wide text-gray-500 mb-1">Strategy</div>
-                                <select id="bot-strategy-{{ bot.id }}" onchange="onBotStrategyChange({{ bot.id }})" class="form-input !py-1">
-                                    {% for val, label in strategy_choices %}
-                                    {% if bot.strategy_type == val %}
-                                    <option value="{{ val }}" selected>{{ label }}</option>
-                                    {% else %}
-                                    <option value="{{ val }}">{{ label }}</option>
-                                    {% endif %}
-                                    {% endfor %}
-                                </select>
-                            </div>
-                            <div class="flex flex-wrap items-end gap-3">
-                            <div id="bot-params-ema-{{ bot.id }}" class="flex items-end gap-1 {% if bot.strategy_type != 'ema' %}hidden{% endif %}">
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="2" max="200" id="bot-fast-{{ bot.id }}" value="{{ bot.fast_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="Fast EMA">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Fast</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="3" max="400" id="bot-slow-{{ bot.id }}" value="{{ bot.slow_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="Slow EMA">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Slow</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="2" max="500" id="bot-vslow-{{ bot.id }}" value="{{ bot.vslow_ema_period }}" class="form-input font-mono !w-14 !py-1 text-center" title="VSlow EMA (Trend)">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Trend</span>
-                                </div>
-                            </div>
-                            <div id="bot-params-vwap-{{ bot.id }}" class="flex items-end gap-1 {% if bot.strategy_type != 'vwap' and bot.strategy_type != 'vwap_both' %}hidden{% endif %}">
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="2" max="200" id="bot-vwap-win-{{ bot.id }}" value="{{ bot.strategy_params.vwap_window|default:21 }}" class="form-input font-mono !w-14 !py-1 text-center" title="VWAP Window">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Win</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0.05" step="0.05" id="bot-vwap-dev-{{ bot.id }}" value="{{ bot.strategy_params.deviation_factor|default:0.3 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Dev Factor">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Devσ</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0.1" step="0.1" id="bot-vwap-tp-{{ bot.id }}" value="{{ bot.strategy_params.tp_pct|default:1.0 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Take Profit (%)">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">TP%</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0.1" step="0.1" id="bot-vwap-sl-{{ bot.id }}" value="{{ bot.strategy_params.sl_pct|default:0.3 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Stop Loss (%)">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">SL%</span>
-                                </div>
-                            </div>
-                            <div id="bot-params-stddev-{{ bot.id }}" class="flex flex-wrap items-end gap-1 w-[560px] max-w-full {% if bot.strategy_type != 'stddev' %}hidden{% endif %}">
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <select id="bot-stddev-mode-{{ bot.id }}" class="form-input !w-20 !py-1" title="Rolling / Static">
-                                        {% if bot.strategy_params.rolling == False %}
-                                        <option value="rolling">Rolling</option>
-                                        <option value="static" selected>Static</option>
-                                        {% else %}
-                                        <option value="rolling" selected>Rolling</option>
-                                        <option value="static">Static</option>
-                                        {% endif %}
-                                    </select>
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Mode</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="20" max="5000" id="bot-stddev-chunk-{{ bot.id }}" value="{{ bot.strategy_params.chunk_size|default:500 }}" class="form-input font-mono !w-16 !py-1 text-center" title="Chunk Size">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Chunk</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0.1" step="0.05" id="bot-stddev-dev-{{ bot.id }}" value="{{ bot.strategy_params.deviation_factor|default:1.4 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Deviation Factor">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Devσ</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0" step="1" id="bot-stddev-deg-{{ bot.id }}" value="{{ bot.strategy_params.min_degree|default:45 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Minimum Entry Degree">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Min°</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0" step="0.05" id="bot-stddev-stop-{{ bot.id }}" value="{{ bot.strategy_params.stop_loss_sigma|default:2.5 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Catastrophe Stop σ">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Stopσ</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0" step="0.25" id="bot-stddev-arm-{{ bot.id }}" value="{{ bot.strategy_params.profit_arm_sigma|default:1.0 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Arm the profit guard after this many σ">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Armσ</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0" step="0.25" id="bot-stddev-giveback-{{ bot.id }}" value="{{ bot.strategy_params.profit_giveback_sigma|default:0.5 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Trail this many σ behind the peak once armed">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Gapσ</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0" step="1" id="bot-stddev-decay-{{ bot.id }}" value="{{ bot.strategy_params.slope_decay_deg|default:20 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Slope Exit (degrees lost)">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Decay°</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="2" step="1" id="bot-stddev-slope-bars-{{ bot.id }}" value="{{ bot.strategy_params.slope_lookback|default:50 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Slope lookback bars">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">SlopeBars</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="1" step="1" id="bot-stddev-entry-vwap-{{ bot.id }}" value="{{ bot.strategy_params.entry_vwap_window|default:21 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Entry VWAP window">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">EntryVWAP</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="1" step="1" id="bot-stddev-exit-vwap-{{ bot.id }}" value="{{ bot.strategy_params.exit_vwap_window|default:9 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Exit VWAP window">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">ExitVWAP</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0" max="5" step="1" id="bot-stddev-entry-confirm-{{ bot.id }}" value="{{ bot.strategy_params.entry_confirm_bars|default:1 }}" class="form-input font-mono !w-12 !py-1 text-center" title="Entry confirmation bars">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">EC</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0" max="5" step="1" id="bot-stddev-exit-confirm-{{ bot.id }}" value="{{ bot.strategy_params.exit_confirm_bars|default:1 }}" class="form-input font-mono !w-12 !py-1 text-center" title="Exit confirmation bars">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">XC</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0.1" step="0.05" id="bot-stddev-body-{{ bot.id }}" value="{{ bot.strategy_params.exit_body_multiplier|default:0.75 }}" class="form-input font-mono !w-14 !py-1 text-center" title="Exit strong-candle body multiplier">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Body×</span>
-                                </div>
-                                <div class="flex flex-col items-center gap-0.5">
-                                    <input type="number" min="0" max="5" step="1" id="bot-stddev-gate-{{ bot.id }}" value="{{ bot.strategy_params.exit_trend_gate|default:0 }}" class="form-input font-mono !w-12 !py-1 text-center" title="Exit trend gate 0-5">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Gate</span>
-                                </div>
-                                <label class="flex flex-col items-center gap-0.5 cursor-pointer pb-0.5" title="Use Slope Filter">
-                                    <input type="checkbox" id="bot-stddev-slope-{{ bot.id }}" {% if bot.strategy_params.use_slope != False %}checked{% endif %} class="accent-cyan-500">
-                                    <span class="text-[9px] uppercase tracking-wide text-gray-500">Slope</span>
-                                </label>
-                            </div>
-                            </div>
-                            <div class="pt-2 border-t border-gray-800">
-                                <div class="text-[9px] uppercase tracking-wide text-gray-500 mb-1">Execution</div>
-                                <div class="inline-flex items-center gap-4 text-[11px]">
-                                    <label class="inline-flex items-center gap-1 cursor-pointer text-cyan-300">
-                                        <input type="checkbox" id="bot-exec-demo-{{ bot.id }}" {% if bot.mode == 'DEMO' or bot.mirror_to_demo %}checked{% endif %} onchange="selectExecType({{ bot.id }}, 'demo')" class="accent-cyan-500 cursor-pointer">
-                                        <span>Demo</span>
-                                    </label>
-                                    <label class="inline-flex items-center gap-1 cursor-pointer text-emerald-300">
-                                        <input type="checkbox" id="bot-exec-live-{{ bot.id }}" {% if bot.mode == 'LIVE' or bot.execute_live %}checked{% endif %} onchange="selectExecType({{ bot.id }}, 'live')" class="accent-emerald-500 cursor-pointer">
-                                        <span>Live</span>
-                                    </label>
-                                </div>
-                            </div>
-                            </div>
-                        </td>
-                        <td class="px-2 py-2">
-                            <input type="number" min="0" step="any" id="bot-qty-{{ bot.id }}" value="{{ bot.order_qty|default_if_none:'' }}" placeholder="Qty" class="form-input font-mono !w-full !px-1 !py-0.5 text-[10px]">
-                        </td>
-                        <td class="px-2 py-2 font-mono text-[10px] text-amber-300 whitespace-nowrap" id="bot-brick-{{ bot.id }}" title="Renko brick size (price per brick)">--</td>
-                        <td class="px-2 py-2 font-mono text-[10px] text-cyan-300 whitespace-nowrap" id="bot-price-{{ bot.id }}">--</td>
-                        <td class="px-2 py-2 whitespace-nowrap">
-                            <span id="bot-change-{{ bot.id }}" class="font-mono text-[10px] text-gray-400">--</span>
-                        </td>
-                        <td class="px-1 py-2 text-center">
-                            <button type="button" onclick="showBotSimulate({{ bot.id }}, '{{ bot.symbol|escapejs }}')" class="inline-flex items-center justify-center w-6 h-6 rounded bg-gray-800 hover:bg-gray-700 text-emerald-300 text-[10px] border border-emerald-500/30" title="Show backtest simulation on this page">
-                                <i class="fa-solid fa-chart-line"></i>
-                            </button>
-                        </td>
-                        <td class="px-2 py-2 text-right whitespace-nowrap">
-                            <div class="inline-flex items-center gap-1">
-                                <span id="bot-status-badge-{{ bot.id }}" class="px-1 py-0.5 text-[9px] rounded-full {% if bot.is_active %}bg-emerald-500/10 text-emerald-400 border border-emerald-500/30{% else %}bg-gray-500/10 text-gray-400 border border-gray-500/30{% endif %}">
-                                    {% if bot.is_active %}Active{% else %}Paused{% endif %}
-                                </span>
-                                {% if can_manage %}
-                                <button type="button" onclick="openBotParams({{ bot.id }})" class="px-1 py-1 bg-gray-800 hover:bg-gray-700 text-cyan-300 text-[10px] rounded border border-gray-700" title="Edit parameters">
-                                    <i class="fa-solid fa-gear"></i>
-                                </button>
-                                <button type="button" onclick="saveBotConfig({{ bot.id }})" id="bot-save-btn-{{ bot.id }}" class="px-1 py-1 bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] rounded transition-colors" title="Save bot config">
-                                    <i class="fa-solid fa-floppy-disk"></i>
-                                </button>
-                                <button type="button" onclick="toggleBot({{ bot.id }})" id="bot-toggle-btn-{{ bot.id }}" class="px-1 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 text-[10px] rounded border border-gray-700" title="{% if bot.is_active %}Pause{% else %}Start{% endif %}">
-                                    <i class="fa-solid {% if bot.is_active %}fa-pause{% else %}fa-play{% endif %}"></i>
-                                </button>
-                                {% endif %}
-                            </div>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="8" class="px-4 py-8 text-center text-gray-400">
-                            No bots configured for <strong>{{ account.name }}</strong> yet.
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-                </div>
-            </div>
+<div id="bots" class="glass-card overflow-hidden scroll-mt-24">
+    <div class="px-4 py-2 border-b border-gray-800 bg-[#0d1117]/50 flex items-center justify-between gap-2">
+        <span class="uppercase tracking-wider text-cyan-300 font-semibold text-[10px]"><i class="fa-solid fa-briefcase mr-1.5"></i> Portfolio</span>
+        <span class="text-[10px] font-mono text-gray-500">{{ bots|length }} symbol{{ bots|length|pluralize }}</span>
+    </div>
+    <div class="overflow-x-auto">
+        <table class="w-full text-[11px] text-left">
+            <thead class="bg-[#0d1117]/70 text-[9px] uppercase tracking-wider text-gray-400 border-b border-gray-800">
+                <tr>
+                    <th class="px-4 py-2">Symbol</th>
+                    <th class="px-4 py-2 text-right">Total P&amp;L</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-800/80">
+                {% for bot in bots %}
+                <tr class="hover:bg-gray-800/30 transition-colors">
+                    <td class="px-4 py-2.5">
+                        <div class="flex items-center gap-2">
+                            <span class="font-mono font-semibold text-white">{{ bot.symbol }}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold {% if bot.is_active %}bg-emerald-500/10 text-emerald-400 border border-emerald-500/30{% else %}bg-gray-500/10 text-gray-400 border border-gray-500/30{% endif %}">{% if bot.is_active %}Active{% else %}Paused{% endif %}</span>
+                        </div>
+                    </td>
+                    <td class="px-4 py-2.5 text-right font-mono">
+                        <span class="font-bold {% if bot.closed_pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if bot.closed_pnl >= 0 %}+{% endif %}${{ bot.closed_pnl|floatformat:2 }}</span>
+                        <div class="text-[9px] text-gray-500">{{ bot.closed_trades }} trade{{ bot.closed_trades|pluralize }}</div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="2" class="px-4 py-8 text-center text-gray-400">No symbols configured for <strong>{{ account.name }}</strong> yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
