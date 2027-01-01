@@ -102,7 +102,12 @@
                         <span>Cumulative net return</span>
                         <span class="normal-case tracking-normal">% of capital, after costs</span>
                     </div>
-                    {{ performance.cumulative_svg|safe }}
+                    <div id="perf-chart-wrap" class="relative mt-1">
+                        {{ performance.cumulative_svg|safe }}
+                        <div id="perf-chart-line" class="hidden absolute top-0 bottom-0 w-px bg-cyan-400/60 pointer-events-none"></div>
+                        <div id="perf-chart-tooltip" class="hidden absolute z-20 pointer-events-none rounded-lg border border-slate-700 bg-[#0b1118]/95 px-3 py-2 text-[10px] font-mono text-gray-200 shadow-xl max-w-[200px]"></div>
+                    </div>
+                    {{ performance.points|json_script:"perf-chart-points" }}
                 </div>
 
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5 pt-4 border-t border-gray-800">
@@ -216,3 +221,43 @@
         }
     }
 </script>
+<script>
+(function () {
+    const wrap = document.getElementById('perf-chart-wrap');
+    const tooltip = document.getElementById('perf-chart-tooltip');
+    const line = document.getElementById('perf-chart-line');
+    const dataEl = document.getElementById('perf-chart-points');
+    if (!wrap || !tooltip || !line || !dataEl) return;
+    const points = JSON.parse(dataEl.textContent || '[]');
+    if (!points.length) return;
+    const show = (evt) => {
+        const rect = wrap.getBoundingClientRect();
+        const x = Math.max(0, Math.min(rect.width, evt.clientX - rect.left));
+        const fraction = x / Math.max(1, rect.width);
+        const idx = Math.round(fraction * (points.length - 1));
+        const p = points[idx];
+        if (!p) return;
+        const cum = Number(p.cum) || 0;
+        const pnl = Number(p.pnl) || 0;
+        const cumCls = cum >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        const pnlCls = pnl >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        tooltip.innerHTML = `<div class="text-gray-400">${p.day}</div>
+            <div>Cumulative <span class="${cumCls} font-bold">${cum >= 0 ? '+' : ''}${cum.toFixed(2)}%</span></div>
+            <div>Day P&amp;L <span class="${pnlCls}">${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}</span></div>`;
+        tooltip.classList.remove('hidden');
+        line.classList.remove('hidden');
+        const left = Math.min(rect.width - 8, Math.max(8, x));
+        line.style.left = `${left}px`;
+        let tooltipLeft = left + 10;
+        if (tooltipLeft + 200 > rect.width) tooltipLeft = left - 210;
+        tooltip.style.left = `${Math.max(4, tooltipLeft)}px`;
+        tooltip.style.top = '8px';
+    };
+    wrap.addEventListener('mousemove', show);
+    wrap.addEventListener('mouseleave', () => {
+        tooltip.classList.add('hidden');
+        line.classList.add('hidden');
+    });
+})();
+</script>
+

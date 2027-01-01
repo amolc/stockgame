@@ -79,7 +79,7 @@ def _cumulative_svg(series: list[tuple[date, float, float]], width: int = 760, h
     month_labels = []
     span_days = (series[-1][0] - series[0][0]).days
     if span_days < 90:
-        step = max(1, n // 6)
+        step = max(1, n // 4)
         for i in range(0, n, step):
             month_labels.append((i, series[i][0].strftime("%b %d")))
     else:
@@ -94,6 +94,7 @@ def _cumulative_svg(series: list[tuple[date, float, float]], width: int = 760, h
         f'<svg viewBox="0 0 {width} {height}" class="w-full h-48" preserveAspectRatio="none" role="img" aria-label="Cumulative strategy return">',
         f'<line x1="{pad}" y1="{zero_y:.1f}" x2="{width-pad}" y2="{zero_y:.1f}" stroke="#334155" stroke-width="1"/>',
         f'<path d="{dd_area}" fill="#f87171" fill-opacity="0.10"/>',
+        f'<path d="{area}" fill="#34d399" fill-opacity="0.10"/>',
         f'<path d="{line}" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>',
     ]
     for i, label in month_labels:
@@ -154,6 +155,7 @@ def build_strategy_performance(strategy, capital, months: int = MONTHS) -> dict 
     max_dd = 0.0
     max_dd_day = days[0]
     series = []
+    points = []
     longest_dd = 0
     current_dd_run = 0
     for day, pnl in zip(days, pnls):
@@ -168,7 +170,15 @@ def build_strategy_performance(strategy, capital, months: int = MONTHS) -> dict 
             longest_dd = max(longest_dd, current_dd_run)
         else:
             current_dd_run = 0
-        series.append((day, cum / base_capital * 100.0, dd / base_capital * 100.0))
+        cum_pct = cum / base_capital * 100.0
+        dd_pct = dd / base_capital * 100.0
+        series.append((day, cum_pct, dd_pct))
+        points.append({
+            "day": day.isoformat(),
+            "cum": round(cum_pct, 3),
+            "dd": round(dd_pct, 3),
+            "pnl": round(pnl, 2),
+        })
 
     wins = [p for p in pnls if p > 0]
     losses = [p for p in pnls if p < 0]
@@ -315,6 +325,7 @@ def build_strategy_performance(strategy, capital, months: int = MONTHS) -> dict 
         "profitable_pct": profitable_pct,
         "gain_to_pain": gain_to_pain,
         "cumulative_svg": _cumulative_svg(series),
+        "points": points,
         "heat_weeks": heat_weeks,
         "hist": hist,
         "hist_min": hmin,
