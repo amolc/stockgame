@@ -1,6 +1,58 @@
 <!-- Strategy brief: performance dashboard + overview (rules cards removed) -->
 <div class="px-4 md:px-6 pt-4">
     <section class="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
+        <div class="xl:col-span-1 flex flex-col gap-4">
+            <div class="glass-card p-5 flex flex-col">
+                <div class="flex flex-wrap items-center gap-3">
+                    <a href="{% url 'trading:strategies' %}" class="px-2.5 py-1 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700">
+                        <i class="fa-solid fa-arrow-left mr-1"></i> Strategies
+                    </a>
+                    <h1 class="text-xl font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid {{ strategy.icon }}" style="color:{{ strategy.accent }}"></i> {{ strategy.name }}
+                    </h1>
+                    {% if strategy_stats.bot_count %}
+                    <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Live</span>
+                    {% else %}
+                    <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest rounded bg-gray-800 text-gray-300 border border-gray-700">Research Lab</span>
+                    {% endif %}
+                    <a href="{% url 'trading:strategy_card_image' strategy.slug %}" download="{{ strategy.slug }}-card.svg" class="ml-auto px-2.5 py-1 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-cyan-500/30 flex items-center gap-1.5" title="Download this card as an image">
+                        <i class="fa-solid fa-image"></i> Card image
+                    </a>
+                </div>
+                <p class="text-sm md:text-base text-gray-200 mt-3 font-medium">{{ strategy.tagline }}</p>
+                <p class="text-[11px] font-mono text-gray-500 mt-1">
+                    {{ strategy.timeframe }}{% if strategy_stats.bot_count %} • {{ strategy_stats.bot_count }} bot{{ strategy_stats.bot_count|pluralize }} across {{ strategy_stats.accounts|length }} account{{ strategy_stats.accounts|length|pluralize }}{% endif %}
+                </p>
+
+                <div class="mt-4 pt-4 border-t border-gray-800">
+                    <p class="text-xs text-gray-300 leading-relaxed">{{ strategy.description }}</p>
+                </div>
+
+                <div class="mt-4 pt-4 border-t border-gray-800">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-2">Indicators &amp; inputs</div>
+                    <ul class="grid grid-cols-1 gap-x-5 gap-y-1.5 text-xs text-gray-300 font-mono">
+                        {% for item in strategy.indicators %}
+                        <li class="flex gap-2"><span style="color:{{ strategy.accent }}">▸</span><span>{{ item }}</span></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+
+                <div class="mt-auto pt-5 border-t border-gray-800 flex flex-wrap items-center gap-3">
+                    {% if user.is_authenticated %}
+                    <button type="button" id="copy-strategy-btn" onclick="openCopyStrategyModal()" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs rounded-lg transition-colors flex items-center gap-1.5">
+                        <i class="fa-solid fa-copy"></i> Copy to My Portfolio
+                    </button>
+                    {% else %}
+                    <a href="/login/?next={{ request.path|urlencode }}" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs rounded-lg transition-colors flex items-center gap-1.5">
+                        <i class="fa-solid fa-copy"></i> Copy Portfolio
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+            {% if bots %}
+            {% include 'trading/_bots_table.html' %}
+            {% endif %}
+        </div>
         <div class="xl:col-span-2 flex flex-col gap-4">
             {% if performance %}
             <div class="glass-card p-5">
@@ -117,58 +169,6 @@
             {% endif %}
         </div>
 
-        <div class="xl:col-span-1 flex flex-col gap-4">
-            <div class="glass-card p-5 flex flex-col">
-                <div class="flex flex-wrap items-center gap-3">
-                    <a href="{% url 'trading:strategies' %}" class="px-2.5 py-1 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700">
-                        <i class="fa-solid fa-arrow-left mr-1"></i> Strategies
-                    </a>
-                    <h1 class="text-xl font-bold text-white flex items-center gap-2">
-                        <i class="fa-solid {{ strategy.icon }}" style="color:{{ strategy.accent }}"></i> {{ strategy.name }}
-                    </h1>
-                    {% if strategy_stats.bot_count %}
-                    <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Live</span>
-                    {% else %}
-                    <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest rounded bg-gray-800 text-gray-300 border border-gray-700">Research Lab</span>
-                    {% endif %}
-                    <a href="{% url 'trading:strategy_card_image' strategy.slug %}" download="{{ strategy.slug }}-card.svg" class="ml-auto px-2.5 py-1 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-cyan-500/30 flex items-center gap-1.5" title="Download this card as an image">
-                        <i class="fa-solid fa-image"></i> Card image
-                    </a>
-                </div>
-                <p class="text-sm md:text-base text-gray-200 mt-3 font-medium">{{ strategy.tagline }}</p>
-                <p class="text-[11px] font-mono text-gray-500 mt-1">
-                    {{ strategy.timeframe }}{% if strategy_stats.bot_count %} • {{ strategy_stats.bot_count }} bot{{ strategy_stats.bot_count|pluralize }} across {{ strategy_stats.accounts|length }} account{{ strategy_stats.accounts|length|pluralize }}{% endif %}
-                </p>
-
-                <div class="mt-4 pt-4 border-t border-gray-800">
-                    <p class="text-xs text-gray-300 leading-relaxed">{{ strategy.description }}</p>
-                </div>
-
-                <div class="mt-4 pt-4 border-t border-gray-800">
-                    <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-2">Indicators &amp; inputs</div>
-                    <ul class="grid grid-cols-1 gap-x-5 gap-y-1.5 text-xs text-gray-300 font-mono">
-                        {% for item in strategy.indicators %}
-                        <li class="flex gap-2"><span style="color:{{ strategy.accent }}">▸</span><span>{{ item }}</span></li>
-                        {% endfor %}
-                    </ul>
-                </div>
-
-                <div class="mt-auto pt-5 border-t border-gray-800 flex flex-wrap items-center gap-3">
-                    {% if user.is_authenticated %}
-                    <button type="button" id="copy-strategy-btn" onclick="openCopyStrategyModal()" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs rounded-lg transition-colors flex items-center gap-1.5">
-                        <i class="fa-solid fa-copy"></i> Copy to My Portfolio
-                    </button>
-                    {% else %}
-                    <a href="/login/?next={{ request.path|urlencode }}" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs rounded-lg transition-colors flex items-center gap-1.5">
-                        <i class="fa-solid fa-copy"></i> Copy Portfolio
-                    </a>
-                    {% endif %}
-                </div>
-            </div>
-            {% if bots %}
-            {% include 'trading/_bots_table.html' %}
-            {% endif %}
-        </div>
     </section>
 </div>
 {% include 'trading/_copy_strategy_modal.html' %}
