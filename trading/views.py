@@ -1090,6 +1090,13 @@ def trades_view(request):
             )
         else:
             trade.strategy_url = reverse("trading:strategies")
+        trade.url_symbol = (
+            trade.symbol[:-4] if (trade.symbol or "").upper().endswith("USDT")
+            else (trade.symbol or "").upper()
+        )
+        trade.article_url = reverse(
+            "trading:trade_article", args=[trade.id, trade.url_symbol, trade.side]
+        )
         trade.chart_svg = mark_safe(trade_sparkline_svg(trade))
         trade.duration_text = trade.duration_display
 

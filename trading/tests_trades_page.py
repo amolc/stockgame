@@ -52,10 +52,20 @@ class WinningTradesPageTests(TestCase):
         self.assertContains(resp, "SOXLUSDT")
         self.assertNotContains(resp, "SLOWUSDT")
 
-    def test_renders_strategy_link_and_sparkline(self):
+    def test_renders_article_link_and_sparkline(self):
         resp = self.client.get(reverse("trading:trades"))
-        self.assertContains(resp, "/strategies/stddev/SOXLUSDT/")
+        self.assertContains(resp, "/articles/trades/")
         self.assertContains(resp, "<svg")
+
+    def test_trade_article_page(self):
+        trade = Trade.objects.filter(symbol="SOXLUSDT").first()
+        resp = self.client.get(
+            reverse("trading:trade_article", args=[trade.id, "SOXL", "LONG"])
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Trade breakdown")
+        self.assertContains(resp, "/strategies/stddev/SOXLUSDT/")
+        self.assertContains(resp, "trade-chart-host")
 
 
 class TradeChartApiTests(TestCase):

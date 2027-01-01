@@ -9,8 +9,9 @@ from xml.sax.saxutils import escape
 
 from django.contrib.auth import get_user_model, login
 from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.html import mark_safe
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
@@ -25,8 +26,8 @@ from trading.content import (
     load_articles,
     load_learn,
 )
-from trading.models import ContactInquiry
-from trading.strategy_catalog import all_strategies
+from trading.models import ContactInquiry, Trade
+from trading.strategy_catalog import all_strategies, strategy_for_type
 
 
 def _canonical(request, path: str) -> str:
@@ -87,6 +88,7 @@ def articles_view(request):
         "articles": items,
         "categories": categories,
         "active_category": active,
+        "trade_articles": _recent_trade_articles(),
     }
     return render(request, "trading/articles.html", context)
 
@@ -116,6 +118,103 @@ def article_detail_view(request, slug: str):
         "related_articles": [a for a in load_articles() if a["slug"] != item["slug"]][:3],
     }
     return render(request, "trading/article.html", context)
+
+
+def _trade_base_symbol(symbol: str) -> str:
+    value = (symbol or "").upper()
+    return value[:-4] if value.endswith("USDT") else value
+
+
+def _recent_trade_articles(limit: int = 6):
+    rows = []
+    qs = (
+        Trade.objects.filter(status="CLOSED", pnl_pct__gt=1.0)
+        .select_related("bot_config", "bot_config__account", "strategy")
+        .order_by("-exit_time")[:limit]
+    )
+    for trade in qs:
+        strategy = strategy_for_type(
+            trade.bot_config.strategy_type if trade.bot_config_id else None
+        )
+        rows.append({
+            "trade": trade,
+            "symbol": trade.symbol,
+            "side": trade.side,
+            "pnl_pct": trade.pnl_pct,
+            "pnl": trade.pnl,
+            "date": trade.exit_time,
+            "strategy_name": strategy.name if strategy else (
+                trade.bot_config.get_strategy_type_display() if trade.bot_config_id else ""
+            ),
+            "url": reverse(
+                "trading:trade_article",
+                args=[trade.id, _trade_base_symbol(trade.symbol), trade.side],
+            ),
+        })
+    return rows
+
+
+def trade_article_view(request, trade_id: int, symbol: str, side: str):
+    """Article-style breakdown of a single closed winning trade."""
+    from trading.services.trade_close_alerts import _bot_summary
+    from trading.trade_cards import trade_sparkline_svg
+
+    trade = get_object_or_404(
+        Trade.objects.select_related("bot_config", "bot_config__account", "strategy"),
+        id=trade_id,
+    )
+    if trade.status != "CLOSED":
+        raise Http404("Trade is not closed")
+    base_symbol = _trade_base_symbol(trade.symbol)
+    canonical_path = f"/articles/trades/{trade.id}/{base_symbol}/{trade.side}/"
+    if (symbol or "").upper() != base_symbol or (side or "").upper() != trade.side.upper():
+        return redirect(canonical_path)
+    strategy = strategy_for_type(
+        trade.bot_config.strategy_type if trade.bot_config_id else None
+    )
+    strategy_name = strategy.name if strategy else (
+        trade.bot_config.get_strategy_type_display() if trade.bot_config_id else ""
+    )
+    pnl = float(trade.pnl or 0)
+    pnl_pct = float(trade.pnl_pct or 0)
+    result = "WIN" if pnl > 0 else ("LOSS" if pnl < 0 else "BREAKEVEN")
+    summary = _bot_summary(trade.bot_config) if trade.bot_config_id else None
+    strategy_url = (
+        reverse("trading:strategy_symbol", args=[strategy.slug, trade.symbol])
+        if strategy else reverse("trading:strategies")
+    )
+    canonical_url = _canonical(request, canonical_path)
+    json_ld = {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": f"Trade #{trade.id} · {trade.symbol} {trade.side}",
+        "description": (
+            f"{trade.symbol} {trade.side} closed at {result.lower()} "
+            f"{pnl_pct:+.2f}% using {strategy_name}."
+        ),
+        "datePublished": trade.exit_time.isoformat() if trade.exit_time else None,
+        "author": {"@type": "Organization", "name": "QuantBots Research"},
+        "publisher": {"@type": "Organization", "name": "QuantBots.co"},
+        "mainEntityOfPage": canonical_url,
+    }
+    return render(request, "trading/trade_article.html", {
+        "trade": trade,
+        "strategy": strategy,
+        "strategy_name": strategy_name,
+        "strategy_url": strategy_url,
+        "result": result,
+        "pnl": pnl,
+        "pnl_pct": pnl_pct,
+        "summary": summary,
+        "trade_chart_svg": mark_safe(trade_sparkline_svg(trade)),
+        "canonical_url": canonical_url,
+        "page_title": f"Trade #{trade.id} · {trade.symbol} {trade.side} | QuantBots.co",
+        "meta_description": (
+            f"{trade.symbol} {trade.side} trade closed {result.lower()} "
+            f"{pnl_pct:+.2f}% after {trade.duration_display} with {strategy_name}."
+        ),
+        "json_ld": json.dumps(json_ld),
+    })
 
 
 def learn_view(request):

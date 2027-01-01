@@ -1,9 +1,12 @@
 from django.urls import path
+from django.views.generic import RedirectView
 from trading import content_views, views
 
 app_name = 'trading'
 
 urlpatterns = [
+    path('articles/trades/', RedirectView.as_view(pattern_name='trading:trades', permanent=False)),
+    path('articles/trades/<int:trade_id>/<str:symbol>/<str:side>/', content_views.trade_article_view, name='trade_article'),
     path('articles/', content_views.articles_view, name='articles'),
     path('articles/<slug:slug>/', content_views.article_detail_view, name='article'),
     path('learn/', content_views.learn_view, name='learn'),
