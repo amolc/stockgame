@@ -54,6 +54,20 @@
             },
             paneViews: () => views,
             updateAllViews() {},
+            autoscaleInfo() {
+                const levels = zone.levels;
+                if (!levels) return null;
+                const values = [levels.entry, levels.stop, levels.target].filter(
+                    (value) => value != null && Number.isFinite(Number(value))
+                );
+                if (!values.length) return null;
+                return {
+                    priceRange: {
+                        minValue: Math.min(...values),
+                        maxValue: Math.max(...values),
+                    },
+                };
+            },
             setLevels(levels) {
                 zone.levels = levels;
                 if (zone.requestUpdate) zone.requestUpdate();
