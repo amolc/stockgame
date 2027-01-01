@@ -55,8 +55,11 @@ def _cumulative_svg(series: list[tuple[date, float, float]], width: int = 760, h
     pad = 10
     values = [cum for _, cum, _ in series]
     dds = [dd for _, _, dd in series]
-    vmin = min(0.0, min(values), min(dds))
-    vmax = max(0.0, max(values))
+    raw_min = min(0.0, min(values), min(dds))
+    raw_max = max(0.0, max(values))
+    raw_span = max(1e-6, raw_max - raw_min)
+    vmin = raw_min - raw_span * 0.12
+    vmax = raw_max + raw_span * 0.12
     span = max(1e-6, vmax - vmin)
     n = len(series)
     step = (width - 2 * pad) / max(1, n - 1)
@@ -90,7 +93,7 @@ def _cumulative_svg(series: list[tuple[date, float, float]], width: int = 760, h
     parts = [
         f'<svg viewBox="0 0 {width} {height}" class="w-full h-48" preserveAspectRatio="none" role="img" aria-label="Cumulative strategy return">',
         f'<line x1="{pad}" y1="{zero_y:.1f}" x2="{width-pad}" y2="{zero_y:.1f}" stroke="#334155" stroke-width="1"/>',
-        f'<path d="{dd_area}" fill="#f87171" fill-opacity="0.12"/>',
+        f'<path d="{dd_area}" fill="#f87171" fill-opacity="0.10"/>',
         f'<path d="{line}" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>',
     ]
     for i, label in month_labels:
