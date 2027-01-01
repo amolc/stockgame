@@ -2404,7 +2404,7 @@ def _bot_strategy_payload(bot):
         ]
 
     default_qty = float(bot.order_qty) if bot.order_qty else ''
-    if (bot.symbol or '').upper() == 'BTCUSDT':
+    if not default_qty and (bot.symbol or '').upper() == 'BTCUSDT':
         default_qty = 1.0
     param_fields.append({
         'key': 'qty',
@@ -3854,13 +3854,10 @@ def api_bot_simulate_view(request, bot_id: int):
         last_close = float(df['close'].iloc[-1]) if len(df) else 0.0
         qty = pick_float('qty', 0.0)
         if qty <= 0:
-            if (bot.symbol or '').upper() == 'BTCUSDT':
-                qty = 1.0
-            else:
-                qty = (
-                    float(bot.order_qty) if bot.order_qty
-                    else ((float(bot.order_amount_usdt) / last_close) if last_close else 1.0)
-                )
+            qty = (
+                float(bot.order_qty) if bot.order_qty
+                else ((float(bot.order_amount_usdt) / last_close) if last_close else 1.0)
+            )
         fee_pct = float(bot.fee_pct)
         chart_len = len(df)
 
