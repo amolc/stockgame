@@ -673,7 +673,7 @@
             const iframe = document.getElementById('trade-chart-iframe');
             const title = document.getElementById('trade-chart-title');
             const mkt = market || 'futures';
-            iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market=${encodeURIComponent(mkt)}&track=0`;
+            iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market=${encodeURIComponent(mkt)}&track=0&nav=0`;
             if (title) title.textContent = `Trade Chart — Bot #${botId}`;
             modal.style.display = 'flex';
         }

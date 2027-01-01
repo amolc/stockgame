@@ -205,7 +205,7 @@
             <div class="glass-card overflow-hidden flex flex-col h-[780px]">
             {% if bots %}
             <iframe id="replay-iframe"
-                    src="{% url 'trading:bot_trades_chart' bots.0.id %}?at=end&live=1&market={{ account.market|default:'futures' }}{% if bot_kpi %}&embed=1{% endif %}&track=0&v={{ sim_asset_version }}"
+                    src="{% url 'trading:bot_trades_chart' bots.0.id %}?at=end&live=1&market={{ account.market|default:'futures' }}{% if bot_kpi %}&embed=1{% endif %}&track=0&nav=0&v={{ sim_asset_version }}"
                     title="Executed Trades Replay"
                     class="w-full flex-1 border-0 bg-[#05080c]"></iframe>
             {% else %}
@@ -992,7 +992,7 @@
         function selectReplayBot(botId, btn) {
             const iframe = document.getElementById('replay-iframe');
             if (iframe) {
-                iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market={{ account.market|default:'futures' }}${HAS_BOT_KPI ? '&embed=1' : ''}&track=0${SIM_ASSET_VERSION ? `&v=${SIM_ASSET_VERSION}` : ''}`;
+                iframe.src = `/bots/${botId}/trades-chart/?at=end&live=1&market={{ account.market|default:'futures' }}${HAS_BOT_KPI ? '&embed=1' : ''}&track=0&nav=0${SIM_ASSET_VERSION ? `&v=${SIM_ASSET_VERSION}` : ''}`;
                 iframe.title = 'Executed Trades Replay';
             }
             document.querySelectorAll('.replay-bot-pill').forEach(el => {
@@ -1011,7 +1011,7 @@
         function showBotSimulate(botId, symbol) {
             const iframe = document.getElementById('replay-iframe');
             if (!iframe) return;
-            iframe.src = `/bots/${botId}/simulate/?track=0`;
+            iframe.src = `/bots/${botId}/simulate/?track=0&nav=0`;
             iframe.title = symbol ? `Strategy Simulation - ${symbol}` : 'Strategy Simulation';
             if (iframe.scrollIntoView) {
                 iframe.scrollIntoView({ behavior: 'smooth', block: 'center' });
