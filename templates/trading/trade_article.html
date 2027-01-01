@@ -1,6 +1,10 @@
 {% extends "trading/public_base.html" %}
 
+{% block og_type %}article{% endblock %}
+
 {% block head_extra %}
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="keywords" content="{{ seo_keywords }}">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 {% endblock %}
 
@@ -39,6 +43,21 @@
                 <a href="https://www.linkedin.com/sharing/share-offsite/?url={{ canonical_url|urlencode }}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-[#1a202c] border border-slate-700 text-[11px] font-mono text-slate-300 hover:text-white hover:border-cyan-500/60" title="Share on LinkedIn">LinkedIn</a>
                 <button type="button" onclick="copyShareLink(this)" data-share-url="{{ canonical_url }}" class="px-3 py-1.5 rounded-lg bg-[#1a202c] border border-slate-700 text-[11px] font-mono text-slate-300 hover:text-white hover:border-cyan-500/60" title="Copy link">Copy link</button>
             </div>
+        </div>
+    </div>
+</section>
+
+<section class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+    <div class="rounded-xl border border-slate-800 bg-[#1a202c] p-5">
+        <h2 class="text-xl font-bold text-white">{{ trade.symbol }} price outlook and key levels</h2>
+        <p class="text-sm text-slate-300 mt-2 leading-relaxed">{{ outlook_text }}</p>
+        <div class="flex flex-wrap gap-2 mt-4 text-[10px] font-mono">
+            <span class="px-2 py-1 rounded border {% if trade.side == 'SHORT' %}bg-rose-500/10 text-rose-300 border-rose-500/30{% else %}bg-emerald-500/10 text-emerald-300 border-emerald-500/30{% endif %}">{{ trade.side }} bias</span>
+            <span class="px-2 py-1 rounded border border-slate-700 text-slate-300">Entry {{ trade.entry_price|floatformat:2 }}</span>
+            <span class="px-2 py-1 rounded border border-rose-500/30 text-rose-300">Stop {% if stop_price is not None %}{{ stop_price|floatformat:2 }}{% else %}—{% endif %}</span>
+            <span class="px-2 py-1 rounded border border-emerald-500/30 text-emerald-300">Target {% if target_price is not None %}{{ target_price|floatformat:2 }}{% else %}—{% endif %}</span>
+            {% if risk_pct is not None %}<span class="px-2 py-1 rounded border border-slate-700 text-slate-300">Risk {{ risk_pct|floatformat:2 }}%</span>{% endif %}
+            {% if target_pct is not None %}<span class="px-2 py-1 rounded border border-slate-700 text-slate-300">Target {{ target_pct|floatformat:2 }}%</span>{% endif %}
         </div>
     </div>
 </section>
@@ -102,6 +121,43 @@
             </div>
         </aside>
     </div>
+</section>
+
+<section class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
+    <h2 class="text-xl font-bold text-white">{{ trade.symbol }} trade FAQ</h2>
+    <div class="mt-4 space-y-2">
+        {% for item in faq %}
+        <details class="rounded-lg border border-slate-800 bg-[#1a202c] p-4">
+            <summary class="cursor-pointer text-sm font-semibold text-white">{{ item.q }}</summary>
+            <p class="text-xs text-slate-300 mt-2 leading-relaxed">{{ item.a }}</p>
+        </details>
+        {% endfor %}
+    </div>
+</section>
+
+{% if related_trades %}
+<section class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
+    <h2 class="text-xl font-bold text-white">Related trade breakdowns</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+        {% for r in related_trades %}
+        <a href="{{ r.url }}" class="rounded-lg border border-slate-800 bg-[#1a202c] p-4 hover:border-orange-500/60 transition-colors">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-bold text-white">{{ r.symbol }} <span class="text-[9px] px-1.5 py-0.5 rounded {% if r.side == 'SHORT' %}bg-rose-500/15 text-rose-300{% else %}bg-emerald-500/15 text-emerald-300{% endif %}">{{ r.side }}</span></span>
+                <span class="text-sm font-mono text-emerald-400">+{{ r.pnl_pct|floatformat:2 }}%</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-1">{{ r.strategy_name }}</div>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<section class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+    <p class="text-[10px] text-slate-500 leading-relaxed">
+        This trade breakdown is for research and transparency. It is not financial advice or a prediction.
+        Backtests and past performance do not guarantee future results; leveraged trading involves risk of loss.
+        <a href="/legal/risk-disclaimer/" class="text-slate-400 underline hover:text-orange-400">Read the risk disclaimer</a>.
+    </p>
 </section>
 {% endblock %}
 

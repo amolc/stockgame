@@ -69,4 +69,5 @@ urlpatterns = [
     path('api/bot/create/', views.create_bot_view, name='create_bot'),
     path('api/bot/<int:bot_id>/update/', views.update_bot_view, name='update_bot'),
     path('api/bot/<int:bot_id>/toggle/', views.toggle_bot_view, name='toggle_bot'),
+    path('<str:key>.txt', content_views.indexnow_key_view),
 ]

@@ -66,6 +66,31 @@ class WinningTradesPageTests(TestCase):
             f"/articles/trades/{trade.id}/SOXL/LONG/",
         )
 
+    def test_sitemap_includes_trade_articles(self):
+        trade = Trade.objects.filter(symbol="SOXLUSDT").first()
+        resp = self.client.get("/sitemap.xml")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, f"/articles/trades/{trade.id}/SOXL/LONG/")
+        self.assertContains(resp, "<lastmod>")
+
+    def test_indexnow_key_file(self):
+        from django.test import override_settings
+
+        with override_settings(INDEXNOW_KEY="abc123"):
+            resp = self.client.get("/abc123.txt")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.content.decode(), "abc123")
+            self.assertEqual(self.client.get("/wrong.txt").status_code, 404)
+
+    def test_trade_article_has_seo_content(self):
+        trade = Trade.objects.filter(symbol="SOXLUSDT").first()
+        resp = self.client.get(
+            reverse("trading:trade_article", args=[trade.id, "SOXL", "LONG"])
+        )
+        self.assertContains(resp, "price outlook and key levels")
+        self.assertContains(resp, "FAQPage")
+        self.assertContains(resp, "BreadcrumbList")
+
     def test_trade_article_page(self):
         trade = Trade.objects.filter(symbol="SOXLUSDT").first()
         resp = self.client.get(

@@ -595,6 +595,18 @@ def trade_open_emails_task() -> dict:
 
 
 @shared_task
+def sitemap_refresh_task() -> dict:
+    """Refresh the sitemap and submit recent trade URLs to IndexNow."""
+    from trading.services.search_indexing import refresh_sitemap_and_index
+
+    try:
+        return refresh_sitemap_and_index()
+    except Exception as exc:
+        logger.exception("Sitemap refresh task failed: %s", exc)
+        return {"indexnow": f"error: {exc}"}
+
+
+@shared_task
 def trade_close_emails_task() -> dict:
     """Email a chart + summary for every newly closed trade."""
     from trading.services.trade_close_alerts import send_trade_close_emails

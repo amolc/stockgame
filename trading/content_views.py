@@ -8,6 +8,7 @@ from email.utils import formatdate
 from xml.sax.saxutils import escape
 
 from django.contrib.auth import get_user_model, login
+from django.db.models import Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -125,6 +126,13 @@ def _trade_base_symbol(symbol: str) -> str:
     return value[:-4] if value.endswith("USDT") else value
 
 
+def _trade_article_path(trade) -> str:
+    return reverse(
+        "trading:trade_article",
+        args=[trade.id, _trade_base_symbol(trade.symbol), trade.side],
+    )
+
+
 def _recent_trade_articles(limit: int = 6):
     rows = []
     qs = (
@@ -146,10 +154,7 @@ def _recent_trade_articles(limit: int = 6):
             "strategy_name": strategy.name if strategy else (
                 trade.bot_config.get_strategy_type_display() if trade.bot_config_id else ""
             ),
-            "url": reverse(
-                "trading:trade_article",
-                args=[trade.id, _trade_base_symbol(trade.symbol), trade.side],
-            ),
+            "url": _trade_article_path(trade),
         })
     return rows
 
@@ -217,36 +222,214 @@ def trade_article_view(request, trade_id: int, symbol: str, side: str):
     )
     canonical_url = _canonical(request, canonical_path)
     status_word = "open" if is_open else result.lower()
-    json_ld = {
-        "@context": "https://schema.org",
-        "@type": "Article",
-        "headline": f"{'Open ' if is_open else ''}Trade #{trade.id} · {trade.symbol} {trade.side}",
-        "description": (
-            f"{trade.symbol} {trade.side} trade {status_word} "
-            f"{pnl_pct:+.2f}% using {strategy_name}."
-        ),
-        "datePublished": (
-            trade.entry_time.isoformat() if is_open and trade.entry_time
-            else (trade.exit_time.isoformat() if trade.exit_time else None)
-        ),
-        "author": {"@type": "Organization", "name": "QuantBots Research"},
-        "publisher": {"@type": "Organization", "name": "QuantBots.co"},
-        "mainEntityOfPage": canonical_url,
-    }
+
     def money(value):
         return f"${value:,.2f}" if value is not None else "--"
 
+    risk_pct = abs(entry - stop_price) / entry * 100.0 if stop_price and entry else None
+    target_pct = abs(target_price - entry) / entry * 100.0 if target_price and entry else None
+    base_symbol = _trade_base_symbol(trade.symbol)
+    bias_word = "long" if trade.side == "LONG" else "short"
+    hold_word = "above" if trade.side == "LONG" else "below"
+
+    if is_open:
+        outlook_text = (
+            f"{trade.symbol} is {bias_word} from {money(entry)} under the {strategy_name} "
+            f"model. The setup targets {money(target_price)} with a stop at {money(stop_price)}"
+            + (f" ({risk_pct:.2f}% risk from entry)" if risk_pct is not None else "")
+            + f". Price is currently {money(current_price)} ({pnl_pct:+.2f}%). "
+            f"The trade remains valid while price holds {hold_word} the stop; a close beyond it invalidates the setup."
+        )
+        faq = [
+            {
+                "q": f"What is the {trade.symbol} trade setup today?",
+                "a": (
+                    f"The {strategy_name} strategy is {bias_word} {trade.symbol} from {money(entry)} "
+                    f"with a stop at {money(stop_price)} and a target/trail at {money(target_price)}. "
+                    f"Current price is {money(current_price)} and unrealized P&L is {pnl_pct:+.2f}%."
+                ),
+            },
+            {
+                "q": f"Where will {trade.symbol} go today?",
+                "a": (
+                    "QuantBots does not predict price. The setup stays valid while price holds "
+                    f"{hold_word} the stop at {money(stop_price)}; a close beyond it invalidates the trade. "
+                    f"The target/trail is {money(target_price)}."
+                ),
+            },
+            {
+                "q": f"What is the risk on this {trade.symbol} trade?",
+                "a": (
+                    f"The stop is {money(stop_price)}"
+                    + (f", {risk_pct:.2f}% from the entry at {money(entry)}" if risk_pct is not None else "")
+                    + f". The target/trail is {money(target_price)}"
+                    + (f" ({target_pct:.2f}% from entry)" if target_pct is not None else "")
+                    + "."
+                ),
+            },
+            {
+                "q": f"Which strategy produced this {trade.symbol} trade?",
+                "a": f"{strategy_name}. The public strategy page documents the exact rules and live stats.",
+            },
+        ]
+    else:
+        outlook_text = (
+            f"{trade.symbol} completed a {trade.side} trade from {money(entry)} to {money(exit_price)}, "
+            f"a {result.lower()} of {pnl_pct:+.2f}% over {trade.duration_display}. "
+            f"The strategy's stop was {money(stop_price)} and the target/trail was {money(target_price)}. "
+            "This is a historical, verified trade result - not a prediction."
+        )
+        faq = [
+            {
+                "q": f"What was the {trade.symbol} trade result?",
+                "a": (
+                    f"The {strategy_name} strategy closed a {bias_word} {trade.symbol} trade at "
+                    f"{money(exit_price)} for {pnl_pct:+.2f}% ({result.lower()}) after {trade.duration_display}. "
+                    f"Entry was {money(entry)} and the stop was {money(stop_price)}."
+                ),
+            },
+            {
+                "q": f"Where did {trade.symbol} go during this trade?",
+                "a": (
+                    f"Price moved from {money(entry)} to {money(exit_price)} over {trade.duration_display}. "
+                    f"The target/trail was {money(target_price)} and the stop was {money(stop_price)}. "
+                    "This article records the completed trade, not a forecast."
+                ),
+            },
+            {
+                "q": f"What was the risk on this {trade.symbol} trade?",
+                "a": (
+                    f"The stop was {money(stop_price)}"
+                    + (f", {risk_pct:.2f}% from the entry at {money(entry)}" if risk_pct is not None else "")
+                    + f". The target/trail was {money(target_price)}"
+                    + (f" ({target_pct:.2f}% from entry)" if target_pct is not None else "")
+                    + "."
+                ),
+            },
+            {
+                "q": f"Which strategy produced this {trade.symbol} trade?",
+                "a": f"{strategy_name}. The public strategy page documents the exact rules and live stats.",
+            },
+        ]
+
+    keywords = ", ".join([
+        trade.symbol,
+        f"{base_symbol} price",
+        f"{base_symbol} price today",
+        f"{base_symbol} trade setup",
+        f"{base_symbol} prediction",
+        f"{trade.symbol} {trade.side.lower()}",
+        strategy_name,
+        "Binance futures",
+        "quant trading",
+        "AI trading strategy",
+    ])
+
+    related = []
+    if trade.bot_config_id:
+        related_qs = (
+            Trade.objects.filter(status="CLOSED", pnl_pct__gt=1.0)
+            .exclude(id=trade.id)
+            .filter(
+                Q(symbol=trade.symbol)
+                | Q(bot_config__strategy_type=trade.bot_config.strategy_type)
+            )
+            .select_related("bot_config")
+            .order_by("-exit_time")[:4]
+        )
+        for rt in related_qs:
+            rs = strategy_for_type(rt.bot_config.strategy_type if rt.bot_config_id else None)
+            related.append({
+                "symbol": rt.symbol,
+                "side": rt.side,
+                "pnl_pct": rt.pnl_pct,
+                "url": _trade_article_path(rt),
+                "strategy_name": rs.name if rs else (
+                    rt.bot_config.get_strategy_type_display() if rt.bot_config_id else ""
+                ),
+            })
+
+    published = (
+        trade.entry_time.isoformat() if is_open and trade.entry_time
+        else (trade.exit_time.isoformat() if trade.exit_time else None)
+    )
+    modified = (
+        datetime.now(dt_timezone.utc).isoformat() if is_open
+        else (trade.exit_time.isoformat() if trade.exit_time else published)
+    )
+    image_url = request.build_absolute_uri("/static/trading/og-cover.jpg")
+    article_ld = {
+        "@type": "Article",
+        "headline": (
+            f"{trade.symbol} {trade.side} trade setup - entry, target and stop"
+            if is_open else
+            f"{trade.symbol} {trade.side} trade closed {result.lower()} {pnl_pct:+.2f}%"
+        ),
+        "description": (
+            f"{trade.symbol} price outlook and key levels: {trade.side.lower()} entry {money(entry)}, "
+            f"stop {money(stop_price)}, target/trail {money(target_price)}. "
+            f"{strategy_name} on QuantBots.co."
+        ),
+        "datePublished": published,
+        "dateModified": modified,
+        "author": {"@type": "Organization", "name": "QuantBots Research"},
+        "publisher": {"@type": "Organization", "name": "QuantBots.co"},
+        "mainEntityOfPage": canonical_url,
+        "image": image_url,
+        "articleSection": "Trade breakdowns",
+        "keywords": keywords,
+        "isAccessibleForFree": True,
+        "about": {"@type": "FinancialProduct", "name": trade.symbol},
+    }
+    breadcrumb_ld = {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Home", "item": request.build_absolute_uri("/")},
+            {"@type": "ListItem", "position": 2, "name": "Articles", "item": request.build_absolute_uri("/articles/")},
+            {"@type": "ListItem", "position": 3, "name": "Trade breakdowns", "item": request.build_absolute_uri("/trades/")},
+            {"@type": "ListItem", "position": 4, "name": f"Trade #{trade.id} {trade.symbol} {trade.side}", "item": canonical_url},
+        ],
+    }
+    faq_ld = {
+        "@type": "FAQPage",
+        "mainEntity": [
+            {
+                "@type": "Question",
+                "name": item["q"],
+                "acceptedAnswer": {"@type": "Answer", "text": item["a"]},
+            }
+            for item in faq
+        ],
+    }
+    json_ld = {
+        "@context": "https://schema.org",
+        "@graph": [article_ld, breadcrumb_ld, faq_ld],
+    }
+
     if is_open:
         share_text = (
-            f"{trade.symbol} {trade.side} signal · entry {money(entry)} · "
-            f"target {money(target_price)} · stop {money(stop_price)} · "
+            f"{trade.symbol} {trade.side} signal - entry {money(entry)} - "
+            f"target {money(target_price)} - stop {money(stop_price)} - "
             f"open {pnl_pct:+.2f}%"
         )
     else:
         share_text = (
-            f"{trade.symbol} {trade.side} trade closed {result.lower()} {pnl_pct:+.2f}% · "
-            f"entry {money(entry)} · exit {money(exit_price)}"
+            f"{trade.symbol} {trade.side} trade closed {result.lower()} {pnl_pct:+.2f}% - "
+            f"entry {money(entry)} - exit {money(exit_price)}"
         )
+
+    page_title = (
+        f"{trade.symbol} {trade.side} trade setup: entry, target & stop | QuantBots.co"
+        if is_open else
+        f"{trade.symbol} {trade.side} trade closed {result.lower()} {pnl_pct:+.2f}% | QuantBots.co"
+    )
+    meta_description = (
+        f"{trade.symbol} price outlook and key levels: entry {money(entry)}, stop {money(stop_price)}, "
+        f"target {money(target_price)}. {strategy_name} live trade on QuantBots.co."
+        if is_open else
+        f"{trade.symbol} {trade.side} trade from {money(entry)} to {money(exit_price)} "
+        f"({pnl_pct:+.2f}%). Entry, exit, stop, target, chart and {strategy_name} rules."
+    )
     return render(request, "trading/trade_article.html", {
         "trade": trade,
         "strategy": strategy,
@@ -261,17 +444,19 @@ def trade_article_view(request, trade_id: int, symbol: str, side: str):
         "current_price": current_price,
         "stop_price": stop_price,
         "target_price": target_price,
+        "risk_pct": risk_pct,
+        "target_pct": target_pct,
+        "bias_word": bias_word,
+        "outlook_text": outlook_text,
+        "faq": faq,
+        "related_trades": related,
         "summary": summary,
         "share_text": share_text,
+        "seo_keywords": keywords,
         "trade_chart_svg": mark_safe(trade_sparkline_svg(trade)),
         "canonical_url": canonical_url,
-        "page_title": (
-            f"{'Open ' if is_open else ''}Trade #{trade.id} · {trade.symbol} {trade.side} | QuantBots.co"
-        ),
-        "meta_description": (
-            f"{trade.symbol} {trade.side} trade {status_word} "
-            f"{pnl_pct:+.2f}% after {trade.duration_display} with {strategy_name}."
-        ),
+        "page_title": page_title,
+        "meta_description": meta_description,
         "json_ld": json.dumps(json_ld),
     })
 
@@ -744,7 +929,7 @@ def signup_view(request):
     return render(request, "trading/signup.html", context)
 
 
-def public_urls(request) -> list[tuple[str, str, str]]:
+def public_urls(request) -> list[tuple]:
     """Return (url, changefreq, priority) for every indexable public page."""
     urls = [
         ("/", "daily", "1.0"),
@@ -766,6 +951,42 @@ def public_urls(request) -> list[tuple[str, str, str]]:
     ]
     for strategy in all_strategies():
         urls.append((f"/strategies/{strategy.slug}/", "daily", "0.8"))
+    for trade in (
+        Trade.objects.filter(status="OPEN")
+        .select_related("bot_config")
+        .order_by("-entry_time")[:200]
+    ):
+        strategy = strategy_for_type(
+            trade.bot_config.strategy_type if trade.bot_config_id else None
+        )
+        if strategy is None:
+            continue
+        symbol = (trade.symbol or "").upper()
+        base_symbol = symbol[:-4] if symbol.endswith("USDT") else symbol
+        urls.append((
+            f"/articles/trades/{trade.id}/{base_symbol}/{trade.side}/",
+            "hourly",
+            "0.7",
+            trade.entry_time.isoformat() if trade.entry_time else None,
+        ))
+    for trade in (
+        Trade.objects.filter(status="CLOSED", pnl_pct__gt=1.0)
+        .select_related("bot_config")
+        .order_by("-exit_time")[:500]
+    ):
+        strategy = strategy_for_type(
+            trade.bot_config.strategy_type if trade.bot_config_id else None
+        )
+        if strategy is None:
+            continue
+        symbol = (trade.symbol or "").upper()
+        base_symbol = symbol[:-4] if symbol.endswith("USDT") else symbol
+        urls.append((
+            f"/articles/trades/{trade.id}/{base_symbol}/{trade.side}/",
+            "daily",
+            "0.6",
+            trade.exit_time.isoformat() if trade.exit_time else None,
+        ))
     urls += [(f"/articles/{a['slug']}/", "monthly", "0.7") for a in load_articles()]
     urls += [(f"/learn/{t['slug']}/", "monthly", "0.6") for t in load_learn()]
     urls += [(f"/alternatives/{c['slug']}/", "monthly", "0.6") for c in load_alternatives()]
@@ -777,10 +998,14 @@ def sitemap_xml_view(request):
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     ]
-    for path, changefreq, priority in public_urls(request):
+    for entry in public_urls(request):
+        path, changefreq, priority = entry[:3]
+        lastmod = entry[3] if len(entry) > 3 else None
         loc = escape(request.build_absolute_uri(path))
         lines.append("  <url>")
         lines.append(f"    <loc>{loc}</loc>")
+        if lastmod:
+            lines.append(f"    <lastmod>{escape(str(lastmod))}</lastmod>")
         lines.append(f"    <changefreq>{changefreq}</changefreq>")
         lines.append(f"    <priority>{priority}</priority>")
         lines.append("  </url>")
@@ -895,3 +1120,13 @@ def custom_404(request, exception):
         "canonical_url": "",
     }
     return render(request, "trading/404.html", context, status=404)
+
+
+def indexnow_key_view(request, key: str):
+    """Serve the IndexNow key file at /<key>.txt for Bing/Yandex verification."""
+    from django.conf import settings
+
+    configured = getattr(settings, "INDEXNOW_KEY", "") or ""
+    if not configured or key != configured:
+        raise Http404("Key not found")
+    return HttpResponse(configured, content_type="text/plain")

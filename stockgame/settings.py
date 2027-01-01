@@ -220,3 +220,4 @@ TRADE_CLOSE_RECIPIENTS = [
 PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "https://www.quantbots.co").rstrip("/")
 SCREENSHOT_BASE_URL = os.getenv("SCREENSHOT_BASE_URL", PUBLIC_SITE_URL)
 SCREENSHOT_BROWSER_CHANNEL = os.getenv("SCREENSHOT_BROWSER_CHANNEL", "")
+INDEXNOW_KEY = os.getenv("INDEXNOW_KEY", "quantbots-2027-indexnow")

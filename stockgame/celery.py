@@ -39,6 +39,10 @@ app.conf.beat_schedule = {
         "task": "trading.tasks.trade_close_emails_task",
         "schedule": crontab(minute="1-59/2"),
     },
+    "sitemap-refresh-every-6h": {
+        "task": "trading.tasks.sitemap_refresh_task",
+        "schedule": crontab(minute=20, hour="*/6"),
+    },
     "post-strategy-cards-daily": {
         "task": "trading.tasks.post_strategy_cards_task",
         "schedule": crontab(minute=15, hour=9),
