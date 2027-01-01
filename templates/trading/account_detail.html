@@ -132,6 +132,7 @@
             </div>
             {% endif %}
             {% if bot_kpi %}
+            {% if not strategy_view or symbol_detail %}
             <div class="flex flex-col gap-2">
                 <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
                     <div class="rounded-xl border px-3 py-2 flex items-center gap-2.5 min-w-0 {% if bot_kpi.net_pos %}border-emerald-500/30 bg-emerald-500/10{% else %}border-rose-500/30 bg-rose-500/10{% endif %}">
@@ -198,6 +199,7 @@
                     </div>
                 </div>
             </div>
+            {% endif %}
             {% endif %}
             {% if not strategy_view or symbol_detail %}
             <div class="glass-card overflow-hidden flex flex-col h-[780px]">
