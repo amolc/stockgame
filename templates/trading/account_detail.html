@@ -199,6 +199,7 @@
                 </div>
             </div>
             {% endif %}
+            {% if not strategy_view or symbol_detail %}
             <div class="glass-card overflow-hidden flex flex-col h-[780px]">
             {% if bots %}
             <iframe id="replay-iframe"
@@ -208,7 +209,8 @@
             {% else %}
             <div class="flex-1 flex items-center justify-center text-xs text-gray-500 font-mono">No bots configured yet.</div>
             {% endif %}
-        </div>
+            </div>
+            {% endif %}
 
             <!-- Account Balance & Positions (3 Tabs: Paper / Demo / Live) -->
             <div class="glass-card p-4">
