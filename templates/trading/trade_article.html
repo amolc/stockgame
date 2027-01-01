@@ -22,15 +22,22 @@
                 <p class="text-base text-white font-semibold mt-2">{{ strategy_name }}</p>
                 <p class="text-[11px] font-mono text-slate-500 mt-1">
                     Trade #{{ trade.id }} · {{ trade.bot_config.interval }} · {{ trade.bot_config.account.name|default:"QuantBots" }}
-                    {% if trade.exit_time %} · closed {{ trade.exit_time|date:"M d, Y H:i" }} IST{% endif %}
+                    {% if is_open %} · opened {{ trade.entry_time|date:"M d, Y H:i" }} IST · live{% elif trade.exit_time %} · closed {{ trade.exit_time|date:"M d, Y H:i" }} IST{% endif %}
                 </p>
             </div>
             <div class="text-right shrink-0">
-                <div class="text-3xl font-black font-mono {% if pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ result }}</div>
-                <div class="text-lg font-mono {% if pnl >= 0 %}text-emerald-300{% else %}text-rose-300{% endif %}">{% if pnl >= 0 %}+{% endif %}${{ pnl|floatformat:2 }} ({% if pnl_pct >= 0 %}+{% endif %}{{ pnl_pct|floatformat:2 }}%)</div>
+                <div class="text-3xl font-black font-mono {% if is_open %}text-cyan-300{% elif pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{{ result }}</div>
+                <div class="text-lg font-mono {% if pnl >= 0 %}text-emerald-300{% else %}text-rose-300{% endif %}">{% if is_open %}Unrealized {% endif %}{% if pnl >= 0 %}+{% endif %}${{ pnl|floatformat:2 }} ({% if pnl_pct >= 0 %}+{% endif %}{{ pnl_pct|floatformat:2 }}%)</div>
                 <button type="button" onclick="shareTrade(this)" data-share-url="{{ canonical_url }}" data-share-title="Trade #{{ trade.id }} · {{ trade.symbol }} {{ trade.side }}" class="mt-2 inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-400 hover:text-cyan-300">
                     <i class="fa-solid fa-share-nodes"></i> Share
                 </button>
+            </div>
+            <div class="w-full mt-3 flex flex-wrap items-center gap-2">
+                <a href="https://twitter.com/intent/tweet?text={{ share_text|urlencode }}&url={{ canonical_url|urlencode }}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-[#1a202c] border border-slate-700 text-[11px] font-mono text-slate-300 hover:text-white hover:border-cyan-500/60" title="Share on X">X</a>
+                <a href="https://t.me/share/url?url={{ canonical_url|urlencode }}&text={{ share_text|urlencode }}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-[#1a202c] border border-slate-700 text-[11px] font-mono text-slate-300 hover:text-white hover:border-cyan-500/60" title="Share on Telegram">Telegram</a>
+                <a href="https://wa.me/?text={{ share_text|urlencode }}%20{{ canonical_url|urlencode }}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-[#1a202c] border border-slate-700 text-[11px] font-mono text-slate-300 hover:text-white hover:border-cyan-500/60" title="Share on WhatsApp">WhatsApp</a>
+                <a href="https://www.linkedin.com/sharing/share-offsite/?url={{ canonical_url|urlencode }}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-[#1a202c] border border-slate-700 text-[11px] font-mono text-slate-300 hover:text-white hover:border-cyan-500/60" title="Share on LinkedIn">LinkedIn</a>
+                <button type="button" onclick="copyShareLink(this)" data-share-url="{{ canonical_url }}" class="px-3 py-1.5 rounded-lg bg-[#1a202c] border border-slate-700 text-[11px] font-mono text-slate-300 hover:text-white hover:border-cyan-500/60" title="Copy link">Copy link</button>
             </div>
         </div>
     </div>
@@ -42,7 +49,7 @@
             <div class="rounded-xl border border-slate-800 bg-[#1a202c] overflow-hidden">
                 <div class="px-5 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
                     <h2 class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-chart-line text-emerald-400"></i> Price chart</h2>
-                    <span class="text-[10px] font-mono text-slate-500">{% if strategy and strategy.slug == 'renko' %}Renko bricks{% else %}Candles{% endif %} · VWAP</span>
+                    <span class="text-[10px] font-mono text-slate-500">{% if strategy and strategy.slug == 'renko' %}Renko bricks{% else %}Candles{% endif %} · VWAP{% if is_open %} · win/loss zones{% endif %}</span>
                 </div>
                 <div class="trade-chart-host p-2 bg-[#0a0e14]" data-trade-chart="{% url 'trading:api_trade_chart' trade.id %}" data-chart-height="420" data-show-time-axis="1">
                     <div class="trade-chart-fallback">{{ trade_chart_svg|safe }}</div>
@@ -51,7 +58,7 @@
 
             {% if trade.notes %}
             <div class="rounded-xl border border-slate-800 bg-[#1a202c] p-5">
-                <h2 class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-note-sticky text-amber-400"></i> Exit notes</h2>
+                <h2 class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-note-sticky text-amber-400"></i> {% if is_open %}Entry notes{% else %}Exit notes{% endif %}</h2>
                 <p class="text-xs font-mono text-slate-300 mt-2 whitespace-pre-wrap break-words">{{ trade.notes }}</p>
             </div>
             {% endif %}
@@ -62,10 +69,16 @@
                 <h2 class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-list-check text-cyan-400"></i> Trade details</h2>
                 <dl class="mt-3 space-y-2 text-xs font-mono">
                     <div class="flex justify-between gap-3"><dt class="text-slate-500">Entry</dt><dd class="text-white text-right">${{ trade.entry_price|floatformat:2 }}<span class="block text-[10px] text-slate-500">{{ trade.entry_time|date:"M d, H:i" }} IST</span></dd></div>
-                    <div class="flex justify-between gap-3"><dt class="text-slate-500">Exit</dt><dd class="text-white text-right">{% if trade.exit_price is not None %}${{ trade.exit_price|floatformat:2 }}{% else %}—{% endif %}<span class="block text-[10px] text-slate-500">{% if trade.exit_time %}{{ trade.exit_time|date:"M d, H:i" }} IST{% endif %}</span></dd></div>
+                    {% if is_open %}
+                    <div class="flex justify-between gap-3"><dt class="text-slate-500">Current</dt><dd class="text-cyan-300 text-right">${{ current_price|floatformat:2 }}<span class="block text-[10px] text-cyan-500/70">live</span></dd></div>
+                    <div class="flex justify-between gap-3"><dt class="text-slate-500">Stop</dt><dd class="text-rose-300 text-right">{% if stop_price is not None %}${{ stop_price|floatformat:2 }}{% else %}—{% endif %}</dd></div>
+                    <div class="flex justify-between gap-3"><dt class="text-slate-500">Target / Trail</dt><dd class="text-emerald-300 text-right">{% if target_price is not None %}${{ target_price|floatformat:2 }}{% else %}—{% endif %}</dd></div>
+                    {% else %}
+                    <div class="flex justify-between gap-3"><dt class="text-slate-500">Exit</dt><dd class="text-white text-right">{% if exit_price is not None %}${{ exit_price|floatformat:2 }}{% else %}—{% endif %}<span class="block text-[10px] text-slate-500">{% if trade.exit_time %}{{ trade.exit_time|date:"M d, H:i" }} IST{% endif %}</span></dd></div>
+                    {% endif %}
                     <div class="flex justify-between gap-3"><dt class="text-slate-500">Quantity</dt><dd class="text-slate-200">{{ trade.quantity|floatformat:4 }}</dd></div>
                     <div class="flex justify-between gap-3"><dt class="text-slate-500">Duration</dt><dd class="text-slate-200">{{ trade.duration_display }}</dd></div>
-                    <div class="flex justify-between gap-3"><dt class="text-slate-500">P&amp;L</dt><dd class="{% if pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if pnl >= 0 %}+{% endif %}${{ pnl|floatformat:2 }} ({% if pnl_pct >= 0 %}+{% endif %}{{ pnl_pct|floatformat:2 }}%)</dd></div>
+                    <div class="flex justify-between gap-3"><dt class="text-slate-500">{% if is_open %}Unrealized P&amp;L{% else %}P&amp;L{% endif %}</dt><dd class="{% if pnl >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if pnl >= 0 %}+{% endif %}${{ pnl|floatformat:2 }} ({% if pnl_pct >= 0 %}+{% endif %}{{ pnl_pct|floatformat:2 }}%)</dd></div>
                     <div class="flex justify-between gap-3"><dt class="text-slate-500">Strategy</dt><dd class="text-slate-200 text-right">{{ strategy_name }}</dd></div>
                     <div class="flex justify-between gap-3"><dt class="text-slate-500">Account</dt><dd class="text-slate-200 text-right">{{ trade.bot_config.account.name|default:"QuantBots" }}</dd></div>
                 </dl>
@@ -85,7 +98,7 @@
 
             <div class="flex flex-col gap-2">
                 <a href="{{ strategy_url }}" class="px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold uppercase tracking-wider text-center">Open strategy detail</a>
-                <a href="{% url 'trading:trades' %}" class="px-4 py-2 rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:border-orange-500 text-xs font-bold uppercase tracking-wider text-center">All winning trades</a>
+                <a href="{% if is_open %}{% url 'trading:open_trades' %}{% else %}{% url 'trading:trades' %}{% endif %}" class="px-4 py-2 rounded-lg border border-slate-700 text-slate-300 hover:text-white hover:border-orange-500 text-xs font-bold uppercase tracking-wider text-center">{% if is_open %}All open trades{% else %}All winning trades{% endif %}</a>
             </div>
         </aside>
     </div>

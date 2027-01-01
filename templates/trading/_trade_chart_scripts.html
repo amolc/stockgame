@@ -1,5 +1,66 @@
 <script>
 (function () {
+    function createPositionZonePrimitive() {
+        const zone = { levels: null, series: null, chart: null, requestUpdate: null };
+        const renderer = {
+            draw(target) {
+                const levels = zone.levels;
+                const series = zone.series;
+                const chart = zone.chart;
+                if (!levels || !series || !chart) return;
+                const entryY = series.priceToCoordinate(levels.entry);
+                const x0 = chart.timeScale().timeToCoordinate(levels.entry_time);
+                if (entryY == null || x0 == null) return;
+                const stopY = levels.stop != null ? series.priceToCoordinate(levels.stop) : null;
+                const targetY = levels.target != null ? series.priceToCoordinate(levels.target) : null;
+                target.useBitmapCoordinateSpace((scope) => {
+                    const ctx = scope.context;
+                    const xStart = x0 * scope.horizontalPixelRatio;
+                    const xEnd = scope.bitmapSize.width;
+                    if (!Number.isFinite(xStart) || xEnd <= xStart) return;
+                    const entry = entryY * scope.verticalPixelRatio;
+                    const fill = (y1, y2, color) => {
+                        if (y1 == null || y2 == null) return;
+                        const top = Math.min(y1, y2) * scope.verticalPixelRatio;
+                        const bottom = Math.max(y1, y2) * scope.verticalPixelRatio;
+                        ctx.fillStyle = color;
+                        ctx.fillRect(xStart, top, xEnd - xStart, bottom - top);
+                    };
+                    fill(entry, stopY, 'rgba(248, 113, 113, 0.16)');
+                    fill(entry, targetY, 'rgba(52, 211, 153, 0.14)');
+                    ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+                    ctx.lineWidth = Math.max(1, scope.horizontalPixelRatio);
+                    ctx.setLineDash([4 * scope.horizontalPixelRatio, 3 * scope.horizontalPixelRatio]);
+                    ctx.beginPath();
+                    ctx.moveTo(xStart, 0);
+                    ctx.lineTo(xStart, scope.bitmapSize.height);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                });
+            },
+        };
+        const view = { zOrder: () => 'bottom', renderer: () => renderer };
+        const views = [view];
+        return {
+            attached(param) {
+                zone.series = param.series;
+                zone.chart = param.chart;
+                zone.requestUpdate = param.requestUpdate;
+            },
+            detached() {
+                zone.series = null;
+                zone.chart = null;
+                zone.requestUpdate = null;
+            },
+            paneViews: () => views,
+            updateAllViews() {},
+            setLevels(levels) {
+                zone.levels = levels;
+                if (zone.requestUpdate) zone.requestUpdate();
+            },
+        };
+    }
+
     const LWC = window.LightweightCharts;
     if (LWC) {
         document.querySelectorAll('[data-trade-chart]').forEach(async (host) => {
@@ -72,6 +133,15 @@
                 });
                 series.setData(data.candles);
                 if (data.markers && data.markers.length) series.setMarkers(data.markers);
+                if (data.zones) {
+                    try {
+                        const zonePrimitive = createPositionZonePrimitive();
+                        series.attachPrimitive(zonePrimitive);
+                        zonePrimitive.setLevels(data.zones);
+                    } catch (err) {
+                        // Zone overlay is optional; keep the chart usable.
+                    }
+                }
                 const lines = data.lines || {};
                 const addLine = (points, color) => {
                     if (!Array.isArray(points) || points.length < 2) return;
@@ -94,6 +164,23 @@
             }
         });
     }
+    window.copyShareLink = async function (btn) {
+        const url = btn.dataset.shareUrl || window.location.href;
+        try {
+            if (navigator.clipboard) {
+                await navigator.clipboard.writeText(url);
+                const old = btn.textContent;
+                btn.textContent = 'Copied';
+                btn.classList.add('text-emerald-400');
+                setTimeout(() => {
+                    btn.textContent = old;
+                    btn.classList.remove('text-emerald-400');
+                }, 1200);
+            }
+        } catch (err) {
+            // Clipboard denied.
+        }
+    };
     window.shareTrade = async function (btn) {
         const url = btn.dataset.shareUrl || window.location.href;
         const title = btn.dataset.shareTitle || 'QuantBots.co trade';

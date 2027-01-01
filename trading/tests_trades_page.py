@@ -185,3 +185,19 @@ class OpenTradesPageTests(TestCase):
         self.assertNotContains(resp, "CLOSEDUSDT")
         self.assertContains(resp, "+1.00%")
         self.assertContains(resp, "trade-chart-host")
+
+    def test_open_card_links_to_trade_article(self):
+        trade = Trade.objects.get(status="OPEN", symbol="NVDAUSDT")
+        resp = self.client.get(reverse("trading:open_trades"))
+        self.assertContains(resp, f"/articles/trades/{trade.id}/NVDA/SHORT/")
+
+    def test_open_trade_article_page(self):
+        trade = Trade.objects.get(status="OPEN", symbol="NVDAUSDT")
+        resp = self.client.get(
+            reverse("trading:trade_article", args=[trade.id, "NVDA", "SHORT"])
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "OPEN")
+        self.assertContains(resp, "Unrealized")
+        self.assertContains(resp, "win/loss zones")
+        self.assertContains(resp, "Copy link")

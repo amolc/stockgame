@@ -1022,6 +1022,13 @@ def open_trades_view(request):
             )
         else:
             trade.strategy_url = reverse("trading:strategies")
+        trade.url_symbol = (
+            trade.symbol[:-4] if (trade.symbol or "").upper().endswith("USDT")
+            else (trade.symbol or "").upper()
+        )
+        trade.article_url = reverse(
+            "trading:trade_article", args=[trade.id, trade.url_symbol, trade.side]
+        )
         trade.chart_svg = mark_safe(trade_sparkline_svg(trade))
         trade.duration_text = trade.duration_display
 
@@ -2852,15 +2859,15 @@ def api_trade_chart_view(request, trade_id: int):
     strat = (bot.strategy_type or "").lower()
     vwap = rolling_vwap(raw_df)
     vwap_htf = anchored_vwap_1h(raw_df)
+    last_sig = (
+        SignalLog.objects.filter(bot_config=bot)
+        .only("fast_ema", "slow_ema", "details")
+        .order_by("-timestamp")
+        .first()
+    )
 
     if strat == "renko":
         brick_size = None
-        last_sig = (
-            SignalLog.objects.filter(bot_config=bot)
-            .only("details")
-            .order_by("-timestamp")
-            .first()
-        )
         if last_sig is not None and isinstance(last_sig.details, dict):
             try:
                 brick_size = float(last_sig.details.get("renko_brick_size"))
@@ -2964,6 +2971,17 @@ def api_trade_chart_view(request, trade_id: int):
             "shape": "circle",
             "text": "",
         })
+    zones = None
+    if trade.status == "OPEN":
+        live_px = float(raw_df["close"].iloc[-1])
+        levels = _open_trade_levels(bot, trade, live_px, last_sig)
+        zones = {
+            "entry": float(trade.entry_price),
+            "stop": float(levels["stop_loss"]) if levels.get("stop_loss") is not None else None,
+            "target": float(levels["target"]) if levels.get("target") is not None else None,
+            "entry_time": entry_marker_time,
+            "side": trade.side,
+        }
     return JsonResponse({
         "ok": True,
         "kind": kind,
@@ -2973,6 +2991,7 @@ def api_trade_chart_view(request, trade_id: int):
             "vwap": _line(vwap),
             "vwap_1h": _line(vwap_htf),
         },
+        "zones": zones,
     })
 
 

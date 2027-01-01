@@ -41,48 +41,42 @@
             <div class="p-5 flex flex-col flex-1">
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                            <span class="text-[10px] font-mono text-slate-500">Trade #{{ t.id }}</span>
-                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold {% if t.side == 'SHORT' %}bg-rose-500/15 text-rose-300 border border-rose-500/30{% else %}bg-emerald-500/15 text-emerald-300 border border-emerald-500/30{% endif %}">{{ t.side }}</span>
-                        </div>
-                        <h2 class="text-xl font-bold text-white tracking-tight leading-tight mt-1">{{ t.symbol }}</h2>
-                        <div class="text-[11px] text-slate-400 mt-0.5">{{ t.strategy_name }}</div>
+                        <div class="text-[10px] font-mono text-white">Trade #{{ t.id }}</div>
+                        <h2 class="text-xl font-bold text-white tracking-tight leading-tight mt-1">{{ t.symbol }} <span class="align-middle px-1.5 py-0.5 rounded text-[9px] font-bold {% if t.side == 'SHORT' %}bg-rose-500/15 text-rose-300 border border-rose-500/30{% else %}bg-emerald-500/15 text-emerald-300 border border-emerald-500/30{% endif %}">{{ t.side }}</span></h2>
+                        <div class="text-sm font-semibold text-white mt-1">{{ t.strategy_name }}</div>
+                        <div class="text-[10px] font-mono text-slate-500 mt-0.5">Held {{ t.duration_text }} · opened {{ t.entry_time|date:"M d, H:i" }} IST</div>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                         <a href="/" class="flex items-center gap-1.5" title="QuantBots.co">
                             <span class="w-5 h-5 bg-orange-600 rounded flex items-center justify-center font-black text-white text-[10px]">Q</span>
                             <span class="hidden sm:inline text-[11px] font-black tracking-tighter text-slate-300">Quant<span class="text-orange-500">bots</span><span class="text-slate-600">.co</span></span>
                         </a>
-                        <button type="button" onclick="shareTrade(this)" data-share-url="{{ t.strategy_url }}" data-share-title="Trade #{{ t.id }} · {{ t.symbol }}" class="w-7 h-7 rounded-lg border border-slate-700 text-slate-400 hover:text-cyan-300 hover:border-cyan-500/60 inline-flex items-center justify-center transition-colors" title="Share trade">
+                        <button type="button" onclick="shareTrade(this)" data-share-url="{{ t.article_url }}" data-share-title="Trade #{{ t.id }} · {{ t.symbol }}" class="w-7 h-7 rounded-lg border border-slate-700 text-slate-400 hover:text-cyan-300 hover:border-cyan-500/60 inline-flex items-center justify-center transition-colors" title="Share trade">
                             <i class="fa-solid fa-share-nodes text-xs"></i>
                         </button>
                     </div>
                 </div>
 
-                <div class="grid grid-cols-4 gap-2 mt-4 pt-4 border-t border-slate-800 text-[11px] font-mono">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-800 text-[11px] font-mono">
                     <div>
                         <div class="text-[9px] uppercase tracking-wide text-slate-500">Entry</div>
                         <div class="text-slate-100 mt-0.5">${{ t.entry_price|floatformat:2 }}</div>
+                        <div class="text-[9px] text-slate-500 mt-0.5 whitespace-nowrap">{{ t.entry_time|date:"M d, H:i" }} IST</div>
                     </div>
                     <div>
                         <div class="text-[9px] uppercase tracking-wide text-slate-500">Current</div>
                         <div class="text-cyan-300 mt-0.5">${{ t.current_price|floatformat:2 }}</div>
+                        <div class="text-[9px] text-cyan-500/70 mt-0.5">live</div>
                     </div>
                     <div>
                         <div class="text-[9px] uppercase tracking-wide text-slate-500" title="Live target / trail level">Target / Trail</div>
                         <div class="text-slate-100 mt-0.5">{% if t.live_target is not None %}${{ t.live_target|floatformat:2 }}{% elif t.target_price is not None %}${{ t.target_price|floatformat:2 }}{% else %}—{% endif %}</div>
+                        <div class="text-[9px] text-slate-500 mt-0.5">{% if t.live_stop is not None %}SL ${{ t.live_stop|floatformat:2 }}{% else %}&nbsp;{% endif %}</div>
                     </div>
                     <div>
-                        <div class="text-[9px] uppercase tracking-wide text-slate-500">Duration</div>
-                        <div class="text-slate-100 mt-0.5">{{ t.duration_text }}</div>
-                    </div>
-                </div>
-
-                <div class="mt-3 pt-3 border-t border-slate-800 flex items-baseline justify-between">
-                    <span class="text-[9px] uppercase tracking-wide text-slate-500">Unrealized P&amp;L</span>
-                    <div class="flex items-baseline gap-2 font-mono">
-                        <span class="text-lg font-black {% if t.unrealized_pct >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">{% if t.unrealized_pct >= 0 %}+{% endif %}{{ t.unrealized_pct|floatformat:2 }}%</span>
-                        <span class="text-xs font-bold {% if t.unrealized_pnl >= 0 %}text-emerald-300{% else %}text-rose-300{% endif %}">{% if t.unrealized_pnl >= 0 %}+{% endif %}${{ t.unrealized_pnl|floatformat:2 }}</span>
+                        <div class="text-[9px] uppercase tracking-wide text-slate-500">Unrealized P&amp;L</div>
+                        <div class="{% if t.unrealized_pct >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %} font-bold mt-0.5">{% if t.unrealized_pct >= 0 %}+{% endif %}{{ t.unrealized_pct|floatformat:2 }}%</div>
+                        <div class="text-[9px] {% if t.unrealized_pnl >= 0 %}text-emerald-300{% else %}text-rose-300{% endif %}">{% if t.unrealized_pnl >= 0 %}+{% endif %}${{ t.unrealized_pnl|floatformat:2 }}</div>
                     </div>
                 </div>
 
@@ -92,8 +86,8 @@
 
                 <div class="mt-auto pt-4 flex items-center justify-between gap-3">
                     <span class="text-[10px] font-mono text-slate-500"><span class="text-slate-600">Account</span> {{ t.bot_config.account.name|default:"QuantBots" }}</span>
-                    <a href="{{ t.strategy_url }}" class="text-[11px] font-bold uppercase tracking-wider text-orange-400 hover:text-white flex items-center gap-1.5">
-                        Open strategy detail <i class="fa-solid fa-arrow-right group-hover:translate-x-0.5 transition-transform"></i>
+                    <a href="{{ t.article_url }}" class="text-[11px] font-bold uppercase tracking-wider text-orange-400 hover:text-white flex items-center gap-1.5">
+                        Read trade article <i class="fa-solid fa-arrow-right group-hover:translate-x-0.5 transition-transform"></i>
                     </a>
                 </div>
             </div>

@@ -155,16 +155,15 @@ def _recent_trade_articles(limit: int = 6):
 
 
 def trade_article_view(request, trade_id: int, symbol: str, side: str):
-    """Article-style breakdown of a single closed winning trade."""
+    """Article-style breakdown of a single trade (open or closed)."""
     from trading.services.trade_close_alerts import _bot_summary
     from trading.trade_cards import trade_sparkline_svg
+    from trading.views import _open_trade_levels, _open_trade_price
 
     trade = get_object_or_404(
         Trade.objects.select_related("bot_config", "bot_config__account", "strategy"),
         id=trade_id,
     )
-    if trade.status != "CLOSED":
-        raise Http404("Trade is not closed")
     base_symbol = _trade_base_symbol(trade.symbol)
     canonical_path = f"/articles/trades/{trade.id}/{base_symbol}/{trade.side}/"
     if (symbol or "").upper() != base_symbol or (side or "").upper() != trade.side.upper():
@@ -175,47 +174,106 @@ def trade_article_view(request, trade_id: int, symbol: str, side: str):
     strategy_name = strategy.name if strategy else (
         trade.bot_config.get_strategy_type_display() if trade.bot_config_id else ""
     )
-    pnl = float(trade.pnl or 0)
-    pnl_pct = float(trade.pnl_pct or 0)
-    result = "WIN" if pnl > 0 else ("LOSS" if pnl < 0 else "BREAKEVEN")
+    is_open = trade.status == "OPEN"
+    entry = float(trade.entry_price)
+    qty = float(trade.quantity or 0)
+    current_price = None
+    stop_price = float(trade.stop_price) if trade.stop_price is not None else None
+    target_price = float(trade.target_price) if trade.target_price is not None else None
+    exit_price = float(trade.exit_price) if trade.exit_price is not None else None
+    last_sig = None
+
+    if is_open and trade.bot_config_id:
+        from trading.models import SignalLog
+
+        last_sig = (
+            SignalLog.objects.filter(bot_config=trade.bot_config)
+            .only("fast_ema", "slow_ema", "details", "price")
+            .order_by("-timestamp")
+            .first()
+        )
+        current_price = _open_trade_price(trade.bot_config)
+        if current_price is None and last_sig is not None and last_sig.price is not None:
+            current_price = float(last_sig.price)
+        if current_price is None:
+            current_price = entry
+        levels = _open_trade_levels(trade.bot_config, trade, current_price, last_sig)
+        if levels.get("stop_loss") is not None:
+            stop_price = float(levels["stop_loss"])
+        if levels.get("target") is not None:
+            target_price = float(levels["target"])
+        pnl = (entry - current_price) * qty if trade.side == "SHORT" else (current_price - entry) * qty
+        pnl_pct = (pnl / (entry * qty) * 100.0) if entry * qty else 0.0
+        result = "OPEN"
+    else:
+        pnl = float(trade.pnl or 0)
+        pnl_pct = float(trade.pnl_pct or 0)
+        result = "WIN" if pnl > 0 else ("LOSS" if pnl < 0 else "BREAKEVEN")
+
     summary = _bot_summary(trade.bot_config) if trade.bot_config_id else None
     strategy_url = (
         reverse("trading:strategy_symbol", args=[strategy.slug, trade.symbol])
         if strategy else reverse("trading:strategies")
     )
     canonical_url = _canonical(request, canonical_path)
+    status_word = "open" if is_open else result.lower()
     json_ld = {
         "@context": "https://schema.org",
         "@type": "Article",
-        "headline": f"Trade #{trade.id} · {trade.symbol} {trade.side}",
+        "headline": f"{'Open ' if is_open else ''}Trade #{trade.id} · {trade.symbol} {trade.side}",
         "description": (
-            f"{trade.symbol} {trade.side} closed at {result.lower()} "
+            f"{trade.symbol} {trade.side} trade {status_word} "
             f"{pnl_pct:+.2f}% using {strategy_name}."
         ),
-        "datePublished": trade.exit_time.isoformat() if trade.exit_time else None,
+        "datePublished": (
+            trade.entry_time.isoformat() if is_open and trade.entry_time
+            else (trade.exit_time.isoformat() if trade.exit_time else None)
+        ),
         "author": {"@type": "Organization", "name": "QuantBots Research"},
         "publisher": {"@type": "Organization", "name": "QuantBots.co"},
         "mainEntityOfPage": canonical_url,
     }
+    def money(value):
+        return f"${value:,.2f}" if value is not None else "--"
+
+    if is_open:
+        share_text = (
+            f"{trade.symbol} {trade.side} signal · entry {money(entry)} · "
+            f"target {money(target_price)} · stop {money(stop_price)} · "
+            f"open {pnl_pct:+.2f}%"
+        )
+    else:
+        share_text = (
+            f"{trade.symbol} {trade.side} trade closed {result.lower()} {pnl_pct:+.2f}% · "
+            f"entry {money(entry)} · exit {money(exit_price)}"
+        )
     return render(request, "trading/trade_article.html", {
         "trade": trade,
         "strategy": strategy,
         "strategy_name": strategy_name,
         "strategy_url": strategy_url,
+        "is_open": is_open,
         "result": result,
         "pnl": pnl,
         "pnl_pct": pnl_pct,
+        "entry_price": entry,
+        "exit_price": exit_price,
+        "current_price": current_price,
+        "stop_price": stop_price,
+        "target_price": target_price,
         "summary": summary,
+        "share_text": share_text,
         "trade_chart_svg": mark_safe(trade_sparkline_svg(trade)),
         "canonical_url": canonical_url,
-        "page_title": f"Trade #{trade.id} · {trade.symbol} {trade.side} | QuantBots.co",
+        "page_title": (
+            f"{'Open ' if is_open else ''}Trade #{trade.id} · {trade.symbol} {trade.side} | QuantBots.co"
+        ),
         "meta_description": (
-            f"{trade.symbol} {trade.side} trade closed {result.lower()} "
+            f"{trade.symbol} {trade.side} trade {status_word} "
             f"{pnl_pct:+.2f}% after {trade.duration_display} with {strategy_name}."
         ),
         "json_ld": json.dumps(json_ld),
     })
-
 
 def learn_view(request):
     items = load_learn()
