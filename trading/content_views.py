@@ -229,12 +229,25 @@ def trade_article_view(request, trade_id: int, symbol: str, side: str):
     risk_pct = abs(entry - stop_price) / entry * 100.0 if stop_price and entry else None
     target_pct = abs(target_price - entry) / entry * 100.0 if target_price and entry else None
     base_symbol = _trade_base_symbol(trade.symbol)
+    alias_map = {
+        "BTCUSDT": ["BTCUSD", "Bitcoin", "BTC price"],
+        "ETHUSDT": ["ETHUSD", "Ethereum", "ETH price"],
+        "SOLUSDT": ["SOLUSD", "Solana"],
+        "TSLAUSDT": ["TSLA", "Tesla"],
+        "NVDAUSDT": ["NVDA", "Nvidia"],
+        "TQQQUSDT": ["TQQQ", "Nasdaq 3x"],
+        "SOXLUSDT": ["SOXL", "Semiconductors 3x"],
+        "CLUSDT": ["CL", "Crude Oil", "WTI"],
+    }
+    aliases = alias_map.get(trade.symbol, [])
+    asset_alias = aliases[1] if len(aliases) > 1 else None
+    symbol_label = f"{trade.symbol}" + (f" ({asset_alias})" if asset_alias else "")
     bias_word = "long" if trade.side == "LONG" else "short"
     hold_word = "above" if trade.side == "LONG" else "below"
 
     if is_open:
         outlook_text = (
-            f"{trade.symbol} is {bias_word} from {money(entry)} under the {strategy_name} "
+            f"{symbol_label} is {bias_word} from {money(entry)} under the {strategy_name} "
             f"model. The setup targets {money(target_price)} with a stop at {money(stop_price)}"
             + (f" ({risk_pct:.2f}% risk from entry)" if risk_pct is not None else "")
             + f". Price is currently {money(current_price)} ({pnl_pct:+.2f}%). "
@@ -274,7 +287,7 @@ def trade_article_view(request, trade_id: int, symbol: str, side: str):
         ]
     else:
         outlook_text = (
-            f"{trade.symbol} completed a {trade.side} trade from {money(entry)} to {money(exit_price)}, "
+            f"{symbol_label} completed a {trade.side} trade from {money(entry)} to {money(exit_price)}, "
             f"a {result.lower()} of {pnl_pct:+.2f}% over {trade.duration_display}. "
             f"The strategy's stop was {money(stop_price)} and the target/trail was {money(target_price)}. "
             "This is a historical, verified trade result - not a prediction."
@@ -319,6 +332,7 @@ def trade_article_view(request, trade_id: int, symbol: str, side: str):
         f"{base_symbol} trade setup",
         f"{base_symbol} prediction",
         f"{trade.symbol} {trade.side.lower()}",
+        *aliases,
         strategy_name,
         "Binance futures",
         "quant trading",
