@@ -491,6 +491,9 @@
         </div>
     </div>
 
+    {% if strategy_view and not symbol_detail %}
+    {% include 'trading/_strategy_recent_trades.html' %}
+    {% else %}
     <!-- Executed Trades -->
     <div class="grid grid-cols-1 gap-6 mt-6">
         <div class="glass-card p-5">
@@ -634,6 +637,7 @@
             </div>
         </div>
     </div>
+    {% endif %}
     </div>
 
     <!-- Add Symbol Bot Modal -->

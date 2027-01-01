@@ -1281,6 +1281,36 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
         )
     except Exception:
         performance = None
+    try:
+        from django.core.paginator import Paginator
+        from django.db.models import Q
+
+        week_ago = timezone.now() - timedelta(days=7)
+        recent_qs = (
+            Trade.objects.filter(
+                bot_config__strategy_type__in=strategy.strategy_types,
+                entry_time__gte=week_ago,
+            )
+            .select_related("bot_config", "bot_config__account", "strategy")
+            .order_by("-entry_time")
+        )
+        recent_trades_q = (request.GET.get("q") or "").strip()
+        if recent_trades_q:
+            recent_qs = recent_qs.filter(
+                Q(symbol__icontains=recent_trades_q)
+                | Q(notes__icontains=recent_trades_q)
+                | Q(side__icontains=recent_trades_q)
+                | Q(bot_config__name__icontains=recent_trades_q)
+                | Q(bot_config__account__name__icontains=recent_trades_q)
+            )
+        recent_trades_total = recent_qs.count()
+        recent_trades_page = Paginator(recent_qs, 15).get_page(request.GET.get("page"))
+        for trade in recent_trades_page.object_list:
+            trade.article_url = _trade_article_url(trade)
+    except Exception:
+        recent_trades_page = None
+        recent_trades_q = ""
+        recent_trades_total = 0
     canonical_url = request.build_absolute_uri(
         reverse('trading:strategy_detail', args=[strategy.slug])
     )
@@ -1394,6 +1424,9 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
             'strategy_stats': strategy_stats,
             'strategy_view': True,
             'performance': performance,
+            'recent_trades_page': recent_trades_page,
+            'recent_trades_q': recent_trades_q,
+            'recent_trades_total': recent_trades_total,
             'canonical_url': canonical_url,
             'meta_description': strategy.tagline,
             'strategy_json_ld': json.dumps(structured_data),
@@ -1403,6 +1436,9 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
         'strategy': strategy,
         'strategy_stats': strategy_stats,
         'performance': performance,
+        'recent_trades_page': recent_trades_page,
+        'recent_trades_q': recent_trades_q,
+        'recent_trades_total': recent_trades_total,
         'detail_account': detail_account,
         'strategy_slug': strategy.slug if strategy.has_lab else '',
         'initial_vwap_both': (

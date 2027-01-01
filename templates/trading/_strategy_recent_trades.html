@@ -1,0 +1,87 @@
+<div class="glass-card p-5 mt-6">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-clock-rotate-left text-cyan-400"></i> Last 7 days trades
+            <span class="text-xs font-normal font-mono text-gray-400">{{ recent_trades_total|default:0 }} total</span>
+        </h2>
+        <form method="get" class="flex flex-wrap items-center gap-2">
+            <div class="relative">
+                <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 text-[10px]"></i>
+                <input type="search" name="q" value="{{ recent_trades_q }}" placeholder="Search symbol, side, account or notes…"
+                       class="form-input !w-64 !py-1.5 !pl-7 !pr-2 text-[11px]">
+            </div>
+            <button type="submit" class="px-3 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-semibold">Search</button>
+            {% if recent_trades_q %}
+            <a href="?" class="px-2 py-1.5 rounded border border-gray-700 text-gray-300 text-[11px] hover:border-orange-500 hover:text-white">Clear</a>
+            {% endif %}
+        </form>
+    </div>
+
+    <div class="overflow-x-auto max-h-[560px] overflow-y-auto rounded-lg border border-gray-800">
+        <table class="w-full min-w-[980px] text-xs text-left">
+            <thead class="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-800 sticky top-0 bg-[#0d1117]">
+                <tr>
+                    <th class="py-2.5 pl-3 pr-2">Trade</th>
+                    <th class="py-2.5 pr-2">Pair</th>
+                    <th class="py-2.5 pr-2 text-right">Entry</th>
+                    <th class="py-2.5 pr-2">Entry Time (IST)</th>
+                    <th class="py-2.5 pr-2 text-right">Qty</th>
+                    <th class="py-2.5 pr-2 text-right">Exit</th>
+                    <th class="py-2.5 pr-2">Exit Time (IST)</th>
+                    <th class="py-2.5 pr-2 text-right">P&amp;L</th>
+                    <th class="py-2.5 pr-2">Status</th>
+                    <th class="py-2.5 pr-3">Notes</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-800/80 font-mono">
+                {% for t in recent_trades_page %}
+                <tr class="hover:bg-gray-800/30 transition-colors">
+                    <td class="py-2.5 pl-3 pr-2 text-gray-400 whitespace-nowrap">{% if t.article_url %}<a href="{{ t.article_url }}" class="hover:text-cyan-300">#{{ t.id }}</a>{% else %}#{{ t.id }}{% endif %}</td>
+                    <td class="py-2.5 pr-2 text-cyan-400 whitespace-nowrap">
+                        {% if t.article_url %}<a href="{{ t.article_url }}" class="hover:text-cyan-200">{{ t.symbol }}</a>{% else %}{{ t.symbol }}{% endif %}
+                        <span class="text-[10px] px-1.5 py-0.5 rounded {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span>
+                    </td>
+                    <td class="py-2.5 pr-2 text-right text-white whitespace-nowrap">${{ t.entry_price|floatformat:2 }}</td>
+                    <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">{{ t.entry_time|date:"m-d H:i" }}</td>
+                    <td class="py-2.5 pr-2 text-right text-gray-300 whitespace-nowrap">{{ t.quantity|floatformat:5 }}</td>
+                    <td class="py-2.5 pr-2 text-right text-gray-300 whitespace-nowrap">{% if t.exit_price is not None %}${{ t.exit_price|floatformat:2 }}{% else %}—{% endif %}</td>
+                    <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">{% if t.exit_time %}{{ t.exit_time|date:"m-d H:i" }}{% else %}—{% endif %}</td>
+                    <td class="py-2.5 pr-2 text-right font-bold whitespace-nowrap {% if t.pnl is not None and t.pnl >= 0 %}text-emerald-400{% elif t.pnl is not None %}text-rose-400{% else %}text-gray-400{% endif %}">
+                        {% if t.pnl is not None %}{% if t.pnl >= 0 %}+{% endif %}${{ t.pnl|floatformat:2 }}{% else %}—{% endif %}
+                    </td>
+                    <td class="py-2.5 pr-2 whitespace-nowrap">
+                        {% if t.status == 'OPEN' %}
+                        <span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>
+                        {% elif t.is_win %}
+                        <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>
+                        {% else %}
+                        <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>
+                        {% endif %}
+                    </td>
+                    <td class="py-2.5 pr-3 text-[11px] text-gray-400 max-w-[260px]">
+                        {% if t.article_url %}<a href="{{ t.article_url }}" class="block truncate hover:text-white" title="{{ t.notes }}">{{ t.notes }}</a>{% else %}<span class="block truncate" title="{{ t.notes }}">{{ t.notes }}</span>{% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="10" class="py-10 text-center text-gray-500">No trades in the last 7 days{% if recent_trades_q %} matching “{{ recent_trades_q }}”{% endif %}.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if recent_trades_page and recent_trades_page.paginator.num_pages > 1 %}
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-gray-400">
+        <span>Page {{ recent_trades_page.number }} of {{ recent_trades_page.paginator.num_pages }}</span>
+        <div class="flex items-center gap-2">
+            {% if recent_trades_page.has_previous %}
+            <a href="?{% if recent_trades_q %}q={{ recent_trades_q|urlencode }}&amp;{% endif %}page={{ recent_trades_page.previous_page_number }}" class="px-3 py-1.5 rounded border border-gray-700 hover:border-orange-500 hover:text-white">Previous</a>
+            {% endif %}
+            {% if recent_trades_page.has_next %}
+            <a href="?{% if recent_trades_q %}q={{ recent_trades_q|urlencode }}&amp;{% endif %}page={{ recent_trades_page.next_page_number }}" class="px-3 py-1.5 rounded border border-gray-700 hover:border-orange-500 hover:text-white">Next</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
