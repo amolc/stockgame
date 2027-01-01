@@ -92,10 +92,20 @@ def _cumulative_svg(series: list[tuple[date, float, float]], width: int = 760, h
 
     parts = [
         f'<svg viewBox="0 0 {width} {height}" class="w-full h-48" preserveAspectRatio="none" role="img" aria-label="Cumulative strategy return">',
-        f'<line x1="{pad}" y1="{zero_y:.1f}" x2="{width-pad}" y2="{zero_y:.1f}" stroke="#334155" stroke-width="1"/>',
-        f'<path d="{dd_area}" fill="#f87171" fill-opacity="0.10"/>',
-        f'<path d="{area}" fill="#34d399" fill-opacity="0.10"/>',
-        f'<path d="{line}" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>',
+        '<defs>'
+        '<linearGradient id="perfGreenGrad" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0%" stop-color="#34d399" stop-opacity="0.42"/>'
+        '<stop offset="100%" stop-color="#34d399" stop-opacity="0.02"/>'
+        '</linearGradient>'
+        '<linearGradient id="perfRedGrad" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0%" stop-color="#f87171" stop-opacity="0.40"/>'
+        '<stop offset="100%" stop-color="#f87171" stop-opacity="0.02"/>'
+        '</linearGradient>'
+        '</defs>',
+        f'<line x1="{pad}" y1="{zero_y:.1f}" x2="{width-pad}" y2="{zero_y:.1f}" stroke="#475569" stroke-width="1"/>',
+        f'<path d="{dd_area}" fill="url(#perfRedGrad)"/>',
+        f'<path d="{area}" fill="url(#perfGreenGrad)"/>',
+        f'<path d="{line}" fill="none" stroke="#34d399" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>',
     ]
     for i, label in month_labels:
         parts.append(
