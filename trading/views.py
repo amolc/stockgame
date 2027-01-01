@@ -1135,6 +1135,24 @@ def strategy_card_image_view(request, strategy_slug: str):
     return response
 
 
+def _trade_article_url(trade):
+    """Canonical public article URL for a trade, or None if no strategy maps."""
+    strategy = strategy_for_type(
+        trade.bot_config.strategy_type if getattr(trade, "bot_config_id", None) else None
+    )
+    if strategy is None:
+        return None
+    symbol = (trade.symbol or "").upper()
+    base_symbol = symbol[:-4] if symbol.endswith("USDT") else symbol
+    return reverse("trading:trade_article", args=[trade.id, base_symbol, trade.side])
+
+
+def _annotate_trade_articles(trades):
+    for trade in trades:
+        trade.article_url = _trade_article_url(trade)
+    return trades
+
+
 def _bot_kpi_stats(bot):
     """Compact per-bot KPIs shown above the executed-trades replay chart."""
     import math
@@ -1309,7 +1327,7 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
                 ).order_by('-entry_time')
                 portfolio_context['symbol_detail'] = True
                 portfolio_context['trade_symbol'] = selected_bot.symbol
-                portfolio_context['trades'] = list(bot_trades[:500])
+                portfolio_context['trades'] = _annotate_trade_articles(list(bot_trades[:500]))
                 portfolio_context['total_trades_count'] = bot_trades.count()
                 if portfolio_context['trades']:
                     last_trade = portfolio_context['trades'][0]
@@ -2123,7 +2141,9 @@ def _account_detail_context(request, account):
     return {
         'account': account,
         'bots': bots,
-        'trades': list(trade_qs.filter(entry_time__date=today)[:500]),
+        'trades': _annotate_trade_articles(
+            list(trade_qs.filter(entry_time__date=today)[:500])
+        ),
         'signals': signals_list,
         'signals_info': {str(s.id): s.message for s in signals_list},
         'total_trades_count': trade_qs.count(),
@@ -3446,6 +3466,7 @@ def api_status_view(request):
             'target_price': float(t.target_price) if t.target_price is not None else None,
             'is_win': t.is_win,
             'notes': t.notes,
+            'article_url': _trade_article_url(t),
         }
         for t in trade_qs[:500]
     ]

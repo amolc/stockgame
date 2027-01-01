@@ -824,8 +824,8 @@
                     <tbody id="trades-tbody" class="divide-y divide-gray-800/80 font-mono">
                         {% for t in trades %}
                         <tr class="hover:bg-gray-800/30 transition-colors">
-                            <td class="py-2.5 pl-3 pr-2 text-gray-400">#{{ t.id }}</td>
-                            <td class="py-2.5 pr-2 text-cyan-400">{{ t.symbol }} <span class="text-[10px] px-1 py-0.5 rounded {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span></td>
+                            <td class="py-2.5 pl-3 pr-2 text-gray-400">{% if t.article_url %}<a href="{{ t.article_url }}" class="hover:text-cyan-300">#{{ t.id }}</a>{% else %}#{{ t.id }}{% endif %}</td>
+                            <td class="py-2.5 pr-2 text-cyan-400">{% if t.article_url %}<a href="{{ t.article_url }}" class="hover:text-cyan-200">{{ t.symbol }}</a>{% else %}{{ t.symbol }}{% endif %} <span class="text-[10px] px-1 py-0.5 rounded {% if t.side == 'SHORT' %}bg-rose-500/20 text-rose-300{% else %}bg-emerald-500/20 text-emerald-300{% endif %}">{{ t.side }}</span></td>
                             <td class="py-2.5 pr-2 text-right whitespace-nowrap">${{ t.entry_price|floatformat:2 }}</td>
                             <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">${{ t.entry_time|date:"m-d H:i" }}</td>
                             <td class="py-2.5 pr-2 text-right text-gray-300">{{ t.quantity|floatformat:5 }}</td>
@@ -843,7 +843,7 @@
                                 <span class="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400">LOSS</span>
                                 {% endif %}
                             </td>
-                            <td class="py-2.5 pr-3 text-[11px] text-gray-400 truncate max-w-[240px] cursor-pointer hover:text-white" title="{{ t.notes }}" onclick="showInfoModal('Trade #{{ t.id }} notes', this.getAttribute('title'))">{{ t.notes }}</td>
+                            <td class="py-2.5 pr-3 text-[11px] text-gray-400 max-w-[240px]">{% if t.article_url %}<a href="{{ t.article_url }}" class="block truncate hover:text-white" title="{{ t.notes }}">{{ t.notes }}</a>{% else %}<span class="block truncate" title="{{ t.notes }}">{{ t.notes }}</span>{% endif %}</td>
                         </tr>
                         {% empty %}
                         <tr>
@@ -1334,6 +1334,8 @@
                 return;
             }
             tradesBody.innerHTML = rows.map(t => {
+                const articleUrl = t.article_url ? escapeHtml(t.article_url) : '';
+                const articleLink = (html, cls = 'hover:text-cyan-300') => articleUrl ? `<a href="${articleUrl}" class="${cls}">${html}</a>` : html;
                 const exitStr = t.exit_price !== null ? fmtPrice(t.exit_price) : '-';
                 const entryTimeStr = t.entry_time ? formatIST(t.entry_time) : '-';
                 const exitTimeStr = t.exit_time ? formatIST(t.exit_time) : '-';
@@ -1343,8 +1345,8 @@
                 if (t.status === 'OPEN') badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-400">HOLDING</span>';
                 else if (t.is_win) badge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400">WIN</span>';
                 return `<tr class="hover:bg-gray-800/30 transition-colors">
-                    <td class="py-2.5 pl-3 pr-2 text-gray-400 whitespace-nowrap">#${t.id}</td>
-                    <td class="py-2.5 pr-2 text-cyan-400 whitespace-nowrap">${escapeHtml(t.symbol)}${chartLinkHtml(t.symbol, bots)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
+                    <td class="py-2.5 pl-3 pr-2 text-gray-400 whitespace-nowrap">${articleLink(`#${t.id}`)}</td>
+                    <td class="py-2.5 pr-2 text-cyan-400 whitespace-nowrap">${articleLink(escapeHtml(t.symbol), 'hover:text-cyan-200')}${chartLinkHtml(t.symbol, bots)} <span class="text-[10px] px-1 py-0.5 rounded ${t.side === 'SHORT' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${t.side || 'LONG'}</span></td>
                     <td class="py-2.5 pr-2 text-right text-white whitespace-nowrap">${fmtPrice(t.entry_price)}</td>
                     <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">${escapeHtml(entryTimeStr)}</td>
                     <td class="py-2.5 pr-2 text-right text-gray-300 whitespace-nowrap">${t.quantity.toFixed(5)}</td>
@@ -1352,7 +1354,7 @@
                     <td class="py-2.5 pr-2 text-gray-400 whitespace-nowrap">${escapeHtml(exitTimeStr)}</td>
                     <td class="py-2.5 pr-2 text-right font-bold whitespace-nowrap ${pnlCls}">${pnlStr}</td>
                     <td class="py-2.5 pr-2 whitespace-nowrap">${badge}</td>
-                    <td class="py-2.5 pr-3 text-[11px] text-gray-300 truncate max-w-[240px] cursor-pointer hover:text-white" title="${escapeHtml(t.notes)}" onclick="showInfoModal('Trade #${t.id} notes', this.getAttribute('title'))">${escapeHtml(t.notes)}</td>
+                    <td class="py-2.5 pr-3 text-[11px] text-gray-300 truncate max-w-[240px]">${articleUrl ? `<a href="${articleUrl}" class="block truncate hover:text-white" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</a>` : `<span class="block truncate" title="${escapeHtml(t.notes)}">${escapeHtml(t.notes)}</span>`}</td>
                 </tr>`;
             }).join('');
         }

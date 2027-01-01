@@ -57,6 +57,15 @@ class WinningTradesPageTests(TestCase):
         self.assertContains(resp, "/articles/trades/")
         self.assertContains(resp, "<svg")
 
+    def test_trade_article_url_helper(self):
+        from trading.views import _trade_article_url
+
+        trade = Trade.objects.filter(symbol="SOXLUSDT").first()
+        self.assertEqual(
+            _trade_article_url(trade),
+            f"/articles/trades/{trade.id}/SOXL/LONG/",
+        )
+
     def test_trade_article_page(self):
         trade = Trade.objects.filter(symbol="SOXLUSDT").first()
         resp = self.client.get(
