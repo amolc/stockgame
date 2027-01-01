@@ -1,0 +1,84 @@
+{% comment %}
+Mobile navigation: hamburger button + fixed dropdown panel.
+Include inside the nav header flex row. The panel is fixed so it is removed
+from the flex flow and works from any public nav variant.
+{% endcomment %}
+<button id="mobile-nav-toggle" type="button"
+        class="lg:hidden ml-auto flex-shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-700 text-slate-200 hover:text-white hover:border-slate-500 transition-colors"
+        aria-controls="mobile-nav-panel" aria-expanded="false" aria-label="Open navigation menu">
+    <i id="mobile-nav-icon-open" class="fa-solid fa-bars text-lg"></i>
+    <i id="mobile-nav-icon-close" class="fa-solid fa-xmark text-lg hidden"></i>
+</button>
+
+<div id="mobile-nav-panel"
+     class="hidden lg:hidden fixed inset-x-0 top-20 z-40 max-h-[calc(100dvh-5rem)] overflow-y-auto border-b border-slate-800 bg-[#0a0e14] shadow-2xl">
+    <div class="px-4 sm:px-6 py-4">
+        {% if user.is_authenticated %}
+        <div class="grid grid-cols-2 gap-2 pb-3 mb-3 border-b border-slate-800">
+            <a href="/accounts/" class="text-center py-2.5 rounded-lg border border-orange-500/50 text-orange-300 font-bold text-xs uppercase tracking-wide hover:bg-orange-600 hover:text-white transition-colors">My account</a>
+            <a href="/logout/" class="text-center py-2.5 rounded-lg border border-slate-700 text-slate-300 font-semibold text-xs uppercase tracking-wide hover:border-slate-500 hover:text-white transition-colors">Sign out</a>
+        </div>
+        {% else %}
+        <div class="grid grid-cols-2 gap-2 pb-3 mb-3 border-b border-slate-800">
+            <a href="/login/" class="text-center py-2.5 rounded-lg border border-orange-500/50 text-orange-300 font-bold text-xs uppercase tracking-wide hover:bg-orange-600 hover:text-white transition-colors">Sign in</a>
+            <a href="/signup/" class="text-center py-2.5 rounded-lg bg-orange-600 text-white font-bold text-xs uppercase tracking-wide hover:bg-orange-500 transition-colors">Start free</a>
+        </div>
+        {% endif %}
+
+        {% if nav_variant == 'account' %}
+        <div class="grid grid-cols-2 gap-1">
+            <a href="/" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Home</a>
+            <a href="{% url 'trading:strategies' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Strategies</a>
+            <a href="{% url 'trading:strategy_dashboard' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Strategy Dashboard</a>
+            <a href="/accounts/{{ account.id }}/" class="px-2 py-2.5 rounded-md text-sm font-semibold text-white hover:bg-slate-800">Account</a>
+            <a href="#bots" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Bots</a>
+            <a href="/accounts/compare/" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Compare</a>
+            <a href="/binance-setup/" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Binance Setup</a>
+        </div>
+        {% else %}
+        <div class="grid grid-cols-2 gap-1">
+            <a href="{% url 'trading:strategies' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Strategies</a>
+            <a href="{% url 'trading:trades' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Trades</a>
+            <a href="{% url 'trading:open_trades' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Open Trades</a>
+            <a href="{% url 'trading:articles' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Articles</a>
+            <a href="{% url 'trading:learn' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Learn</a>
+            <a href="{% url 'trading:pricing' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Pricing</a>
+            <a href="{% url 'trading:automate_strategy' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Automate</a>
+            <a href="{% url 'trading:about' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">About</a>
+            <a href="{% url 'trading:contact' %}" class="px-2 py-2.5 rounded-md text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-white">Contact</a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+(function () {
+    const toggle = document.getElementById('mobile-nav-toggle');
+    const panel = document.getElementById('mobile-nav-panel');
+    if (!toggle || !panel) return;
+    const iconOpen = document.getElementById('mobile-nav-icon-open');
+    const iconClose = document.getElementById('mobile-nav-icon-close');
+
+    function setOpen(open) {
+        panel.classList.toggle('hidden', !open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        toggle.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+        if (iconOpen) iconOpen.classList.toggle('hidden', open);
+        if (iconClose) iconClose.classList.toggle('hidden', !open);
+        document.body.classList.toggle('overflow-hidden', open);
+    }
+
+    toggle.addEventListener('click', function () {
+        setOpen(panel.classList.contains('hidden'));
+    });
+    panel.querySelectorAll('a').forEach(function (link) {
+        link.addEventListener('click', function () { setOpen(false); });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') setOpen(false);
+    });
+    window.addEventListener('resize', function () {
+        if (window.innerWidth >= 1024) setOpen(false);
+    });
+})();
+</script>

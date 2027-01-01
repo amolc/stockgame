@@ -87,6 +87,11 @@
                     {% endif %}
                 </div>
                 {% endif %}
+                {% if strategy_view %}
+                {% include 'trading/_mobile_nav.html' with nav_variant='public' %}
+                {% else %}
+                {% include 'trading/_mobile_nav.html' with nav_variant='account' %}
+                {% endif %}
             </div>
         </div>
     </nav>
