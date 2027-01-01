@@ -155,6 +155,23 @@
                     } catch (err) {
                         // Zone overlay is optional; keep the chart usable.
                     }
+                    if (showTimeAxis) {
+                        const dashed = LWC.LineStyle ? LWC.LineStyle.Dashed : 2;
+                        const addPrice = (price, color, title) => {
+                            if (price == null || !Number.isFinite(Number(price))) return;
+                            series.createPriceLine({
+                                price: Number(price),
+                                color,
+                                lineWidth: 1,
+                                lineStyle: dashed,
+                                axisLabelVisible: true,
+                                title,
+                            });
+                        };
+                        addPrice(data.zones.entry, '#38bdf8', 'Entry');
+                        addPrice(data.zones.stop, '#f87171', 'SL');
+                        addPrice(data.zones.target, '#34d399', 'TP');
+                    }
                 }
                 const lines = data.lines || {};
                 const addLine = (points, color) => {
