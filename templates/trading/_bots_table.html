@@ -8,6 +8,7 @@
             <thead class="bg-[#0d1117]/70 text-[9px] uppercase tracking-wider text-gray-400 border-b border-gray-800">
                 <tr>
                     <th class="px-3 py-2">Symbol</th>
+                    <th class="px-2 py-2 text-center" title="Backtest">BKT</th>
                     <th class="px-3 py-2 text-right">Qty</th>
                     <th class="px-3 py-2 text-right">Live Price</th>
                     <th class="px-3 py-2 text-right">Change</th>
@@ -25,6 +26,11 @@
                             </a>
                         </div>
                     </td>
+                    <td class="px-1 py-2.5 text-center">
+                        <a href="{% url 'trading:bot_simulate' bot.id %}" target="_blank" rel="noopener" class="inline-flex items-center justify-center w-6 h-6 rounded bg-gray-800 hover:bg-gray-700 text-emerald-300 text-[10px] border border-emerald-500/30" title="Open backtest for {{ bot.symbol }}">
+                            <i class="fa-solid fa-chart-line"></i>
+                        </a>
+                    </td>
                     <td class="px-3 py-2.5 text-right font-mono text-gray-300 whitespace-nowrap">
                         {% if bot.order_qty %}{{ bot.order_qty|floatformat:4 }}{% else %}${{ bot.order_amount_usdt|floatformat:2 }}{% endif %}
                     </td>
@@ -38,7 +44,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" class="px-4 py-8 text-center text-gray-400">No symbols configured for <strong>{{ account.name }}</strong> yet.</td>
+                    <td colspan="6" class="px-4 py-8 text-center text-gray-400">No symbols configured for <strong>{{ account.name }}</strong> yet.</td>
                 </tr>
                 {% endfor %}
             </tbody>
