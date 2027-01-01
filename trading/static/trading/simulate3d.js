@@ -1642,6 +1642,9 @@ function renderStats(data) {
     const rows = [
       ['Net PnL', money(net)],
       ['Max drawdown', money(-mdd)],
+      ['Max DD period', (summary.max_drawdown_start && summary.max_drawdown_end)
+        ? `${fmtTime(summary.max_drawdown_start)} → ${fmtTime(summary.max_drawdown_end)}`
+        : '—'],
       ['Calmar* / Recovery', `${ratio(calmar)} / ${ratio(recovery)}`],
       ['Sharpe (per trade)', ratio(sharpe)],
       ['Sortino (per trade)', ratio(sortino)],
@@ -1706,6 +1709,13 @@ function renderKpis(data) {
   setText('sim-kpi-winrate', `${winRate.toFixed(1)}%`);
   setText('sim-kpi-wl', `${wins}W / ${losses}L`);
   setText('sim-kpi-pf', ratio(pf));
+  const ddPeriod = summary.max_drawdown_start && summary.max_drawdown_end
+    ? `${fmtTime(summary.max_drawdown_start)} → ${fmtTime(summary.max_drawdown_end)}`
+    : '';
+  const ddEl = $('sim-kpi-dd');
+  if (ddEl) ddEl.title = ddPeriod ? `Max drawdown period: ${ddPeriod}` : '';
+  const ddPctEl = $('sim-kpi-dd-pct');
+  if (ddPctEl) ddPctEl.title = ddEl?.title || '';
   setText('sim-kpi-dd', money(-mdd));
   setText('sim-kpi-dd-pct', initial > 0 ? `${(mdd / initial * 100).toFixed(2)}% of capital` : '—');
   const avgEl = $('sim-kpi-avg');

@@ -1114,9 +1114,9 @@ class StdDevStrategyService:
             band_cross_sigma=band_cross_sigma,
             state_require_slope=state_require_slope,
         )
-        # Heikin-Ashi is used only for indicators/signals. Execution, stops and
-        # PnL must use the real traded OHLC, otherwise fills happen at synthetic
-        # prices that do not exist on the exchange.
+        # Keep Heikin-Ashi OHLC for chart display, then use raw OHLC for
+        # execution, stops and PnL.
+        ha_ohlc = df_calc[["open", "high", "low", "close"]].copy()
         if len(df_calc) == len(df):
             for _col in ("open", "high", "low", "close"):
                 df_calc[_col] = df[_col].to_numpy(dtype=float)
@@ -1127,6 +1127,9 @@ class StdDevStrategyService:
         cum_pnl = 0.0
         peak_pnl = 0.0
         max_dd = 0.0
+        peak_time: Optional[str] = None
+        max_dd_start: Optional[str] = None
+        max_dd_end: Optional[str] = None
         trade_seq = 0
 
         for i in range(1, len(df_calc)):
@@ -1266,8 +1269,14 @@ class StdDevStrategyService:
                     net_pnl = gross - open_pos["entry_fee"] - exit_fee
                     pnl_pct = (net_pnl / open_pos["cost"] * 100.0) if open_pos["cost"] else 0.0
                     cum_pnl += net_pnl
-                    peak_pnl = max(peak_pnl, cum_pnl)
-                    max_dd = max(max_dd, peak_pnl - cum_pnl)
+                    if cum_pnl > peak_pnl:
+                        peak_pnl = cum_pnl
+                        peak_time = ts.isoformat()
+                    dd = peak_pnl - cum_pnl
+                    if dd > max_dd:
+                        max_dd = dd
+                        max_dd_start = peak_time or open_pos["entry_time"]
+                        max_dd_end = ts.isoformat()
                     outcome_tag = "WIN" if net_pnl > 0 else "LOSS"
                     tagged_exit = f"[{outcome_tag} | ${net_pnl:+,.2f}] {exit_reason}"
                     trades.append({
@@ -1371,7 +1380,12 @@ class StdDevStrategyService:
         losses = len(closed_trades) - wins
         win_rate = round((wins / len(closed_trades) * 100.0), 1) if closed_trades else 0.0
 
-        chart_df = df_calc.tail(chart_tail_n)
+        chart_df = df_calc.tail(chart_tail_n).copy()
+        if len(ha_ohlc) == len(df_calc):
+            ha_tail = ha_ohlc.tail(chart_tail_n)
+            for _col in ("open", "high", "low", "close"):
+                chart_df[_col] = ha_tail[_col]
+        raw_tail = df_calc.tail(chart_tail_n)
         from trading.services.pivots import find_stddev_pivots
 
         pivot_rows = find_stddev_pivots(chart_df, left=3, right=3, require_reversal=True, sigma=1.0)
@@ -1395,6 +1409,8 @@ class StdDevStrategyService:
                 "win_rate": win_rate,
                 "net_pnl": round(cum_pnl, 2),
                 "max_drawdown": round(max_dd, 2),
+                "max_drawdown_start": max_dd_start,
+                "max_drawdown_end": max_dd_end,
                 "signals_generated": len(signals),
             },
             "chart": {
@@ -1414,6 +1430,10 @@ class StdDevStrategyService:
                 "high": [float(v) for v in chart_df["high"]],
                 "low": [float(v) for v in chart_df["low"]],
                 "close": [float(v) for v in chart_df["close"]],
+                "raw_open": [float(v) for v in raw_tail["open"]],
+                "raw_high": [float(v) for v in raw_tail["high"]],
+                "raw_low": [float(v) for v in raw_tail["low"]],
+                "raw_close": [float(v) for v in raw_tail["close"]],
                 "fast_ema": [float(v) for v in chart_df["middle"]],
                 "slow_ema": [float(v) for v in chart_df["upper"]],
                 "vslow_ema": [float(v) for v in chart_df["lower"]],
