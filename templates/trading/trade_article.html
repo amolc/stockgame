@@ -44,7 +44,7 @@
                     <h2 class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-chart-line text-emerald-400"></i> Price chart</h2>
                     <span class="text-[10px] font-mono text-slate-500">{% if strategy and strategy.slug == 'renko' %}Renko bricks{% else %}Candles{% endif %} · VWAP</span>
                 </div>
-                <div class="trade-chart-host p-2 bg-[#0a0e14]" data-trade-chart="{% url 'trading:api_trade_chart' trade.id %}" data-chart-height="420">
+                <div class="trade-chart-host p-2 bg-[#0a0e14]" data-trade-chart="{% url 'trading:api_trade_chart' trade.id %}" data-chart-height="420" data-show-time-axis="1">
                     <div class="trade-chart-fallback">{{ trade_chart_svg|safe }}</div>
                 </div>
             </div>

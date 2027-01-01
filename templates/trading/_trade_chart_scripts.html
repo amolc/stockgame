@@ -8,12 +8,30 @@
                 const data = await res.json();
                 if (!data.ok || !Array.isArray(data.candles) || data.candles.length < 2) return;
                 const chartHeight = Math.max(120, Number(host.dataset.chartHeight) || 160);
+                const showTimeAxis = host.dataset.showTimeAxis === '1';
                 const container = document.createElement('div');
                 container.className = 'w-full';
                 container.style.height = chartHeight + 'px';
                 host.innerHTML = '';
                 host.appendChild(container);
-                const chart = LWC.createChart(container, {
+                const timeScaleOptions = {
+                    borderVisible: showTimeAxis,
+                    visible: showTimeAxis,
+                    timeVisible: showTimeAxis,
+                    secondsVisible: false,
+                    rightOffset: 2,
+                };
+                if (showTimeAxis) {
+                    timeScaleOptions.tickMarkFormatter = (time) => {
+                        const d = new Date(time * 1000);
+                        return d.toLocaleString('en-IN', {
+                            timeZone: 'Asia/Kolkata',
+                            day: '2-digit', month: 'short',
+                            hour: '2-digit', minute: '2-digit', hour12: false,
+                        }).replace(',', '');
+                    };
+                }
+                const chartOptions = {
                     width: Math.max(1, container.clientWidth),
                     height: chartHeight,
                     layout: {
@@ -24,11 +42,24 @@
                     },
                     grid: { vertLines: { color: '#131722' }, horzLines: { color: '#161b26' } },
                     rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.12 } },
-                    timeScale: { borderVisible: false, visible: false },
+                    timeScale: timeScaleOptions,
                     crosshair: { mode: 0 },
                     handleScroll: false,
                     handleScale: false,
-                });
+                };
+                if (showTimeAxis) {
+                    chartOptions.localization = {
+                        timeFormatter: (time) => {
+                            const d = new Date(time * 1000);
+                            return d.toLocaleString('en-IN', {
+                                timeZone: 'Asia/Kolkata',
+                                day: '2-digit', month: 'short', year: 'numeric',
+                                hour: '2-digit', minute: '2-digit', hour12: false,
+                            });
+                        },
+                    };
+                }
+                const chart = LWC.createChart(container, chartOptions);
                 const series = chart.addCandlestickSeries({
                     upColor: '#00c853',
                     downColor: '#f23645',
