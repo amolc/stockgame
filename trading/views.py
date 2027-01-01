@@ -1325,6 +1325,13 @@ def strategy_detail_view(request, strategy_slug: str, symbol: str = None):
             portfolio_context['bots'] = [selected_bot] + [
                 b for b in portfolio_context.get('bots', []) if b.id != selected_bot.id
             ]
+            if not getattr(selected_bot, 'strategy_url', None):
+                bot_strategy = strategy_for_type(selected_bot.strategy_type)
+                selected_bot.strategy_url = (
+                    reverse("trading:strategy_symbol", args=[bot_strategy.slug, selected_bot.symbol])
+                    if bot_strategy is not None
+                    else reverse("trading:account_detail", args=[detail_account.id])
+                )
             portfolio_context['selected_bot'] = selected_bot
             portfolio_context['symbol'] = symbol
             portfolio_context['interval'] = interval
@@ -2169,6 +2176,12 @@ def _account_detail_context(request, account):
         bot.closed_pnl = row.get("net") or 0
         bot.closed_trades = row.get("trades") or 0
         bot.closed_wins = row.get("wins") or 0
+        bot_strategy = strategy_for_type(bot.strategy_type)
+        bot.strategy_url = (
+            reverse("trading:strategy_symbol", args=[bot_strategy.slug, bot.symbol])
+            if bot_strategy is not None
+            else reverse("trading:account_detail", args=[account.id])
+        )
     return {
         'account': account,
         'bots': bots,
